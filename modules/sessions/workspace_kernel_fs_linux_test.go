@@ -612,6 +612,62 @@ func TestRefusedFoldersAndStartDoNotBlockOnDeadFolder(t *testing.T) {
 	}
 }
 
+// The engine that stops ends the check of its folders: a dead read-only folder does not hold it for the
+// probe's own bound, and a check that was ended names no folder as refused.
+func TestAFolderCheckEndsWithItsContext(t *testing.T) {
+	m := New(WithConfinement([]string{"/etc/olivares", t.TempDir()}, true))
+	h := newHarness(t, m)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "ended-check")
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainDir, roDir := filepath.Join(base, "main"), filepath.Join(base, "tools")
+	for _, dir := range []string{mainDir, roDir} {
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := h.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin,
+		map[string]any{"root_path": mainDir, "name": "dead-tools", "read_only_folders": []string{roDir}},
+		tenantHdr(tenant))
+	if r.code != http.StatusCreated {
+		t.Fatalf("seed workspace = %d %s, want 201", r.code, r.raw)
+	}
+
+	prevProbe, prevTimeout := probeKernelFS, rootProbeTimeout
+	t.Cleanup(func() { probeKernelFS, rootProbeTimeout = prevProbe, prevTimeout })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	block, done := make(chan struct{}), make(chan struct{}, 1)
+	probeKernelFS = func(path string) (string, bool, error) {
+		if path != roDir {
+			return prevProbe(path)
+		}
+		defer func() { done <- struct{}{} }()
+		cancel() // the engine stops while the probe hangs
+		<-block
+		return "", false, nil
+	}
+	rootProbeTimeout = 20 * time.Second
+	start := time.Now()
+	refused, err := m.RefusedFolders(ctx, []model.TenantID{tenant})
+	elapsed := time.Since(start)
+	close(block)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the read-only folder was never probed")
+	}
+	if err == nil || len(refused) != 0 {
+		t.Errorf("RefusedFolders = %v, %v; want an error and no folder named", refused, err)
+	}
+	if elapsed > 10*time.Second {
+		t.Errorf("the check went on for %s after its context ended", elapsed)
+	}
+}
+
 func TestReadOnlyFolderMode0711AcceptedAsNonRoot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("requires non-root user")

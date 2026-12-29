@@ -6,7 +6,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { CircleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AuthSheet, AuthShell } from '@/components/layout/auth-shell'
+import { AuthSheet, AuthShell, AuthTitle } from '@/components/layout/auth-shell'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
 import { authApi } from '@/lib/api/endpoints'
@@ -33,9 +33,7 @@ export function AcceptPairingPage() {
     <AuthShell>
       <AuthSheet>
         <div className="flex flex-col gap-1">
-          <h1 className="text-[1.375rem]/7 font-extrabold text-balance text-text">
-            {t('sessions.pairTitle')}
-          </h1>
+          <AuthTitle>{t('sessions.pairTitle')}</AuthTitle>
           <p className="text-body text-pretty text-text-2">
             {t('sessions.acceptHint')}
           </p>

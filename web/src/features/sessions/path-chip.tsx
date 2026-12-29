@@ -272,7 +272,8 @@ export function PathChip({
               ) : (
                 <FileTypeIcon path={bare} size="xs" />
               )}
-              <span className="truncate">
+              {/* `self-baseline`: the chip stands on the line of its words, not of its icon. */}
+              <span className="self-baseline truncate">
                 {name}
                 {lineLabel}
               </span>

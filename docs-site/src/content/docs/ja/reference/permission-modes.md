@@ -33,7 +33,7 @@ description: セッションが実行できる権限と、それぞれが Claude
 <!-- permission-table:start -->
 | 権限 | 動作 | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
-| **読み取り専用**<br>`read-only` | 読み取りと計画のみ行います。変更はすべて拒否されます。 | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
+| **読み取り専用**<br>`read-only` | 読み取りと計画のみ行います。変更はすべて拒否されます。 | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode default` |
 | **監督あり**<br>`supervised` | 読み取り以外の操作の前に、毎回確認します。 | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **編集を自動承認**<br>`auto-accept-edits` | 確認なしでファイルを読み取り、編集します。それ以外は確認します。 | `--permission-mode acceptEdits` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **ファイルの編集とコマンドの実行**（既定）<br>`edits-and-commands` | 確認なしでファイルの読み取りと編集、コマンドの実行を行います。それ以外のツールは拒否されます。 | `--permission-mode dontAsk`, `--allowedTools Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,Read,TodoWrite,Write` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
@@ -60,3 +60,5 @@ description: セッションが実行できる権限と、それぞれが Claude
 - **Codex のサンドボックス**は、Codex がそれを実行できるホストで、表に示されているものです。
   実行できないホストでは、Olivares AI がセッションを自分で隔離し、Codex 自身のサンドボックス
   なしで Codex を起動します。表にはそれが示されません。
+- **Antigravity** には自身の読み取り専用モードがないため、「読み取り専用」でもセルは `mode default` です。
+  Antigravity が求める変更は Olivares AI が拒否し、セッションは自分のフォルダーに書き込めません。

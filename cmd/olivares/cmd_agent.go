@@ -190,7 +190,7 @@ func (c *agentClientConfig) doWithHeader(ctx context.Context, method, path strin
 		return 0, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	b, err := readCLIHTTPResponse(resp, req, 8<<20, cliStatusAccepted(resp.StatusCode, accepted...), httpErr)
+	b, err := readCLIAnswer(resp, req, 8<<20, cliStatusAccepted(resp.StatusCode, accepted...), httpErr)
 	return resp.StatusCode, b, err
 }
 
@@ -215,6 +215,7 @@ func newAgentCmd() *cobra.Command {
 	cmd.AddCommand(newAgentProfileCmd())
 	cmd.AddCommand(newAgentDeployCmd())
 	cmd.AddCommand(newAgentWorkspaceCmd())
+	cmd.AddCommand(newAgentQuickCommandCmd())
 	cmd.AddCommand(newAgentManagedSettingsCmd())
 	cmd.AddCommand(newAgentToolCmd())
 	return cmd

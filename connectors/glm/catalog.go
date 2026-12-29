@@ -98,6 +98,9 @@ var glmFamilies = []family{
 	{prefix: "glm-4.7-flashx", pricing: price(0.07, 0.40, 0.01), capabilities: glmCachedCaps, context: 128_000},
 	{prefix: "glm-4.7-flash", pricing: price(0, 0, 0), capabilities: glmCachedCaps, context: 128_000},
 	{prefix: "glm-4.7", pricing: price(0.60, 2.20, 0.11), capabilities: glmReasoningCaps},
+	// Read on 2026-12-28 at docs.z.ai/guides/overview/pricing.
+	{prefix: "glm-4.6v-flashx", pricing: priceOn("2026-12-28", 0.04, 0.40, 0.004), capabilities: glmVisionReasoningCaps},
+	{prefix: "glm-4.6v-flash", pricing: priceOn("2026-12-28", 0, 0, 0), capabilities: glmVisionReasoningCaps},
 	{prefix: "glm-4.6v", pricing: price(0.30, 0.90, 0.05), capabilities: glmVisionReasoningCaps},
 	{prefix: "glm-4.6", pricing: price(0.60, 2.20, 0.11), capabilities: glmReasoningCaps, context: 200_000, maxOutput: 128_000},
 	{prefix: "glm-4.5v", pricing: price(0.60, 1.80, 0.11), capabilities: glmVisionReasoningCaps},

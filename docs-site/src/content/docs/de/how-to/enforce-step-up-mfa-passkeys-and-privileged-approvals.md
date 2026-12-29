@@ -27,7 +27,7 @@ Prüfen Sie die Step-up-Richtlinie und den Erfüllungsstatus Ihrer aktuellen Sit
 
 Browser führen WebAuthn-Passkeys nur unter einem **Hostnamen** aus (niemals unter einer reinen IP-Adresse). Stellen Sie vor der Passkey-Pflicht einen vertrauenswürdigen TLS-Hostnamen bereit; siehe [Self-Hosting](/de/how-to/self-hosting/).
 
-1. Öffnen Sie **Settings → Sign-in and security** (oder rufen Sie `POST /v1/auth/webauthn/register/options` gefolgt von `POST /v1/auth/webauthn/register` auf).
+1. Öffnen Sie **Einstellungen → Anmeldung** (oder rufen Sie `POST /v1/auth/webauthn/register/options` gefolgt von `POST /v1/auth/webauthn/register` auf).
 2. Das Registrieren des **ersten** Passkeys erfordert eine Sitzung mit zweitem Faktor oder bestätigtem Passwort (`POST /v1/auth/confirm-password`); sonst antwortet die API mit `403 password_confirmation_required`. Das Registrieren **weiterer** Passkeys erfordert Step-up.
 3. Listen oder entfernen Sie registrierte Passkeys über `GET /v1/auth/webauthn/credentials` und `DELETE /v1/auth/webauthn/credentials/{id}` (Step-up erforderlich).
 
@@ -41,7 +41,7 @@ Dieser entfernt die Passkeys der Person und beendet deren Sitzungen, sodass sie 
 
 ### TOTP einrichten und Administrator-TOTP-Pflicht erzwingen
 
-1. Starten Sie die Einrichtung über **Settings → Sign-in and security** oder `POST /v1/auth/totp/enrol` (gibt das Secret und den QR-Code einmalig zurück).
+1. Starten Sie die Einrichtung über **Einstellungen → Anmeldung** oder `POST /v1/auth/totp/enrol` (gibt das Secret und den QR-Code einmalig zurück).
 2. Aktivieren Sie den Faktor über `POST /v1/auth/totp/activate`, was den ersten Code prüft und **10 einmalige Wiederherstellungscodes** einmalig anzeigt.
 3. Verpflichten Sie alle Administratoren über `PUT /v1/auth/totp/policy` zur TOTP-Einrichtung vor Abschluss des Passwort-Logins (erfordert Systemadministrationsrechte und eine `AAL3`-Sitzung). Lesen Sie die aktuelle Richtlinie über `GET /v1/auth/totp/policy`.
 4. Das Entfernen eines TOTP-Faktors (`DELETE /v1/auth/totp`) erfordert ebenfalls eine `AAL3`-Sitzung.
@@ -50,7 +50,7 @@ Für die lokale Passwort-Wiederherstellung auf dem Host nutzen Sie `olivares adm
 
 ## 3. Step-up für privilegierte Konsolenaktionen erzwingen
 
-Administratives Step-up konfigurieren Sie unter **Settings → Sign-in and security** oder über `GET /v1/auth/step-up-policy` und `PUT /v1/auth/step-up-policy`:
+Administratives Step-up konfigurieren Sie unter **Einstellungen → Anmeldung** oder über `GET /v1/auth/step-up-policy` und `PUT /v1/auth/step-up-policy`:
 
 | Richtlinienwert | Bedeutung |
 |---|---|

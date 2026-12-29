@@ -4,8 +4,8 @@
 import type { ComponentProps } from 'react'
 import { cn } from '@/lib/utils'
 
-/** One group on a surface above the page, with the card shadow and no outline: the only
- *  hairlines are the ones between rows. Rows keep their native controls and semantics. */
+/** One group on a surface above the page, inside one line: the only other hairlines are the
+ *  ones between rows. Rows keep their native controls and semantics. */
 export function BoxedList({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div
@@ -39,17 +39,22 @@ const LAYERS_OVER_TINT =
  * main link over it
  * (`after:absolute after:inset-0`) and lifts any other control above it (`relative z-10`).
  * With both, the layers are drawn over the tint rather than in its place.
+ *
+ * `continues` is a row that says more of the thing the row above names: no line between the two,
+ * and only the height of its own content.
  */
 export function BoxedListRow({
   flush = false,
   attention = false,
   interactive = false,
+  continues = false,
   className,
   ...props
 }: ComponentProps<'div'> & {
   flush?: boolean
   attention?: boolean
   interactive?: boolean
+  continues?: boolean
 }) {
   return (
     <div
@@ -59,6 +64,7 @@ export function BoxedListRow({
       className={cn(
         'flex min-h-[var(--density-row-list)] items-center gap-3.5 border-t border-line px-4 py-[9px]',
         flush && 'block p-0',
+        continues && 'min-h-0 border-t-0 pt-0',
         attention && 'bg-[color-mix(in_srgb,var(--warn)_7%,transparent)]',
         interactive && 'relative transition-colors duration-fast',
         interactive && (attention ? LAYERS_OVER_TINT : LAYERS),

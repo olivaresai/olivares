@@ -58,10 +58,18 @@ def _read_body(response) -> bytes:
     # A sized HTTPResponse.read tolerates a short Content-Length body. Use its
     # strict native read when the remaining framed body already fits our cap.
     reader = response.fp if isinstance(response, _urlerror.HTTPError) else response
-    if (isinstance(reader, HTTPResponse) and reader.length is not None
-            and reader.length <= _BODY_LIMIT):
+    length = reader.length if isinstance(reader, HTTPResponse) else None
+    if length is not None and length <= _BODY_LIMIT:
         return response.read()
-    return response.read(_BODY_LIMIT)
+    if isinstance(response, _urlerror.HTTPError):
+        return response.read(_BODY_LIMIT)
+    # A larger answer is an error, never its first part. One that announces its size is
+    # refused unread: a sized read would take a broken connection for its end.
+    raw = b"" if length is not None else response.read(_BODY_LIMIT + 1)
+    if length is not None or len(raw) > _BODY_LIMIT:
+        raise OSError("olivares: the answer is larger than 64 MiB, the most this client returns; "
+                      "ask for less, or download it with the console")
+    return raw
 
 
 @dataclass(frozen=True)

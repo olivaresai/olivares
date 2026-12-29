@@ -125,6 +125,7 @@
       "color": "#A3845D",
       "session": true,
       "sign_in": "link",
+      "supported_from": "2026.10.22",
       "bindings": [],
       "assigned_skill_kinds": []
     },

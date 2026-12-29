@@ -626,3 +626,8 @@ func (r recordingRegistrar) HandleEntity(method, pattern string, perm auth.Permi
 func (r recordingRegistrar) HandleSealed(method, pattern string, perm auth.Permission, _ api.SealedRoute, h api.ModuleHandler) {
 	r.Handle(method, pattern, perm, h)
 }
+
+// HandleSealedEntity records a governed route on one stored row the same way.
+func (r recordingRegistrar) HandleSealedEntity(method, pattern string, perm auth.Permission, _ api.SealedRoute, _ api.EntityRef, h api.ModuleHandler) {
+	r.Handle(method, pattern, perm, h)
+}

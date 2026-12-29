@@ -8,6 +8,7 @@ package dr
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 )
 
@@ -21,5 +22,13 @@ func writeACL(*os.File, string, []byte) error {
 	return errors.New("dr: POSIX ACLs are restored on Linux only")
 }
 
-// restoreDefaultLabels does nothing off Linux.
-func restoreDefaultLabels([]string) {}
+// labelMadeDir does nothing off Linux.
+func labelMadeDir(madeTreeDir) {}
+
+// RelabelTree does nothing off Linux.
+func RelabelTree(_, _ string, _ ...string) (LabelsLeft, error) { return LabelsLeft{}, nil }
+
+// SELinuxTool reports that SELinux tools do not exist off Linux.
+func SELinuxTool(name string) (string, error) {
+	return "", &fs.PathError{Op: "find", Path: name, Err: fs.ErrNotExist}
+}

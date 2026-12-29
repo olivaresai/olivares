@@ -7,6 +7,8 @@ package sessions
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -28,7 +30,9 @@ import (
 // PEP, which already denies every tool-call a still-running session attempts under a stop
 // — so a stopped session is neutralized at the tool boundary IMMEDIATELY and its process
 // is reclaimed within one sweep interval (the documented, bounded latency). Recovery is
-// the governed dual-control re-enable; the sweep never resurrects, only stops.
+// the governed dual-control re-enable; the sweep never resurrects a run that a stop ended.
+// A run it ended only because the stop could not be read is another case: nobody stopped it,
+// so it goes on once the stop is read again and none covers it (continueUnreadStops).
 
 // startStopSweep launches the shared active lifecycle sweep when kill-switch
 // checking, owner-standing checks or optional idle reclamation are bound. It
@@ -145,6 +149,7 @@ func (m *Module) runStopSweep(ctx context.Context, interval time.Duration) {
 			}
 			if !nextKill.IsZero() && !now.Before(nextKill) {
 				m.sweepKillSwitch(ctx)
+				m.continueUnreadStops(ctx)
 				nextKill = advanceStopSweep(nextKill, m.rt.stopSweepInterval)
 			}
 			if !nextAccess.IsZero() && !now.Before(nextAccess) {
@@ -305,9 +310,148 @@ func (m *Module) sweepKillSwitch(ctx context.Context) {
 		stopRef := dec.StopRef
 		if err != nil {
 			// Deny-closed: an unreadable stop state never means "keep running".
-			stopRef = "state-unreadable"
+			stopRef = stopStateUnreadable
 		}
 		m.terminateForKillSwitch(ctx, lr, stopRef)
+	}
+}
+
+// stopStateUnreadable is the stop reference of a run that ended because the emergency stop could not
+// be read, for example while the database was away.
+const stopStateUnreadable = "state-unreadable"
+
+// stopUnreadReason is the reason of such a run. It is one of the engine's own (endedByTheEngine), so
+// the run goes on by itself as after a restart: this server continues it (continueUnreadStops), or the
+// next start does.
+const stopUnreadReason = "the server could not read the emergency stop and stopped the session; resume the session to continue"
+
+// stopCoversReason is the reason of such a run that a stop covers when the stops can be read again: it
+// stays stopped as if that stop had ended it.
+const stopCoversReason = "an emergency stop covers the session; resume the session when it is lifted"
+
+// unreadStop is a run that ended because the emergency stop could not be read, and what the stop is
+// asked about it.
+type unreadStop struct {
+	tenant   model.TenantID
+	runRef   string
+	launchID model.ID
+	dims     StopDims
+	tries    int // how often the engine's resume was asked for it (unreadStopTries)
+}
+
+// unreadStopTries is how many emergency checks ask the engine's resume for a run while the database
+// fails it: five minutes of them. The next start of the server asks again.
+const unreadStopTries = 20
+
+// continueUnreadStops continues the runs that sweepKillSwitch ended because it could not read the
+// emergency stop, once it can be read again and none covers them. The engine's own resume does it, with
+// its gates, its launcher and its memory budget. A run that a stop covers by then stays stopped. One
+// whose row does not say yet that it ended is asked again at the next sweep, and so is one that the
+// resume could not read or write because the database failed it once more (unreadStopTries).
+func (m *Module) continueUnreadStops(ctx context.Context) {
+	m.rt.mu.Lock()
+	waiting := slices.Collect(maps.Values(m.rt.unreadStops))
+	m.rt.mu.Unlock()
+	if len(waiting) == 0 || m.rt.leads.refusal() != nil {
+		return
+	}
+	ready := map[model.TenantID][]unreadStop{}
+asking:
+	for _, run := range waiting {
+		row, err := m.loadRun(ctx, run.tenant, run.runRef)
+		if runMissing(err) {
+			m.forgetUnreadStop(run)
+			continue
+		}
+		if err != nil {
+			break asking // the database is away again: the next emergency check does not wait for the others
+		}
+		state := row.String(colState)
+		if (state == statePending || state == stateRunning) && row.String(colRuntimeLaunchID) == run.launchID.String() {
+			continue
+		}
+		if state != stateStopped || !endedByTheEngine(row.String(colReason)) {
+			m.forgetUnreadStop(run) // a person continued it, stopped it or removed it
+			continue
+		}
+		dec, err := m.rt.StopGate.Check(ctx, run.tenant, run.dims)
+		switch {
+		case err != nil:
+			break asking
+		case dec.Stopped:
+			if m.holdUnderEmergencyStop(ctx, run.tenant, run.runRef) {
+				m.forgetUnreadStop(run)
+			}
+		default:
+			ready[run.tenant] = append(ready[run.tenant], run)
+		}
+	}
+	// Only for them: another session that the engine stopped was asked for at the start, and a gate that
+	// refused it then is not asked again at every emergency check.
+	only := map[string]bool{}
+	for tenant, runs := range ready {
+		for _, run := range runs {
+			only[liveKey(tenant, run.runRef)] = true
+		}
+	}
+	if len(ready) == 0 || !m.resumeEngineStoppedRuns(slices.Collect(maps.Keys(ready)), only) {
+		return
+	}
+	for _, runs := range ready {
+		for _, run := range runs {
+			m.triedUnreadStop(run)
+		}
+	}
+}
+
+// triedUnreadStop counts one more try of the engine's resume for run, which forgets the run by itself
+// once it has an answer for it, and drops the run after the last one.
+func (m *Module) triedUnreadStop(run unreadStop) {
+	m.rt.mu.Lock()
+	defer m.rt.mu.Unlock()
+	key := liveKey(run.tenant, run.runRef)
+	waits, ok := m.rt.unreadStops[key]
+	if !ok || waits.launchID != run.launchID {
+		return
+	}
+	if waits.tries++; waits.tries >= unreadStopTries {
+		delete(m.rt.unreadStops, key)
+		return
+	}
+	m.rt.unreadStops[key] = waits
+}
+
+// unreadStopOf is the entry of a run that waits for continueUnreadStops, and the zero value for any other.
+func (m *Module) unreadStopOf(tenant model.TenantID, runRef string) unreadStop {
+	m.rt.mu.Lock()
+	defer m.rt.mu.Unlock()
+	return m.rt.unreadStops[liveKey(tenant, runRef)]
+}
+
+// holdUnderEmergencyStop keeps a run that waits for the engine's resume stopped under the emergency stop
+// that covers it now, as a person's stop of it does.
+func (m *Module) holdUnderEmergencyStop(ctx context.Context, tenant model.TenantID, runRef string) bool {
+	release, err := m.lockRunControl(ctx, tenant, runRef)
+	if err != nil {
+		return false
+	}
+	defer release()
+	row, err := m.loadRun(ctx, tenant, runRef)
+	if err == nil {
+		err = m.cancelEngineResume(withRevocation(ctx, RevokedEmergencyStop), tenant, runRef, model.ActorSystem, model.ActorSystem, stopCoversReason, row)
+	}
+	if err != nil && ctx.Err() == nil {
+		m.warnf("sessions: could not record that an emergency stop covers a stopped session", "run_ref", runRef, "err", redactErr(err))
+	}
+	return err == nil
+}
+
+// forgetUnreadStop drops run, unless a later launch of it waits in its place.
+func (m *Module) forgetUnreadStop(run unreadStop) {
+	m.rt.mu.Lock()
+	defer m.rt.mu.Unlock()
+	if key := liveKey(run.tenant, run.runRef); m.rt.unreadStops[key].launchID == run.launchID {
+		delete(m.rt.unreadStops, key)
 	}
 }
 
@@ -341,7 +485,21 @@ func (m *Module) terminateForKillSwitch(ctx context.Context, lr *liveRun, stopRe
 	}
 	lr.stopRequested = true // finalize will record 'stopped' (intentional), not 'failed'
 	lr.revoked = RevokedEmergencyStop
+	unread := unreadStop{tenant: lr.tenant, runRef: lr.runRef, launchID: lr.launchID, dims: lr.stopDims}
+	unread.dims.RunRef, unread.dims.AgentRef = lr.runRef, lr.agentRef
+	// A limit that the session has just reached, or a secret that its launcher has just lost, writes its
+	// reason before it asks for the stop (stopPipelineRun, stopForReason). That reason stays, and nothing
+	// continues the session.
+	continues := stopRef == stopStateUnreadable && lr.stopReason == ""
+	if continues {
+		lr.stopReason = stopUnreadReason
+	}
 	lr.mu.Unlock()
+	if continues {
+		m.rt.mu.Lock()
+		m.rt.unreadStops[liveKey(lr.tenant, lr.runRef)] = unread
+		m.rt.mu.Unlock()
+	}
 	if _, err := m.transition(ctx, lr.tenant, lr.runRef, transitionInput{
 		event: "stopping", actor: model.ActorSystem, actorKind: model.ActorSystem,
 		detail: "emergency stop (kill switch " + stopRef + ")",
@@ -349,7 +507,7 @@ func (m *Module) terminateForKillSwitch(ctx context.Context, lr *liveRun, stopRe
 	}); err != nil {
 		m.warnf("kill-switch sweep: could not record stopping transition (stopping anyway)", "run_ref", lr.runRef, "err", redactErr(err))
 	}
-	if err := secretSafeCredentialError("session process kill-switch stop", lr.proc.Stop(ctx)); err != nil {
+	if err := secretSafeCredentialError("session process kill-switch stop", lr.stopProcess(ctx)); err != nil {
 		m.warnf("kill-switch sweep: process stop failed", "run_ref", lr.runRef)
 	}
 	if err := m.revokeLiveRuntimeCredentials(ctx, lr); err != nil {

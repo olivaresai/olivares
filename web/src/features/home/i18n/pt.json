@@ -132,26 +132,18 @@
     }
   },
   "overview": {
-    "running": "Em curso",
     "greetingMorning": "Bom dia, {{name}}",
     "greetingAfternoon": "Boa tarde, {{name}}",
     "greetingEvening": "Boa noite, {{name}}",
     "greetingMorningAlone": "Bom dia",
     "greetingAfternoonAlone": "Boa tarde",
     "greetingEveningAlone": "Boa noite",
-    "sentence": "O que precisa de si e o que avança por conta própria.",
     "recent": "Recentes",
     "wantsToRun": "{{session}} quer executar",
     "approvals": "Aprovações: {{approved}} de {{required}}",
     "finishedToday": "Concluídas hoje",
-    "today": "Hoje"
-  },
-  "today": {
-    "sessions": "Sessões",
-    "cost": "Custo",
-    "approvals": "Aprovações pendentes",
-    "blocks": "Chamadas bloqueadas",
-    "failed": "Com falha"
+    "today": "Hoje",
+    "atWork": "A trabalhar agora"
   },
   "limits": {
     "title": "Limites das suas contas"
@@ -159,7 +151,11 @@
   "needs": {
     "reply": "Responder",
     "replyTo": "Responder a {{title}}",
-    "send": "Enviar"
+    "send": "Enviar",
+    "more_one": "Mais {{count}}",
+    "more_many": "Mais {{count}}",
+    "more_other": "Mais {{count}}",
+    "fewer": "Mostrar menos"
   },
   "admin": {
     "title": "A sua organização",
@@ -172,24 +168,48 @@
       "expiring": "Expira em {{date}}",
       "grace": "Em período de tolerância até {{date}}",
       "expired": "Expirou em {{date}}",
-      "invalid": "Não é válida: Definições › Edição indica porquê."
+      "invalid": "Não é válida: Definições › Edição indica porquê.",
+      "licensedTo": "Em nome de {{name}}",
+      "open": "Edição"
     },
     "people": {
       "label": "Pessoas",
       "caption": "Membros desta organização",
       "none": "Ainda ninguém: convide pessoas a partir de Pessoas.",
       "error": "Não foi possível ler a lista de membros."
-    },
-    "sessions": {
-      "label": "Sessões",
-      "caption": "Em curso agora",
-      "error": "Não foi possível ler as sessões."
-    },
-    "spend": {
-      "label": "Despesa",
-      "caption": "Gasto hoje pelas sessões",
-      "unknown": "O custo de hoje ainda não é conhecido.",
-      "error": "Não foi possível ler a despesa."
     }
+  },
+  "day": {
+    "waiting_one": "{{count}} assunto aguarda por si.",
+    "waiting_many": "{{count}} assuntos aguardam por si.",
+    "waiting_other": "{{count}} assuntos aguardam por si.",
+    "nothingWaits": "Nada aguarda por si.",
+    "working_one": "{{count}} sessão está a trabalhar.",
+    "working_many": "{{count}} sessões estão a trabalhar.",
+    "working_other": "{{count}} sessões estão a trabalhar.",
+    "noneWorks": "Nenhuma sessão está a trabalhar.",
+    "cost": "As sessões de hoje custam {{amount}}.",
+    "failed_one": "{{count}} sessão falhou hoje.",
+    "failed_many": "{{count}} sessões falharam hoje.",
+    "failed_other": "{{count}} sessões falharam hoje.",
+    "refused_one": "As suas regras recusaram {{count}} chamada de ferramenta hoje.",
+    "refused_many": "As suas regras recusaram {{count}} chamadas de ferramenta hoje.",
+    "refused_other": "As suas regras recusaram {{count}} chamadas de ferramenta hoje."
+  },
+  "atWork": {
+    "reaches": "Alcança",
+    "more_one": "Mais {{count}} a trabalhar",
+    "more_many": "Mais {{count}} a trabalhar",
+    "more_other": "Mais {{count}} a trabalhar"
+  },
+  "protection": {
+    "title": "O que protege este servidor",
+    "open": "Segurança",
+    "unread": "Não foi possível ler o que protege este servidor."
+  },
+  "record": {
+    "title": "Registo assinado",
+    "open": "Registo de auditoria",
+    "unread": "Não foi possível ler o registo assinado."
   }
 }

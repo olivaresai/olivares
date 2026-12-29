@@ -31,6 +31,113 @@ builder = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(builder)
 
 
+class TestAppArmorPackageScripts(unittest.TestCase):
+    """The .deb's postinst and postrm on a host of directories: they place, renew, load and take away the
+    converter's profile, and no state of the host's AppArmor makes them fail."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.shipped = self.root / "usr/share/olivares/apparmor/olivares-documents"
+        self.profile = self.root / "etc/apparmor.d/olivares-documents"
+        self.policy = self.root / "sys/kernel/security/apparmor"
+        for made in (self.shipped.parent, self.profile.parent, self.policy, self.root / "bin"):
+            made.mkdir(parents=True)
+        self.shipped.write_text("the profile of this release\n", encoding="utf-8")
+        (self.policy / "profiles").write_text("", encoding="utf-8")
+        self.parser(0)
+
+    def parser(self, code: int) -> None:
+        stub = self.root / "bin/apparmor_parser"
+        stub.write_text(f'#!/bin/sh\necho "$*" >>"{self.root}/parser"\nexit {code}\n', encoding="utf-8")
+        stub.chmod(0o755)
+
+    def run_script(self, name: str, *args: str) -> str:
+        text = (ROOT / "packaging/documents" / name).read_text(encoding="utf-8")
+        for path in ("/usr/share/olivares/apparmor", "/etc/apparmor.d", "/sys/kernel/security/apparmor", "/var/cache/apparmor"):
+            text = text.replace(f"={path}", f"={self.root}{path}")
+        script = self.root / name
+        script.write_text(text, encoding="utf-8")
+        got = subprocess.run(
+            ["sh", str(script), *args], env={"PATH": f"{self.root}/bin:/usr/bin:/bin"}, capture_output=True, text=True
+        )
+        self.assertEqual(got.returncode, 0, got.stderr)
+        return got.stderr
+
+    def calls(self) -> str:
+        log = self.root / "parser"
+        return log.read_text(encoding="utf-8") if log.is_file() else ""
+
+    def removed(self) -> str:
+        asked = self.policy / ".remove"
+        return asked.read_text(encoding="utf-8") if asked.is_file() else ""
+
+    def test_configure_places_renews_and_loads_the_profile(self) -> None:
+        self.assertEqual(self.run_script("deb-postinstall.sh", "configure", ""), "")
+        self.assertEqual(self.profile.read_bytes(), self.shipped.read_bytes())
+        self.assertEqual(self.profile.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(self.calls(), f"-r -W -T {self.profile}\n")
+        self.shipped.write_text("the profile of the next release\n", encoding="utf-8")
+        self.run_script("deb-postinstall.sh", "configure", "1.0.7")
+        self.assertEqual(self.profile.read_bytes(), self.shipped.read_bytes())
+
+    def test_a_refused_profile_is_taken_away_and_said(self) -> None:
+        self.parser(1)
+        said = self.run_script("deb-postinstall.sh", "configure", "1.0.7")
+        self.assertIn("AppArmor refused the profile", said)
+        self.assertIn("olivares doctor", said)
+        self.assertFalse(self.profile.exists())
+        self.assertEqual(self.removed(), "olivares-documents")
+
+    def test_no_parser_no_apparmor_and_a_foreign_file_change_nothing(self) -> None:
+        (self.root / "bin/apparmor_parser").unlink()
+        if shutil.which("apparmor_parser", path="/usr/bin:/bin") is None:
+            self.assertIn("apparmor_parser is not installed", self.run_script("deb-postinstall.sh", "configure", ""))
+            self.assertFalse(self.profile.exists())
+        self.parser(0)
+        elsewhere = self.root / "mine"
+        elsewhere.write_text("an administrator's\n", encoding="utf-8")
+        self.profile.symlink_to(elsewhere)
+        self.assertIn("is not a regular file", self.run_script("deb-postinstall.sh", "configure", ""))
+        self.run_script("deb-postremove.sh", "purge")
+        self.assertTrue(self.profile.is_symlink())
+        self.assertEqual(elsewhere.read_text(encoding="utf-8"), "an administrator's\n")
+        self.profile.unlink()
+        shutil.rmtree(self.policy)
+        self.assertEqual(self.run_script("deb-postinstall.sh", "configure", ""), "")
+        self.assertFalse(self.profile.exists())
+        self.assertEqual(self.calls(), "")
+
+    def test_removal_unloads_and_deletes_and_an_upgrade_keeps(self) -> None:
+        for args, gone in (
+            (("upgrade", "1.0.7"), False),
+            (("upgrade", "1.1.0"), False),
+            (("failed-upgrade", "1.0.6"), False),
+            (("abort-install",), False),
+            (("upgrade", "1.0.6"), True),
+            (("remove",), True),
+            (("purge",), True),
+        ):
+            with self.subTest(args=args):
+                if args[0] == "upgrade" and shutil.which("dpkg") is None:
+                    self.skipTest("dpkg compares the versions")
+                (self.policy / ".remove").unlink(missing_ok=True)
+                (self.policy / "profiles").write_text("olivares-documents (enforce)\n", encoding="utf-8")
+                self.profile.write_text("placed\n", encoding="utf-8")
+                compiled = self.root / "var/cache/apparmor/0123.0/olivares-documents"
+                settings = [self.profile.parent / d / "olivares-documents" for d in ("local", "disable", "force-complain")]
+                for made in (compiled, *settings):
+                    made.parent.mkdir(parents=True, exist_ok=True)
+                    made.write_text("", encoding="utf-8")
+                self.assertEqual(self.run_script("deb-postremove.sh", *args), "")
+                self.assertEqual(self.profile.exists(), not gone)
+                self.assertEqual(compiled.exists(), not gone)
+                self.assertEqual(self.removed(), "olivares-documents" if gone else "")
+                # What an administrator set stays until a purge.
+                self.assertEqual([s.exists() for s in settings], [args[0] != "purge"] * 3)
+
+
 class TestDocumentsPackage(unittest.TestCase):
     def test_check_inputs_succeeds(self) -> None:
         pins = builder.check_inputs(ROOT)
@@ -70,7 +177,15 @@ class TestDocumentsPackage(unittest.TestCase):
                 sbom,
             )
             self.assertEqual(cfg["name"], "olivares-documents")
-            self.assertEqual(cfg["overrides"]["deb"]["depends"], ["libstdc++6"])
+            # apparmor brings the parser and the policy files the profile includes, before the postinst loads it.
+            self.assertEqual(cfg["overrides"]["deb"]["depends"], ["apparmor", "libstdc++6"])
+            self.assertEqual(
+                cfg["overrides"]["deb"]["scripts"],
+                {
+                    "postinstall": "packaging/documents/deb-postinstall.sh",
+                    "postremove": "packaging/documents/deb-postremove.sh",
+                },
+            )
             # nFPM defaults it to the host name, which would publish the name of the machine that built the package.
             self.assertEqual(cfg["rpm"], {"buildhost": "olivares-documents-builder"})
             self.assertEqual(cfg["overrides"]["rpm"]["depends"], ["/bin/sh", "(libstdc++ or libstdc++6)"])
@@ -92,6 +207,9 @@ class TestDocumentsPackage(unittest.TestCase):
             self.assertIn("/usr/share/doc/olivares-documents/third-party/python-runtime/mpdecimal-COPYRIGHT.txt", by_dst)
             self.assertIn("/usr/share/doc/olivares-documents/olivares-documents.spdx.json", by_dst)
             self.assertIn("/usr/share/olivares/documents/requirements.txt", by_dst)
+            profile = by_dst["/usr/share/olivares/apparmor/olivares-documents"]
+            self.assertEqual((profile["packager"], profile["file_info"]["mode"]), ("deb", 0o644))
+            self.assertTrue(profile["src"].endswith("packaging/apparmor/olivares-documents.conf"))
 
     def test_prune_site_packages_removes_lock_bin_tests_and_pycache(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

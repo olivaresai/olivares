@@ -18,6 +18,9 @@ firm, a deny-only **ABAC** engine, the **human-in-the-loop** approval gate, and
 policy/identity **authoring backends**. This is the root of every *governed* action in
 the product.
 
+<img class="light:sl-hidden" src="/overview/07-permissions-dark.webp" alt="Permissions in Olivares AI Business: what each role can do, how many people have it, and the rules that ask for an approval.">
+<img class="dark:sl-hidden" src="/overview/07-permissions-light.webp" alt="Permissions in Olivares AI Business: what each role can do, how many people have it, and the rules that ask for an approval.">
+
 ## What it is
 
 The module sits on the Management layer and is the **decision** authority for the

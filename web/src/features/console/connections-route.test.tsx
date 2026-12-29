@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import {
   createMemoryHistory,
   createRootRoute,
@@ -198,6 +198,24 @@ describe('Administration > Connections (/connections)', () => {
       'true',
     )
     expect(screen.getByText('BusinessConnections mounted')).toBeInTheDocument()
+  })
+
+  it('leaves Connections out of the strip where it opens nothing, and keeps it where it opens', async () => {
+    holds('business', 'engineer')
+    await mount(['/console?tab=agents'])
+    expect(screen.getByRole('tab', { name: 'Connectors' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Connections' })).toBeNull()
+    cleanup()
+
+    holds('business', 'business')
+    await mount(['/console?tab=agents'])
+    expect(screen.getByRole('tab', { name: 'Connections' })).toBeInTheDocument()
+    cleanup()
+
+    // Not a setting this person can open, whatever the license.
+    systemAdmin = false
+    await mount(['/console?tab=agents'])
+    expect(screen.queryByRole('tab', { name: 'Connections' })).toBeNull()
   })
 
   it('tells a non-system administrator that Connections is a setting of the whole installation', async () => {

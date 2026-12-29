@@ -259,6 +259,9 @@ func (sr *sourceReconciler) testObservationConnector(ctx context.Context, in api
 	}
 	conn, ok := buildInProcSource(in.Kind)
 	if !ok {
+		if reason, retired := retiredSourceKindReason(in.Kind); retired {
+			return auth.ClientErrorf(auth.ErrBadSourceDef, "%s", reason)
+		}
 		return auth.ClientErrorf(auth.ErrBadSourceDef, "unknown connector kind %q", in.Kind)
 	}
 	resolved, err := sr.resolveTestConfig(ctx, conn.Descriptor(), in)

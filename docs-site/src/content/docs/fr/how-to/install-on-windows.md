@@ -495,7 +495,7 @@ machine virtuelle, donnez à l'invité le processeur de l'hôte), 2 vCPU, 2 Gio 
 release depuis [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (la plus
 récente est marquée « latest ») dans un dossier, par exemple `C:\iso`. La page de la release
 dans [Server releases](https://github.com/olivaresai/olivares-server/releases) sur GitHub
-contient le même fichier de sommes de contrôle, les notes de version et un lien vers chaque
+contient les notes de version et un lien vers chaque
 image. Exécutez le bloc de somme de contrôle de
 [vérifier une release](/fr/how-to/verify-a-release/#vérifier-une-image-server) dans un shell
 [WSL 2](#wsl-2-étape-par-étape) dans ce dossier (`cd /mnt/c/iso`). Ne continuez que si l'ISO

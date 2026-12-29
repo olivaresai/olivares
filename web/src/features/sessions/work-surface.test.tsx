@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { preferenceStorage } from '@/lib/preference-storage'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   createMemoryHistory,
@@ -527,15 +533,17 @@ describe('WorkSurface', () => {
     expect(pane('narrative')?.className.split(/\s+/)).not.toContain('hidden')
   })
 
+  // On a desktop the console's bar already says the place's name, so the way back beside it
+  // is its arrow; on a phone, whose bar the session does not take, it says the word itself.
   it.each([
-    ['a desktop', 1440],
-    ['a phone', 390],
-  ])('names the way back to the list in words on %s', async (_, width) => {
+    ['a desktop', 1440, ''],
+    ['a phone', 390, 'Sessions'],
+  ])('names the way back to the list on %s', async (_, width, words) => {
     stubViewportWidth(width)
     const { onPane } = renderSurface({ show: 'attention' })
     const back = await screen.findByRole('link', { name: 'Back to Sessions' })
-    // The words «Sessions» are on screen, and the arrow is not read out.
-    expect(back).toHaveTextContent('Sessions')
+    // The arrow is not read out.
+    expect(back.textContent).toBe(words)
     expect(back.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     // The list's own address: the session in front and the strip's section stay, the
     // list is in front. No class hides it at any width.
@@ -552,6 +560,23 @@ describe('WorkSurface', () => {
     back.focus()
     expect(back).toHaveFocus()
     expect(onPane).not.toHaveBeenCalled()
+  })
+
+  it('gives the page its one session as the header, and each of two sessions its own', () => {
+    const headers = () => [
+      ...document.querySelectorAll('[data-slot="thread-header"]'),
+    ]
+    stubViewportWidth(1440)
+    renderSurface()
+    // A run of the console's bar, not a second header under it.
+    expect(headers().map((h) => h.tagName)).toEqual(['SPAN'])
+    cleanup()
+    renderSplit()
+    expect(headers().map((h) => h.tagName)).toEqual(['HEADER', 'HEADER'])
+    cleanup()
+    stubViewportWidth(390)
+    renderSurface()
+    expect(headers().map((h) => h.tagName)).toEqual(['HEADER'])
   })
 
   it('gives focus back to Details when its sheet closes', async () => {
@@ -709,7 +734,7 @@ describe('WorkSurface', () => {
       expect(grid().dataset.context).toBe('open')
     })
 
-    it('toggles Details on Ctrl+Alt+B and the next page load reads the saved choice (#4936 row 3)', () => {
+    it('toggles Details on Ctrl+Alt+B and the next page load reads the saved choice', () => {
       stubViewportWidth(1920)
       // The first page load saves into the person's row...
       const row: Record<string, string> = {}
@@ -1516,8 +1541,11 @@ describe('WorkSurface — Escape and the side pane', () => {
       address: { address: 'live:lr-a', pane: 'context', evidence: 'checks' },
     })
     expect(grid().dataset.context).toBe('open')
+    // The focus was in the pane: it goes to the button that opens it again.
+    screen.getByTestId('context-close').focus()
     await user.keyboard('{Escape}')
     expect(grid().dataset.context).toBe('closed')
+    expect(screen.getByTestId('context-toggle')).toHaveFocus()
     const kept = Array.from({ length: preferenceStorage.length }, (_, i) =>
       preferenceStorage.key(i),
     ).filter((k) => k?.startsWith('olivares.sessions.sidePane'))
@@ -1627,6 +1655,97 @@ describe('WorkSurface — the row menu and the Archived section', () => {
 
 // «A new folder for this session»: no registered folder, a folder of the session's own. Its
 // terminal is the session's, and the same key opens it.
+describe('WorkSurface — an agent’s page', () => {
+  const managed = live({ attribution: 'managed' })
+  const session = mergeSessions([managed], [RUN])[0]!
+  const open = { ...resolution, session, live: managed, runs: [RUN] }
+  const at = (over: { panel?: string; agent?: string } = {}) => ({
+    address: session.key,
+    pane: 'narrative' as const,
+    evidence: 'checks' as const,
+    ...over,
+  })
+  beforeEach(() => {
+    stubViewportWidth(1440)
+    vi.spyOn(agentOpsApi, 'activity').mockResolvedValue({
+      driver: 'claude',
+      transcript: 'read',
+      context_tokens: 0,
+      compactions: [],
+      agents: [
+        {
+          tool_use_id: 'toolu_a',
+          agent_id: 'aA',
+          type: 'general-purpose',
+          description: 'Read the code',
+          state: 'running',
+        },
+      ],
+      tasks: [],
+      files: [],
+      todos: [],
+      skills: [],
+      mcp_servers: [],
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('takes the conversation’s place, and puts the message box away with its draft', async () => {
+    const user = userEvent.setup()
+    const onAgent = vi.fn()
+    const surface = renderIntelSurface({
+      address: at(),
+      resolution: open,
+      onAgent,
+    })
+    const field = await screen.findByTestId('launcher-input')
+    await user.type(field, 'half a sentence')
+
+    surface.rerender({
+      address: at({ panel: 'agent:toolu_a' }),
+      resolution: open,
+      onAgent,
+    })
+    const page = await screen.findByTestId('agent-view')
+    expect(
+      within(page).getByRole('heading', { name: /Read the code$/ }),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('session-conversation')).toBeNull()
+    expect(
+      screen.getByTestId('launcher-input').closest('[hidden]'),
+    ).toBeTruthy()
+    await user.click(within(page).getByRole('button', { name: 'Session' }))
+    expect(onAgent).toHaveBeenLastCalledWith(undefined)
+
+    surface.rerender({ address: at(), resolution: open, onAgent })
+    await waitFor(() => expect(screen.queryByTestId('agent-view')).toBeNull())
+    const back = screen.getByTestId('launcher-input')
+    expect(back.closest('[hidden]')).toBeNull()
+    expect(back).toHaveValue('half a sentence')
+  })
+
+  it('stays open while another tab of the side pane is in front', async () => {
+    renderIntelSurface({
+      address: at({ panel: 'changes', agent: 'toolu_a' }),
+      resolution: open,
+      onAgent: vi.fn(),
+    })
+    expect(await screen.findByTestId('agent-view')).toBeInTheDocument()
+  })
+
+  it('shows the conversation when the address names no agent of this session', async () => {
+    renderIntelSurface({
+      address: at({ panel: 'agent:toolu_other' }),
+      resolution: open,
+      onAgent: vi.fn(),
+    })
+    expect(
+      await screen.findByTestId('session-conversation'),
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId('agent-view')).toBeNull()
+  })
+})
+
 it('opens the terminal of a session that works in a folder of its own', async () => {
   stubViewportWidth(1440)
   const run = {
@@ -1804,6 +1923,26 @@ describe('the terminal drawer', () => {
     resetTerminalGroups()
   })
 
+  it('opens and shuts from the header, as from its key', async () => {
+    const user = userEvent.setup()
+    spies.push(
+      vi
+        .spyOn(agentOpsApi, 'startTerminal')
+        .mockReturnValue(new Promise(() => {})),
+    )
+    const drawer = await renderWithFolder()
+    const toggle = screen.getByTestId('thread-terminal')
+    expect(toggle).toHaveAccessibleName('Terminal drawer')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(drawer).getByRole('button', { name: 'Maximize terminal' }),
+    ).toBeInTheDocument()
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('lies under the whole surface, Details included, so it keeps the width', async () => {
     const drawer = await renderWithFolder()
     const surface = document.querySelector('[data-context]') as HTMLElement
@@ -1904,10 +2043,10 @@ describe('the terminal drawer', () => {
     expect(drawer).not.toHaveAttribute('data-covers')
   })
 
-  it('is on the frame under the page, its bar a pane above the screen', async () => {
+  it('is a well under the page, its bar a pane above the screen', async () => {
     const drawer = await renderWithFolder()
-    expect(drawer.className).toContain('bg-frame')
-    expect(drawer.className).not.toMatch(/--well/)
+    expect(drawer).toHaveClass('bg-well')
+    expect(drawer.className).not.toContain('bg-frame')
     const toggle = within(drawer).getByRole('button', { name: /^Terminal/ })
     expect(toggle.parentElement?.className).toMatch(/bg-\[var\(--pane/)
   })
@@ -1944,6 +2083,7 @@ describe('the terminal drawer', () => {
       })
       await waitFor(() => expect(agentOpsApi.getWorkspace).toHaveBeenCalled())
       expect(screen.queryByTestId('terminal-drawer')).toBeNull()
+      expect(screen.queryByTestId('thread-terminal')).toBeNull()
       fireEvent.keyDown(document.body, { key: 'j', ctrlKey: true })
       expect(useTerminalDrawer.getState().open[folderRun.run_ref]).toBeFalsy()
       expect(screen.queryByTestId('terminal-drawer')).toBeNull()

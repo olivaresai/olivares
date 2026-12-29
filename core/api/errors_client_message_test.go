@@ -145,6 +145,7 @@ func TestRefusalBelow500KeepsItsPublicDetail(t *testing.T) {
 		{agentMovedMeanwhile{}, agentMovedMeanwhile{}.Error()},
 		{errAgentBinding, errAgentBinding.Error()},
 		{agentReboundMeanwhile{}, agentReboundMeanwhile{}.Error()},
+		{agentGroupingRefusal{}, agentGroupingRefusal{}.Error()},
 	} {
 		_, _, msg := restAnswer(t, s, httptest.NewRequest(http.MethodGet, "/x", nil), c.err)
 		if msg != c.want {

@@ -74,6 +74,9 @@ func unsupportedSourceKindReason(kind string) string {
 	if reason, identity := identitySourceKindReason(kind); identity {
 		return reason
 	}
+	if reason, retired := retiredSourceKindReason(kind); retired {
+		return reason
+	}
 	return fmt.Sprintf("unknown or unsupported source kind %q", kind)
 }
 

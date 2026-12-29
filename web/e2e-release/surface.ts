@@ -190,12 +190,20 @@ export function watchSurface({
       }
     }
     const text = copy.join('\n')
-    const keys =
+    const keys: string[] =
       text
         .replace(/(?:https?:\/\/|[\w.+-]+@)\S+/g, '')
         .match(
           /(?<![\w./:@-])(?:[a-zA-Z][\w-]*:[a-zA-Z][\w-]*(?:\.[a-zA-Z][\w-]*)*|(?:[a-zA-Z][\w-]*\.)+[a-zA-Z][\w-]*)\b/g,
         ) ?? []
+    // The record of a request names its action as the engine does. Such a name
+    // counts once for each value that shows it; anywhere else it is a finding.
+    for (const name of document.querySelectorAll<HTMLElement>(
+      '[data-slot="approval-details"] dd.font-mono',
+    )) {
+      const at = visible(name) ? keys.indexOf(name.innerText.trim()) : -1
+      if (at >= 0) keys.splice(at, 1)
+    }
     for (const key of keys) {
       // Exact dictionary paths catch namespace-relative fallbacks. Preserve the
       // existing shape check for missing keys in the journey's known namespaces;

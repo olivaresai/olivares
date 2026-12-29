@@ -116,7 +116,7 @@ secret. L’écriture qui scelle un secret vérifie aussi la clé contre la vale
 contrôle du magasin dans sa propre transaction, et l’API signale un refus par
 `503 secret_store_key_mismatch`. `olivares doctor` dit la même phrase avec son
 contrôle `secret-store-key` et ne change rien. Ses statuts sont dans
-[Dépannage](/how-to/troubleshooting/#secret-store-key-check) (en anglais).
+[Dépannage](/fr/how-to/troubleshooting/#contrôle-secret-store-key) (en anglais).
 
 Pour changer la clé, arrêtez le serveur, faites une sauvegarde, puis effectuez la
 rotation :
@@ -243,7 +243,7 @@ adresse lien-local. Un refus dit lequel c’était. La clé
 du fournisseur de l’organisation n’entre jamais dans une session : la session détient
 son propre jeton, que seul le serveur remplace par la clé, à l’adresse du fournisseur
 lui-même. Ce que chaque outil appelle, pour votre pare-feu, figure dans
-[Network destinations per tool](/reference/network-destinations/) (en anglais).
+[Network destinations per tool](/fr/reference/network-destinations/) (en anglais).
 
 Une session garde un réseau à elle, routé vers le réseau du serveur par pasta
 (paquet `passt`), ou par slirp4netns là où pasta manque ou ne peut pas rejoindre une session

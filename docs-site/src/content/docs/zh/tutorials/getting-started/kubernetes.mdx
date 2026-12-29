@@ -203,6 +203,8 @@ kubectl -n olivares exec statefulset/olivares-core -- \
 控制台的**设置 › 版本**显示相同的信息。服务器运行期间许可证会自动续期，重启 pod 后仍然保留。通过 `helm upgrade` 升级到新版本后，
 服务器会先下载该版本的已授权构建，再开始提供服务。在该构建可用之前，它运行已有的已授权构建。
 
+已授权构建保存在数据卷的 `ota/` 中，只有当 `ota/` 属于运行服务器的账户（默认用户 ID 为 65532）时才会运行。服务器每次启动时都会收回 `ota/` 的所属组和其他用户的写权限，在设置了 `fsGroup` 的数据卷上也是如此。如果数据卷不允许这样做，或 `ota/` 属于其他账户，pod 会在日志中记录原因并运行镜像中的程序；公开镜像此时运行 Olivares AI Community。原因与处理方法见 [Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose)。请使用能保留所有者和文件权限模式的持久卷，或按下文所述使用你自己镜像仓库中的已授权镜像。
+
 一个许可证同一时间只在一台服务器上有效。一个 release 的所有副本就是这台服务器：它们共享 Secret `<release>-instance-id`
 中的同一个标识，chart 在安装时创建它，并在升级后保留。使用同一密钥的另一个 release 会被拒绝。
 

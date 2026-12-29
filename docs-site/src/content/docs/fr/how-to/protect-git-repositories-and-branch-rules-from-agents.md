@@ -128,7 +128,7 @@ Avant d'expédier une écriture distante, `gitpublish` évalue l'autorité de l'
 | **Bail anti-force-push** | Exige `--expected-old` correspondant au SHA actuel de la branche (vide réserve uniquement une branche absente), empêchant les réécritures aveugles d'historique. | `409 stale_lease` |
 | **Garde des chemins de workflows CI** | Refuse les pushs ou pull requests qui modifient des chemins CI protégés (tels que `.github/workflows/` ou `.gitlab-ci.yml`). | `422 workflow_change_refused` |
 | **Scan de secrets dans les commits** | Analyse chaque commit que le push enverrait, et pas seulement le dernier, à la recherche d'identifiants (`secret.credential`), avant de demander une approbation. Le refus nomme chaque fichier et chaque commit. Corrigez ou réécrivez ce commit : retirer l'identifiant dans un commit ultérieur le laisse dans l'historique. Laissez tel quel un commit que le dépôt distant a déjà, et mettez la branche à jour avec le dépôt distant. | `403 secret_detected` |
-| **Épinglage de SHA à la fusion et SoD** | `olivares gitpublish merge` exige `--expected-head` égal au SHA revu, `gitpublish:merge:admin` en AAL3 et refuse de fusionner une PR issue de la propre session de l'appelant. | `409 head_mismatch` |
+| **Épinglage de SHA à la fusion et SoD** | `olivares gitpublish merge` exige `--expected-head` égal au SHA revu, `gitpublish:merge:admin` en AAL3 et refuse de fusionner une PR que la propre session de l'appelant a publiée après une approbation. | `409 head_mismatch`, `403 separation_of_duty` |
 
 ### Publier, ouvrir une pull request et fusionner par intents gouvernés
 

@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderIntel, screen, userEvent, waitFor, within } from '@/test/intel'
+import {
+  createTestQueryClient,
+  renderIntel,
+  screen,
+  userEvent,
+  waitFor,
+  within,
+} from '@/test/intel'
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import type {
   RunDTO,
@@ -12,6 +19,7 @@ import type {
 import { ApiError } from '@/lib/api/errors'
 import { useModulesStore } from '@/stores/modules'
 import { gitpublishApi } from './api'
+import { AuthorityNote } from './parts'
 import { SessionPublish } from './session-publish'
 import type { PublicationIntent, PublicationTarget, ShipResult } from './types'
 
@@ -125,6 +133,18 @@ describe('publishing a session’s commit', () => {
     expect(within(dialog).getByLabelText(/Branch ref/)).toHaveValue(
       'refs/heads/agent/olivares/2a3b4c5d6e7f',
     )
+  })
+
+  it('says that it works while the server pushes', async () => {
+    vi.spyOn(gitpublishApi, 'push').mockReturnValue(new Promise(() => {}))
+    const dialog = await requestPush()
+    expect(
+      await within(dialog).findByRole('button', { name: 'Working…' }),
+    ).toBeDisabled()
+    expect(
+      within(dialog).getByText('Working…', { selector: '[aria-live]' }),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^Requires /)).not.toBeInTheDocument()
   })
 
   it('pushes through the existing route with the session run, never a path', async () => {
@@ -313,8 +333,13 @@ function shipped(over: Partial<ShipResult> = {}): ShipResult {
 }
 
 /** Opens the session's Ship dialog and ships it with the given title. */
-async function ship(title = 'Add the export') {
-  renderIntel(<SessionPublish run={{ ...run, name: 'export button' }} />)
+async function ship(
+  title = 'Add the export',
+  queryClient = createTestQueryClient(),
+) {
+  renderIntel(<SessionPublish run={{ ...run, name: 'export button' }} />, {
+    queryClient,
+  })
   await userEvent.click(await screen.findByRole('button', { name: 'Ship' }))
   const dialog = await screen.findByRole('dialog', {
     name: 'Ship this session',
@@ -358,6 +383,81 @@ describe('shipping a session', () => {
       name: 'Ship this session',
     })
     expect(within(dialog).getByLabelText(/^Title/)).toHaveValue('export button')
+  })
+
+  it('says that it is shipping while the server works, and names no access the person has', async () => {
+    let answer!: (result: ShipResult) => void
+    vi.spyOn(gitpublishApi, 'ship').mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    const dialog = await ship()
+    expect(
+      await within(dialog).findByRole('button', { name: 'Shipping…' }),
+    ).toBeDisabled()
+    expect(
+      within(dialog).getByText('Shipping…', { selector: '[aria-live]' }),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText(/^Requires /)).not.toBeInTheDocument()
+
+    answer(shipped())
+    await within(dialog).findByRole('link', { name: 'Pull request #7' })
+    expect(within(dialog).queryByText('Shipping…')).not.toBeInTheDocument()
+  })
+
+  it('names the access an act needs to a person without it', () => {
+    auth.can = () => false
+    renderIntel(<AuthorityNote action="push" />)
+    expect(screen.getByText('Requires write access')).toBeInTheDocument()
+  })
+
+  it('shows the answer at once, while the folder is still being read again', async () => {
+    const never = new Promise<never>(() => {})
+    const before: RunShipPreviewDTO = {
+      commit: ['a.txt'],
+      left_out: [],
+      truncated: false,
+    }
+    preview(before)
+      .mockResolvedValueOnce({
+        repository: true,
+        ship: before,
+      } as RunGitStatusDTO)
+      .mockReturnValue(never)
+    vi.spyOn(gitpublishApi, 'intents')
+      .mockResolvedValueOnce({ items: [] })
+      .mockReturnValue(never)
+    vi.spyOn(gitpublishApi, 'ship')
+      .mockResolvedValueOnce({
+        state: 'awaiting_approval',
+        branch: BRANCH,
+        commit: SHA,
+        committed: true,
+        approval_id: 'appr-1',
+      })
+      .mockResolvedValueOnce(shipped())
+    // What was read stays in the cache after the dialog closes, as in the console.
+    const queryClient = createTestQueryClient()
+    queryClient.setDefaultOptions({ queries: { retry: false } })
+    let dialog = await ship(undefined, queryClient)
+    await within(dialog).findByText('Waiting for another person’s approval')
+    // What the ship committed is no longer listed as what it would commit.
+    expect(within(dialog).queryByText('a.txt')).not.toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Reading this session’s changes…'),
+    ).toBeInTheDocument()
+    // Nor in the dialog that is opened again meanwhile.
+    await userEvent.click(within(dialog).getAllByText('Close')[0]!)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ship' }))
+    dialog = await screen.findByRole('dialog', { name: 'Ship this session' })
+    expect(within(dialog).queryByText('a.txt')).not.toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Reading this session’s changes…'),
+    ).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ship' }))
+    await within(dialog).findByRole('link', { name: 'Pull request #7' })
   })
 
   it('never renders a pull request link that is not https', async () => {

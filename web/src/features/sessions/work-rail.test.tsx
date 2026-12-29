@@ -12,6 +12,7 @@ import {
 } from '@testing-library/react'
 import axe from 'axe-core'
 import userEvent from '@testing-library/user-event'
+import { Play } from 'lucide-react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountMarksContext } from '@/features/agent-tools/account-marks'
 import type { RunDTO } from '@/lib/api/sessions/types'
@@ -980,6 +981,28 @@ describe('WorkRail — every row has one actions menu', () => {
     expect(rows()[1]).toHaveAttribute('tabindex', '-1')
   })
 
+  it('draws the one next step of a session at rest for the pointer, without opening it', async () => {
+    const user = userEvent.setup()
+    const run = vi.fn()
+    const { onOpen } = renderMenuRail({
+      rowStep: (s) =>
+        addressOf(s) === 'run:run-b'
+          ? { label: 'Wake', icon: Play, run }
+          : undefined,
+    })
+    const steps = screen.getAllByTestId('rail-row-step')
+    expect(steps).toHaveLength(1)
+    const [step] = steps
+    // Like the row's other pointer buttons: its menu says the same to everyone else.
+    expect(rows()[1].contains(step)).toBe(false)
+    expect(step).toHaveAttribute('tabindex', '-1')
+    expect(step).toHaveAttribute('aria-hidden', 'true')
+    expect(step).toHaveTextContent('Wake')
+    await user.click(step)
+    expect(run).toHaveBeenCalledOnce()
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
   it('draws no ⋯ and keeps the browser menu when there is no menu to offer', () => {
     renderMenuRail({ rowMenu: undefined })
     expect(screen.queryByTestId('rail-row-menu')).toBeNull()
@@ -1123,19 +1146,15 @@ describe('WorkRail — a row says its state in words, its place and its tool', (
     // A turn the page did not see start says Working cleanly instead of session age.
     expect(state()).toHaveTextContent(/^Working$/)
     const mark = () => state().querySelector('[data-status]')!
-    expect(mark()).toHaveClass('bg-ok')
-    expect(mark()).toHaveAttribute('data-ring', 'static')
+    expect(mark()).toHaveClass('text-ok')
+    expect(mark()).toHaveAttribute('data-shape', 'ring')
     up3h.unmount()
     for (const [over, word, colour] of [
-      [{ state: 'stopped' as const, reason: 'exit 0' }, 'Done', 'text-success'],
-      [
-        { state: 'stopped' as const, reason: 'idle_policy' },
-        'Done',
-        'text-success',
-      ],
-      [{ state: 'cleaned' as const }, 'Done', 'text-success'],
-      [{ state: 'idle' as const }, 'Done', 'text-success'],
-      [{ state: 'failed' as const }, 'Failed', 'text-danger'],
+      [{ state: 'stopped' as const, reason: 'exit 0' }, 'Done', 'text-ok'],
+      [{ state: 'stopped' as const, reason: 'idle_policy' }, 'Done', 'text-ok'],
+      [{ state: 'cleaned' as const }, 'Done', 'text-ok'],
+      [{ state: 'idle' as const }, 'Done', 'text-ok'],
+      [{ state: 'failed' as const }, 'Failed', 'text-bad'],
     ] as const) {
       const view = rail(launched(over))
       expect(state()).toHaveTextContent(new RegExp(`^${word}$`))
@@ -1435,4 +1454,58 @@ describe('the rail with finished sessions hidden', () => {
     expect(addresses()).toContain(addressOf(done))
     expect(addresses()).not.toContain(addressOf(other))
   })
+
+  it.each(['rows', 'table'] as const)(
+    'keeps a session that a restart ended, and says so, in %s',
+    (layout) => {
+      const run = (run_ref: string, name: string, over: object) =>
+        mergeSessions([], [
+          {
+            run_ref,
+            name,
+            claude_session_id: `sid-${run_ref}`,
+            transport: 'stream-json',
+            permission_mode: 'default',
+            isolation: 'native',
+            last_event_seq: 0,
+            pep_provisioned: true,
+            record_io: false,
+            critical: false,
+            last_activity_at: '2026-12-21T09:01:00Z',
+            ...over,
+          },
+        ] as never)[0]
+      renderRail({
+        layout,
+        sessions: [
+          run('run-a', 'Cut and failed', {
+            state: 'failed',
+            reason:
+              'exit 1; the server restarted and could not continue this session by itself',
+          }),
+          run('run-b', 'Cut and stopped', {
+            state: 'stopped',
+            reason: 'the engine stopped; resume the session to continue',
+          }),
+          run('run-c', 'Failed alone', { state: 'failed', reason: 'exit 1' }),
+          // The next message wakes this one, so the restart did not end it.
+          run('run-d', 'Asleep since then', {
+            state: 'stopped',
+            hibernated: true,
+            reason: 'hibernated_on_boot; cut_turn',
+            last_turn: { state: 'cut', source: 'person' },
+          }),
+        ],
+      })
+      const named = (name: string) =>
+        rows().find((r) => r.textContent?.includes(name))
+      expect(rows()).toHaveLength(3)
+      for (const name of ['Cut and failed', 'Cut and stopped'])
+        expect(named(name)).toHaveTextContent('Interrupted by a restart')
+      expect(named('Asleep since then')).not.toHaveTextContent(
+        'Interrupted by a restart',
+      )
+      expect(screen.queryByText('Failed alone')).not.toBeInTheDocument()
+    },
+  )
 })

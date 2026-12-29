@@ -19,9 +19,11 @@ import (
 // licensed runs by default (thisEdition.freshInstallModules) and that no edition it was given
 // before has: once for each edition, recorded in ModulesOfferedAt. It only adds. A selection
 // recorded before ModulesOfferedAt was kept may already say no to them, so there they are
-// added only while it is still the default one (licensedModulesToAdd). It reports what it
-// added and whether the document changed; "" is no answer about the license and changes
-// nothing.
+// added only while it is still the default one (licensedModulesToAdd), or that one with what
+// the first activation added to it, which nobody chose either. While no administrator
+// has saved a selection (PreviewsHidden), a missing one is nobody's choice, whatever was
+// offered: 1.0.6 recorded the offer of modules it did not add. It reports what it added and
+// whether the document changed; "" is no answer about the license and changes nothing.
 func (doc *productSettingsDoc) offerEditionModules(licensed string) (added []string, changed bool) {
 	if licensed == "" || doc.Modules == nil {
 		return nil, false
@@ -30,17 +32,26 @@ func (doc *productSettingsDoc) offerEditionModules(licensed string) (added []str
 		// This build runs no edition's modules: the licensed build gives them at its first start.
 		licensed = license.EditionCommunity
 	}
-	switch offered := doc.ModulesOfferedAt; {
-	case offered == "":
-		added = licensedModulesToAdd(doc.Modules.Selected, licensed)
-	case license.EditionCovers(offered, licensed):
-		return nil, false
-	default:
+	offered := doc.ModulesOfferedAt
+	covered := offered != "" && license.EditionCovers(offered, licensed)
+	if offered == "" && !doc.PreviewsHidden {
+		var given []string
+		if doc.ActivationDefaultsApplied && thisEdition.activationDefaults != nil {
+			given = thisEdition.activationDefaults(nil, doc.Activation)
+		}
+		added = licensedModulesToAdd(doc.Modules.Selected, licensed, given...)
+	} else {
 		had := freshModuleSelection(offered)
+		if doc.PreviewsHidden {
+			had = standardModuleSelection()
+		}
 		for _, name := range freshModuleSelection(licensed) {
 			if !slices.Contains(had, name) && !slices.Contains(doc.Modules.Selected, name) {
 				added = append(added, name)
 			}
+		}
+		if covered && len(added) == 0 {
+			return nil, false
 		}
 	}
 	if len(added) > 0 {
@@ -48,7 +59,9 @@ func (doc *productSettingsDoc) offerEditionModules(licensed string) (added []str
 		sel.Selected = sortedUnion(sel.Selected, added)
 		doc.Modules = &sel
 	}
-	doc.ModulesOfferedAt = licensed
+	if !covered {
+		doc.ModulesOfferedAt = licensed
+	}
 	return added, true
 }
 
@@ -90,13 +103,6 @@ func followLicense(svc moduleSelectionService, log *slog.Logger) func(context.Co
 				log.Warn("modules: could not record that this license adds no module", "err", err)
 			}
 			return
-		}
-		now := slices.DeleteFunc(slices.Clone(added), func(name string) bool { return !appliesLive(known, svc.current(), name) })
-		if len(now) > 0 && len(now) < len(added) && svc.runningSessions() > 0 {
-			// A restart would stop them, so what needs none turns on by itself first.
-			if _, err := svc.SelectModules(ctx, actor, append(slices.Clone(known), now...)); err != nil {
-				log.Warn("modules: the running engine did not turn on the modules this license adds", "modules", now, "err", err)
-			}
 		}
 		switch _, err := svc.selectModules(ctx, actor, append(slices.Clone(known), added...), doc.ModulesOfferedAt); {
 		case errors.Is(err, api.ErrModulesRestartUnavailable):

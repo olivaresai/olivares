@@ -9,8 +9,10 @@
 //
 // One source per category. Path data of the AI tools and providers: lobe-icons,
 // @lobehub/icons-static-svg 1.102.0 (https://github.com/lobehub/lobe-icons), MIT, each path
-// unaltered (MonoMark fills with the even-odd rule, as lobe-icons does). The licence text
-// ships with the console as web/public/licenses/lobe-icons/LICENSE.txt. Kimi Code (vendor
+// unaltered (MonoMark fills with the even-odd rule, as lobe-icons does). Google Gemini,
+// Antigravity, Mistral, DeepSeek and vLLM are the package's `*-color.svg` of each, unaltered,
+// in src/assets/marks/. The package does not draw llama.cpp: it keeps its letters. The license
+// text ships with the console as web/public/licenses/lobe-icons/LICENSE.txt. Kimi Code (vendor
 // moonshot), which lobe-icons 1.102.0 draws only as Kimi's letter K: the icon Moonshot AI
 // publishes for Kimi Code in the official ACP Registry
 // (https://cdn.agentclientprotocol.com/registry/v1/latest/kimi-code.svg, read 2026-11-24;
@@ -26,15 +28,21 @@
 // endorsement. The letters of MonoMark are for a vendor no set draws; core/driverfacts
 // holds that no tool of the engine is one.
 
-/** One mark: its icon-set slug, its path on a 24 x 24 box, and whether the brand draws it
- * in black or white (`mono`), which the console draws in the text color instead of the
- * catalog color. `inner` is a second path the brand draws in a softer tone of the same ink. */
-export interface VendorMark {
-  slug: string
-  mono: boolean
-  d: string
-  inner?: string
-}
+import antigravity from '@/assets/marks/antigravity.svg'
+import deepseek from '@/assets/marks/deepseek.svg'
+import gemini from '@/assets/marks/gemini.svg'
+import mistral from '@/assets/marks/mistral.svg'
+import vllm from '@/assets/marks/vllm.svg'
+
+/** One mark: its icon-set slug and its drawing. A mark of one ink is its path on a 24 x 24 box, with
+ * `mono` where the brand draws it in black or white, which the console draws in the text color
+ * instead of the catalog color. `inner` is a second path the brand draws in a softer tone of the
+ * same ink. A mark in colors the engine's tool table cannot give is `art`: its owner's color
+ * drawing, a picture that is never recolored. */
+export type VendorMark = { slug: string } & (
+  | { mono: boolean; d: string; inner?: string; art?: undefined }
+  | { art: string }
+)
 
 export const VENDOR_MARKS: Readonly<Record<string, VendorMark>> = {
   anthropic: {
@@ -54,8 +62,7 @@ export const VENDOR_MARKS: Readonly<Record<string, VendorMark>> = {
   },
   gemini: {
     slug: 'gemini',
-    mono: false,
-    d: 'M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z',
+    art: gemini,
   },
   ollama: {
     slug: 'ollama',
@@ -75,13 +82,11 @@ export const VENDOR_MARKS: Readonly<Record<string, VendorMark>> = {
   },
   antigravity: {
     slug: 'antigravity',
-    mono: false,
-    d: 'M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z',
+    art: antigravity,
   },
   mistral: {
     slug: 'mistral',
-    mono: false,
-    d: 'M3.428 3.4h3.429v3.428h3.429v3.429h-.002 3.431V6.828h3.427V3.4h3.43v13.714H24v3.429H13.714v-3.428h-3.428v-3.429h-3.43v3.428h3.43v3.429H0v-3.429h3.428V3.4zm10.286 13.715h3.428v-3.429h-3.427v3.429z',
+    art: mistral,
   },
   muse: {
     slug: 'muse',
@@ -120,23 +125,17 @@ export const VENDOR_MARKS: Readonly<Record<string, VendorMark>> = {
   },
   deepseek: {
     slug: 'deepseek',
-    mono: false,
-    d: 'M23.22 8.71c-.54-.12-1.08.16-1.43.54-.32.35-.62.74-1.04.98-.52.29-1.15.32-1.73.17-.2-.87-.62-1.69-1.22-2.36-.95-1.07-2.28-1.78-3.7-1.99-1.48-.22-3.03.07-4.32.82-1.29.75-2.31 1.94-2.88 3.33-.44 1.07-.62 2.24-.52 3.4-.92-.22-1.77-.72-2.42-1.41-.42-.45-.76-.98-1.02-1.54-.15-.33-.56-.45-.87-.27-.24.14-.35.43-.28.7.36 1.38 1.15 2.64 2.26 3.55.98.81 2.18 1.32 3.44 1.47.76 1.54 2.12 2.76 3.75 3.36 1.63.6 3.47.55 5.06-.15 1.59-.7 2.88-1.99 3.55-3.59.42-1.01.59-2.12.5-3.21.82-.11 1.61-.46 2.22-1.02.56-.51.96-1.19 1.14-1.93.09-.38-.12-.77-.49-.85zM15.4 11.2a1.1 1.1 0 110 2.2 1.1 1.1 0 010-2.2z',
+    art: deepseek,
   },
   vllm: {
     slug: 'vllm',
-    mono: false,
-    d: 'M3.2 4h3.6l5.2 11.4L17.2 4h3.6L13.6 20h-3.2L3.2 4z',
-    inner: 'M10.4 4h3.2L12 8.2 10.4 4z',
-  },
-  llamacpp: {
-    slug: 'llamacpp',
-    mono: false,
-    d: 'M6 2h3v5h6V2h3v7l2 3v10h-4v-5H8v5H4V12l2-3V2zm2 10v3h8v-3H8z',
+    art: vllm,
   },
   lmstudio: {
     slug: 'lmstudio',
-    mono: false,
-    d: 'M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2zm3 4v8h4v-2H9V8H7zm6 0v8h2v-4.5l1.5 2.5 1.5-2.5V16h2V8h-2l-1.5 2.8L15 8h-2z',
+    mono: true,
+    d: 'M2.84 2a1.273 1.273 0 100 2.547h10.287a1.274 1.274 0 000-2.547H2.84zM7.935 5.33a1.273 1.273 0 000 2.548H18.22a1.274 1.274 0 000-2.547H7.935zM3.624 9.935c0-.704.57-1.274 1.274-1.274h10.286a1.273 1.273 0 010 2.547H4.898c-.703 0-1.274-.57-1.274-1.273zM1.273 12.188a1.273 1.273 0 100 2.547H11.56a1.274 1.274 0 000-2.547H1.273zM3.624 16.792c0-.704.57-1.274 1.274-1.274h10.286a1.273 1.273 0 110 2.547H4.898c-.703 0-1.274-.57-1.274-1.273zM13.029 18.849a1.273 1.273 0 100 2.547h5.78a1.273 1.273 0 100-2.547h-5.78z',
+    inner:
+      'M2.84 2a1.273 1.273 0 100 2.547h14.107a1.273 1.273 0 100-2.547H2.84zM7.935 5.33a1.273 1.273 0 000 2.548H22.04a1.274 1.274 0 000-2.547H7.935zM3.624 9.935c0-.704.57-1.274 1.274-1.274h14.106a1.274 1.274 0 010 2.547H4.898c-.703 0-1.274-.57-1.274-1.273zM1.273 12.188a1.273 1.273 0 100 2.547H15.38a1.274 1.274 0 000-2.547H1.273zM3.624 16.792c0-.704.57-1.274 1.274-1.274h14.106a1.273 1.273 0 110 2.547H4.898c-.703 0-1.274-.57-1.274-1.273zM13.029 18.849a1.273 1.273 0 100 2.547h9.698a1.273 1.273 0 100-2.547h-9.698z',
   },
 }

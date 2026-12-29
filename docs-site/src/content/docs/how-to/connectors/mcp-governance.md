@@ -41,6 +41,9 @@ by observed sources, never trusted alone.
 }
 ```
 
+The source asks the servers once, each time the Olivares AI server starts. Add `poll_seconds`
+to the entry to ask again at an interval.
+
 Point it at servers either way:
 
 | Key | Meaning |
@@ -94,11 +97,11 @@ deprecated-feature usage, registry drift.
 
 ## What you'll see in the console
 
-**MCP & skills** is the live capability catalog: servers, their tools and
+**Tools > Extensions** is the live capability catalog: servers, their tools and
 declared hints, skills, and how each is wired into agents:
 
-<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="The MCP & skills view: the live capability catalog with servers, tools, wiring and managed configs." />
-<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="The MCP & skills view: the live capability catalog with servers, tools, wiring and managed configs." />
+<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="Extensions in Olivares AI Engineer: the MCP servers that sessions use, with the tools that run without approval and the tools that ask first." />
+<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="Extensions in Olivares AI Engineer: the MCP servers that sessions use, with the tools that run without approval and the tools that ask first." />
 
 The hints contribute the *declared* surface to the **Access map** (Olivares AI Engineer); the drift
 panel is where a declared-read-only tool observed writing stops being a

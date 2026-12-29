@@ -141,12 +141,52 @@ describe('Show finished (V12)', () => {
   })
 })
 
+// Two choices about the Cockpit, where the edition has it: Settings › Appearance offers them
+// and the console reads them. Until a person chooses, the console opens as it does today.
+describe('opening the Cockpit first, and the shape of its sessions', () => {
+  const merge = usePreferencesStore.persist.getOptions().merge as unknown as (
+    persisted: unknown,
+    current: unknown,
+  ) => Record<string, unknown>
+  const current = usePreferencesStore.getInitialState()
+
+  it('opens on the Overview and shows the sessions as cards, as shipped', () => {
+    expect(current.openCockpitFirst).toBe(false)
+    expect(current.showSessionsAs).toBe('cards')
+  })
+
+  it('keeps what the person chose', () => {
+    usePreferencesStore.getState().setOpenCockpitFirst(true)
+    usePreferencesStore.getState().setShowSessionsAs('terminals')
+    expect(usePreferencesStore.getState().openCockpitFirst).toBe(true)
+    expect(usePreferencesStore.getState().showSessionsAs).toBe('terminals')
+    usePreferencesStore.setState({
+      openCockpitFirst: false,
+      showSessionsAs: 'cards',
+    })
+  })
+
+  it('reads a stored blob, and takes the default for anything it does not know', () => {
+    expect(merge({ openCockpitFirst: true }, current).openCockpitFirst).toBe(
+      true,
+    )
+    for (const shape of ['cards', 'rows', 'terminals', 'conversations'])
+      expect(merge({ showSessionsAs: shape }, current).showSessionsAs).toBe(
+        shape,
+      )
+    for (const stored of [{}, { openCockpitFirst: 'yes', showSessionsAs: 7 }]) {
+      expect(merge(stored, current).openCockpitFirst).toBe(false)
+      expect(merge(stored, current).showSessionsAs).toBe('cards')
+    }
+  })
+})
+
 // row 3: "both choices survive a reload". A reload is what the next page load reads: the
 // person's saved row, not the memory of the page that wrote it. The first page load saves through
 // the patch the storage hands its saver; the next one wipes the storage's memory and the store's,
 // attaches the saved row as the sign-in does, and rebuilds the store from it. Proof test: the
 // persistence exists on main.
-describe('the sidebar fold and the right panel survive a reload (#4936 row 3)', () => {
+describe('the sidebar fold and the right panel survive a reload', () => {
   const DETAILS_KEY = 'olivares.sessions.sidePane'
 
   /** The person's saved row, as the engine keeps it: every patch the saver is handed applied. */

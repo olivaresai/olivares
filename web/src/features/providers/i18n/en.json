@@ -69,7 +69,8 @@
       "noModel": "No model yet",
       "noModelHint": "Ollama answered, but it has no model yet. On the computer where it runs, download one with “ollama pull” and the model's name, then test the connection.",
       "refusedHint": "The endpoint refused the metadata request. Check its access settings.",
-      "unreachableHint": "The local endpoint did not answer. Check its address and availability."
+      "unreachableHint": "The local endpoint did not answer. Check its address and availability.",
+      "unreachableLoopbackHint": "Nothing answered at this server's own address. If this server runs in Docker, that address is the container itself. Add the provider again with the private network address of the computer Ollama runs on, for example http://192.168.1.20:11434, and make sure that Ollama listens there (its OLLAMA_HOST setting)."
     },
     "models_one": "{{count}} model",
     "models_other": "{{count}} models"
@@ -109,6 +110,7 @@
     "advanced": "Advanced: custom endpoint",
     "missingFields": "Enter the missing fields: {{fields}}.",
     "requiredEndpointHint": "Enter the service endpoint: https, or plain http at a loopback or private-network address.",
+    "localEndpointHint": "127.0.0.1 works only when Ollama runs directly on this server. If this server runs in Docker, or Ollama is on another computer, enter the private network address of the computer Ollama runs on, for example http://192.168.1.20:11434.",
     "worksWith": "Works with {{tools}}",
     "otherKinds": "Other (custom endpoint)",
     "keyLink": "Get an API key from {{vendor}}",
@@ -253,5 +255,38 @@
   "signInElsewhere": {
     "text": "Want to sign in with your Claude, Antigravity, ChatGPT or Grok subscription instead?",
     "link": "Sign in under AI tools"
+  },
+  "mine": {
+    "title": "Your own keys",
+    "description": "API keys that only your own sessions use. The server seals each one and never shows it again.",
+    "none": "You have no key of your own yet. Choose a vendor below to add one.",
+    "noneBlocked": "You have no key of your own.",
+    "forbidden": "A rule of your organization does not let you use API keys of your own. You can still turn off or remove the ones you have.",
+    "rule": "The rule: {{rule}}",
+    "vendors": "Vendors you can add a key for",
+    "add": "Add a key",
+    "addFor": "Add a key for {{vendor}}",
+    "moreVendors_one": "Show {{count}} more vendor",
+    "moreVendors_other": "Show {{count}} more vendors",
+    "fewerVendors": "Show fewer vendors",
+    "endpoint": "An endpoint of your own",
+    "endpointHint": "A service that speaks the OpenAI API, or an Ollama server, at the address you give.",
+    "addEndpoint": "Add an endpoint",
+    "added": "Key added.",
+    "use": "Use {{name}}",
+    "turnedOn": "Key turned on.",
+    "turnedOff": "Key turned off. No session starts on it until you turn it on again.",
+    "replace": "Replace the key",
+    "replaceTitle": "Replace the key of {{name}}",
+    "replaceDescription": "What runs on it keeps working with the new key. A session already running keeps the key it started with.",
+    "replaced": "Key replaced.",
+    "remove": "Remove",
+    "removeTitle": "Remove {{name}}",
+    "removeDescription": "The server destroys its copy of the key, and the profiles that run on it start no more sessions. This cannot be undone.",
+    "removeAtVendor": "The key itself still works at {{vendor}}: revoke it there too.",
+    "removed": "Key removed from this server.",
+    "showRemoved_one": "Show {{count}} revoked key",
+    "showRemoved_other": "Show {{count}} revoked keys",
+    "hideRemoved": "Hide the revoked keys"
   }
 }

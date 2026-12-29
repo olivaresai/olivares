@@ -33,6 +33,7 @@ flux est éteint et le produit le dit — jamais un inventaire vide fabriqué.
     "name": "anthropic-org",
     "kind": "claude-api",
     "tenant": "<tenant-id>",
+    "poll_seconds": 3600,
     "config": {
       "admin_key": "<admin-api-key-reference>",
       "cost_report": "true",
@@ -41,6 +42,9 @@ flux est éteint et le produit le dit — jamais un inventaire vide fabriqué.
   }]
 }
 ```
+
+Les deux sources de cette page lisent une fois, à chaque démarrage du serveur. `poll_seconds`
+répète la lecture : ici, toutes les heures.
 
 Les clés qui comptent (issues du descripteur livré ; défauts entre parenthèses) :
 
@@ -118,8 +122,8 @@ validation — ce connecteur en lecture ne le détient jamais.
 Dépense facturée et estimée, découpée par les dimensions que la télémétrie
 transporte (les labels team et project deviennent de premier ordre), dans
 **Budgets** ; membres de l'org, identités non humaines et leurs périmètres dans
-**Identity & NHI** ; findings de posture (shadow auth, dégradation de surface,
-footguns WIF) dans **Security**.
+**Personnes** ; findings de posture (shadow auth, dégradation de surface,
+footguns WIF) dans **Sécurité**.
 
 ## Limites honnêtes
 

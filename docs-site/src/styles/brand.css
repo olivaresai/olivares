@@ -40,10 +40,7 @@
      TEXT role, so it takes --accent-text, not the fill. */
   --sl-color-text: #c9c9cd;
   --sl-color-text-accent: #f08000;
-  /* The ink on the two surfaces that invert: the sidebar's active item and the skip link. BOTH
-     pair it with --sl-color-text-accent as the fill (SidebarSublist.astro:133-134,
-     SkipLink.astro:21-22) — NOT with --sl-color-accent, and that distinction is the whole story
-     below. */
+  /* The ink of the skip link, which paints on --sl-color-text-accent (SkipLink.astro:21-22). */
   --sl-color-text-invert: #28282b;
 
   /* Lines */
@@ -58,6 +55,15 @@
   --sl-color-accent: #d17421;
   --sl-color-accent-high: #f0974a;
   --sl-color-bg-accent: #f08000;
+  --olv-on-accent: #1a1206;
+  --olv-accent-hover: #f89020;
+
+  /* Cards, code panels and framed screenshots: the console's raised surface and its shadows. */
+  --olv-surface: #2f2f33;
+  --olv-elev-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --olv-elev-md: 0 2px 8px -2px rgba(0, 0, 0, 0.6);
+  --olv-elev-lg: 0 10px 30px -8px rgba(0, 0, 0, 0.7), inset 0 1px 0 0 rgba(250, 250, 249, 0.04);
+  --olv-elev-xl: 0 28px 64px -16px rgba(0, 0, 0, 0.8), inset 0 1px 0 0 rgba(250, 250, 249, 0.05);
 
   /* Callouts and badges — the product's OWN semantic axis (success / warning / danger / info
      + the confidence teal), so a warning in the documentation is the same colour as a warning
@@ -106,10 +112,7 @@
      TEXT role, so it takes --accent-text, not the fill. */
   --sl-color-text: #5c564e;
   --sl-color-text-accent: #a84f00;
-  /* The ink on the two surfaces that invert: the sidebar's active item and the skip link. BOTH
-     pair it with --sl-color-text-accent as the fill (SidebarSublist.astro:133-134,
-     SkipLink.astro:21-22) — NOT with --sl-color-accent, and that distinction is the whole story
-     below. */
+  /* The ink of the skip link, which paints on --sl-color-text-accent (SkipLink.astro:21-22). */
   --sl-color-text-invert: #fafaf9;
 
   /* Lines */
@@ -124,6 +127,15 @@
   --sl-color-accent: #c26000;
   --sl-color-accent-high: #8a3f00;
   --sl-color-bg-accent: #f08000;
+  --olv-on-accent: #1a1206;
+  --olv-accent-hover: #d87000;
+
+  /* Cards, code panels and framed screenshots: the console's raised surface and its shadows. */
+  --olv-surface: #ffffff;
+  --olv-elev-sm: 0 1px 2px rgba(28, 28, 31, 0.06), 0 1px 1px rgba(28, 28, 31, 0.04);
+  --olv-elev-md: 0 2px 6px -1px rgba(28, 28, 31, 0.08), 0 1px 2px rgba(28, 28, 31, 0.06);
+  --olv-elev-lg: 0 8px 24px -6px rgba(28, 28, 31, 0.12), 0 2px 6px -2px rgba(28, 28, 31, 0.08);
+  --olv-elev-xl: 0 20px 48px -12px rgba(28, 28, 31, 0.18), 0 4px 12px -4px rgba(28, 28, 31, 0.1);
 
   /* Callouts and badges — the product's OWN semantic axis (success / warning / danger / info
      + the confidence teal), so a warning in the documentation is the same colour as a warning
@@ -162,38 +174,12 @@
   --sl-font: var(--olv-font-sans);
   --sl-font-mono: var(--olv-font-mono);
 
+  /* Corners, from primitives.tokens.json. */
+  --olv-radius-sm: 0.25rem;
+  --olv-radius-md: 0.375rem;
+  --olv-radius-lg: 0.5rem;
+  --olv-radius-xl: 0.75rem;
+
   /* Motion, from primitives.tokens.json — the curve the console animates on. */
   --olv-ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-
-/*
- * Machine-translation honesty banner. Rendered by src/components/Banner.astro on every
- * translated/fallback page: English is authoritative, native review pending. Uses the low-accent
- * surface so it reads as informational, not error.
- */
-.sl-mt-banner {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 0 0 1.25rem;
-  padding: 0.55rem 0.85rem;
-  border: 1px solid var(--sl-color-hairline-shade);
-  border-inline-start: 3px solid var(--sl-color-accent);
-  border-radius: 0.375rem;
-  background: var(--sl-color-accent-low);
-  color: var(--sl-color-text);
-  font-size: var(--sl-text-xs);
-  line-height: 1.4;
-}
-.sl-mt-banner a {
-  white-space: nowrap;
-  font-weight: 600;
-  /* ⛔ There was no colour here at all. This banner is an <aside> OUTSIDE .sl-markdown-content, so
-     Starlight's link rule (style/markdown.css:100-104) never reaches it and the link fell back to
-     the user agent's blue — and to its visited purple — on a brand-tinted surface, in every
-     translated page of six locales. The contrast routine was measuring the accent on this fill
-     while the CSS set no such colour: it was validating a pair the stylesheet did not create. */
-  color: var(--sl-color-text-accent);
 }

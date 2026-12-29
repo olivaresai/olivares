@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -464,5 +465,188 @@ func TestGuardEditionCompiledIsolatesManifestsAndReleasesOnIdle(t *testing.T) {
 		if again == held {
 			t.Fatal("released entry was returned after idle eviction")
 		}
+	})
+}
+
+// TestGuardRefusingStoreWithUnknownModuleReceiptStaysBounded verifies that refusing a
+// store written by another edition or a mismatched bootstrap history stays under a small
+// fixed diagnostic text bound and zero variantsByEpoch retention across both Community
+// standing selection and commercial admission, and that standing selection stops at the
+// first edition when a receipt carries a code digest outside the graph.
+func TestGuardRefusingStoreWithUnknownModuleReceiptStaysBounded(t *testing.T) {
+	census := loadPublicReleaseCensus(t)
+	baseTables := append([]string(nil), census.ProductCensus...)
+	baseTables = append(baseTables, guardAccessEvidenceTables[:]...)
+	baseTables = append(baseTables, "evals_comparison", "gitpublish_observation", "skills_revision")
+	for i := range 240 {
+		baseTables = append(baseTables, fmt.Sprintf("ext_module_table_%03d", i))
+	}
+
+	communityGraph, err := buildGuardEditionGraph(baseTables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	communityCurrent, _ := communityGraph.currentNode()
+
+	businessTables := append(append([]string(nil), baseTables...), commercialGuardFixtureTables...)
+	businessManifest, err := buildGuardManifest(businessTables)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		maxRefusalAllocBytes = 16 << 20 // 16 MiB ceiling vs 2.2-7.1 GiB unfixed
+		maxRefusalTextBytes  = 8 << 10  // 8 KiB ceiling
+	)
+
+	assertZeroMemoizedVariants := func(t *testing.T) {
+		t.Helper()
+		if boot, err := guardEditionCompiled.get(communityCurrent.Manifest); err != nil {
+			t.Fatal(err)
+		} else if boot.mu.Lock(); len(boot.variantsByEpoch) != 0 {
+			n := len(boot.variantsByEpoch)
+			boot.mu.Unlock()
+			t.Fatalf("guardEditionCompiled retained %d variantsByEpoch entries after refusal", n)
+		} else {
+			boot.mu.Unlock()
+		}
+		if boot, err := guardAdmissionCompiled.get(businessManifest); err != nil {
+			t.Fatal(err)
+		} else if boot.mu.Lock(); len(boot.variantsByEpoch) != 0 {
+			n := len(boot.variantsByEpoch)
+			boot.mu.Unlock()
+			t.Fatalf("guardAdmissionCompiled retained %d variantsByEpoch entries after refusal", n)
+		} else {
+			boot.mu.Unlock()
+		}
+	}
+
+	t.Run("unknown code digest short-circuits", func(t *testing.T) {
+		fullerTables := append(append([]string(nil), businessTables...), "fuller_edition_module_receipt")
+		fullerManifest, err := buildGuardManifest(fullerTables)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fullerNode, err := guardBootstrapVariantsAtNode(guardEditionNode{
+			Epoch:      fullerManifest.CodeEpoch,
+			Membership: communityCurrent.Membership,
+			Manifest:   fullerManifest,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var seeded *guardBootstrapReceiptVariant
+		for i := range fullerNode {
+			if fullerNode[i].State == guardEditionReceiptsCurrentV9Completed {
+				seeded = &fullerNode[i]
+				break
+			}
+		}
+		if seeded == nil {
+			t.Fatal("missing completed v9 base variant for fuller edition")
+		}
+
+		db, dia := guardEmptyEditionSQLiteDB(t)
+		seedGuardEditionVariant(t, db, dia, fullerManifest, "52", seeded.Receipts)
+		ctx := context.Background()
+
+		// A slow process releases the compiled editions between boot and refusal, and
+		// compiling them again costs far more than the ceiling below.
+		guardEditionCompiled.release()
+
+		var standingErr error
+		standingAlloc := allocatedBytes(func() {
+			_, _, standingErr = selectGuardEditionStanding(ctx, db, dia, communityGraph)
+		})
+		if !errors.Is(standingErr, ErrGuardManifestNoEdge) {
+			t.Fatalf("selectGuardEditionStanding err = %v, want ErrGuardManifestNoEdge", standingErr)
+		}
+		if !strings.Contains(standingErr.Error(), "not in the history of edition 52") || strings.Contains(standingErr.Error(), "other compiled editions") {
+			t.Fatalf("selectGuardEditionStanding did not stop at the unknown code digest: %v", standingErr)
+		}
+		if len(standingErr.Error()) > maxRefusalTextBytes {
+			t.Fatalf("selectGuardEditionStanding text = %d bytes, want <= %d", len(standingErr.Error()), maxRefusalTextBytes)
+		}
+		if standingAlloc > maxRefusalAllocBytes {
+			t.Fatalf("selectGuardEditionStanding allocated %d bytes, want <= %d", standingAlloc, maxRefusalAllocBytes)
+		}
+
+		// Classifying the same ledger compiles the histories of the edition it names in the
+		// refusal and of no ancestor.
+		boot := &guardBootVariants{graph: communityGraph, variantsByEpoch: make(map[int64][]guardBootstrapReceiptVariant)}
+		matches, diffs, err := boot.classifyActual(communityGraph.Current, seeded.Receipts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matches) != 0 || len(diffs) == 0 {
+			t.Fatalf("classifyActual = %d matches and %d differences, want a refusal", len(matches), len(diffs))
+		}
+		if _, current := boot.baseByEpoch[communityGraph.Current]; !current || len(boot.baseByEpoch) != 1 {
+			t.Fatalf("classifyActual compiled the histories of %d editions, want only edition %d", len(boot.baseByEpoch), communityGraph.Current)
+		}
+
+		_, admissionErr := guardAdmissionVerifyCompletedV7History(ctx, db, dia, businessManifest)
+		if !errors.Is(admissionErr, ErrGuardManifestNoEdge) || !errors.Is(admissionErr, ErrGuardBootstrapReceiptsInvalid) {
+			t.Fatalf("guardAdmissionVerifyCompletedV7History err = %v", admissionErr)
+		}
+		if !strings.Contains(admissionErr.Error(), "not in the history of edition 52") {
+			t.Fatalf("guardAdmissionVerifyCompletedV7History does not name the unknown code digest: %v", admissionErr)
+		}
+		if len(admissionErr.Error()) > maxRefusalTextBytes {
+			t.Fatalf("guardAdmissionVerifyCompletedV7History text = %d bytes, want <= %d", len(admissionErr.Error()), maxRefusalTextBytes)
+		}
+
+		assertZeroMemoizedVariants(t)
+	})
+
+	t.Run("known code digest mismatch bounds formatted text and keeps causes", func(t *testing.T) {
+		businessNode, err := guardBootstrapVariantsAtNode(guardEditionNode{
+			Epoch:      businessManifest.CodeEpoch,
+			Membership: communityCurrent.Membership,
+			Manifest:   businessManifest,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var seeded *guardBootstrapReceiptVariant
+		for i := range businessNode {
+			if businessNode[i].State == guardEditionReceiptsCurrentV9Completed {
+				seeded = &businessNode[i]
+				break
+			}
+		}
+		if seeded == nil {
+			t.Fatal("missing completed v9 base variant for business edition")
+		}
+		mismatched := append([]guardReceipt(nil), seeded.Receipts...)
+		mismatched[0].SpecSHA256[0] ^= 0xff
+		if mismatched[0].ReceiptID, err = mismatched[0].bodyDigest(); err != nil {
+			t.Fatal(err)
+		}
+
+		db, dia := guardEmptyEditionSQLiteDB(t)
+		seedGuardEditionVariant(t, db, dia, businessManifest, "52", mismatched[:1])
+		ctx := context.Background()
+
+		_, _, standingErr := selectGuardEditionStanding(ctx, db, dia, communityGraph)
+		if !errors.Is(standingErr, ErrGuardManifestNoEdge) {
+			t.Fatalf("selectGuardEditionStanding err = %v, want ErrGuardManifestNoEdge", standingErr)
+		}
+		if len(standingErr.Error()) > maxRefusalTextBytes {
+			t.Fatalf("selectGuardEditionStanding text = %d bytes, want <= %d", len(standingErr.Error()), maxRefusalTextBytes)
+		}
+
+		_, admissionErr := guardAdmissionVerifyCompletedV7History(ctx, db, dia, businessManifest)
+		if !errors.Is(admissionErr, ErrGuardManifestNoEdge) || !errors.Is(admissionErr, ErrGuardBootstrapReceiptsInvalid) {
+			t.Fatalf("guardAdmissionVerifyCompletedV7History err = %v", admissionErr)
+		}
+		if !strings.Contains(admissionErr.Error(), "other compiled editions also refused") {
+			t.Fatalf("expected the count of the other refused editions, got: %v", admissionErr)
+		}
+		if len(admissionErr.Error()) > maxRefusalTextBytes {
+			t.Fatalf("guardAdmissionVerifyCompletedV7History text = %d bytes, want <= %d", len(admissionErr.Error()), maxRefusalTextBytes)
+		}
+
+		assertZeroMemoizedVariants(t)
 	})
 }

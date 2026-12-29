@@ -690,8 +690,7 @@ func verifyGuardCompletedV7History(
 		diagEpoch := boot.selectGuardMismatchDiagnosticEpoch(actual, newestEpoch)
 		if diffs, derr := boot.mismatchDiagnostic(diagEpoch, actual); derr == nil {
 			diagNode, _ := boot.graph.node(diagEpoch)
-			verr := fmt.Errorf("%w: bootstrap history is not an exact compiled current, predecessor, or transitioned variant (%s)",
-				ErrGuardBootstrapReceiptsInvalid, strings.Join(diffs, "; "))
+			verr := guardBootstrapReceiptsMismatch(diffs)
 			// Added, never in place of a cause: one of them may be a read that failed in passing.
 			causes = append(causes, verr)
 			chosen = fmt.Sprintf("epoch %d: %v", diagNode.Manifest.CodeEpoch, verr)
@@ -2896,8 +2895,7 @@ func classifyGuardBootstrapReceiptVariant(
 	case 1:
 		return accept(matches[0])
 	case 0:
-		return guardBootstrapReceiptVariant{}, nil, fmt.Errorf("%w: bootstrap history is not an exact compiled current, predecessor, or transitioned variant (%s)",
-			ErrGuardBootstrapReceiptsInvalid, strings.Join(differences, "; "))
+		return guardBootstrapReceiptVariant{}, nil, guardBootstrapReceiptsMismatch(differences)
 	default:
 		names := make([]string, 0, len(matches))
 		for _, m := range matches {

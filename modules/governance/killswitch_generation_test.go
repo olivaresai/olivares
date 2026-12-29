@@ -130,6 +130,69 @@ func TestKillSwitchGenerationDomainAndRollback(t *testing.T) {
 	}
 }
 
+// Where two agents carry one external id (a database from before 1.0.6), a stop of that id is
+// for both: each is stopped under every name it has, and its pending approvals are canceled.
+func TestAStopOfASharedExternalIDStopsEveryAgentThatCarriesIt(t *testing.T) {
+	for _, eng := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+		t.Run(string(eng), func(t *testing.T) {
+			st, tenant := openRevisionStore(t, eng)
+			ctx := context.Background()
+			m := New()
+			var first, second, other, pending model.ID
+			if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+				for name, a := range map[string]struct {
+					external string
+					id       *model.ID
+				}{"first": {"shared", &first}, "second": {"shared", &second}, "other": {"", &other}} {
+					created, err := sc.Agents().Create(ctx, model.Agent{Name: name, ExternalID: a.external, Status: model.StatusActive})
+					if err != nil {
+						return err
+					}
+					*a.id = created.ID
+				}
+				dto, err := m.openApprovalRecord(ctx, sc, "operator", "human", "", createApprovalRequest{
+					Action: "mcp.tool.call", SubjectKind: "agent", SubjectRef: second.String(),
+				}, 1, model.NewTimestamp(intBase))
+				pending = model.ID(dto.ID)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// One agent already has its stop: the reference still stops the other.
+			for _, ref := range []string{first.String(), "shared", "shared"} {
+				if err := st.Mutate(ctx, tenant, func(sc store.Scope) error { return engageForGeneration(ctx, m, sc, ref) }); err != nil {
+					t.Fatalf("stop %q: %v", ref, err)
+				}
+			}
+			snap := stopSnapshot(t, st, m, tenant)
+			if snap.Generation() != 3 {
+				t.Errorf("generation = %d, want 3: the third request stops nobody new", snap.Generation())
+			}
+			for name, ref := range map[string]string{"the shared id": "shared", "the first agent": first.String(), "the second agent": second.String()} {
+				if _, stopped := snap.State().Stopped(ref); !stopped {
+					t.Errorf("%s is not stopped", name)
+				}
+			}
+			if _, stopped := snap.State().Stopped(other.String()); stopped {
+				t.Error("an agent with no external id is stopped")
+			}
+			if err := st.View(ctx, tenant, func(sc store.Scope) error {
+				repo, err := sc.Ext(approvalKind)
+				if err != nil {
+					return err
+				}
+				rec, err := repo.Get(ctx, pending)
+				if err == nil && rec.String(colStatus) != statusCanceled {
+					t.Errorf("pending approval of the second agent = %q, want %q", rec.String(colStatus), statusCanceled)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestKillSwitchGenerationBootstrapsExistingStops(t *testing.T) {
 	for _, eng := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(eng), func(t *testing.T) {

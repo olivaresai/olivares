@@ -70,6 +70,11 @@ const (
 	// refuse to open a database that an earlier release created.
 	AccessHistoryKind  model.Kind = "knowledge.access_history"
 	AccessHistoryTable string     = "knowledge_access_history"
+	// GroupClearanceKind keeps the source labels an administrator clears the members of a
+	// directory group for. A group is a row of governance.collection, which every sync of its
+	// directory replaces, so the administrator's list is not kept there.
+	GroupClearanceKind  model.Kind = "knowledge.group_clearance"
+	GroupClearanceTable string     = "knowledge_group_clearance"
 )
 
 // Column names across the knowledge entities.
@@ -181,6 +186,8 @@ const (
 	colSyncRetry      = "sync_retry"
 
 	colLabels = "labels"
+
+	colGroupRef = "group_ref"
 
 	colDescription         = "description"
 	colTags                = "tags"
@@ -682,6 +689,20 @@ func Register(reg store.ExtensionRegistry) error {
 				{Name: colContentHash, Kind: model.KindText, Nullable: true, Principal: pdeclNoneDigest},
 				{Name: colOccurredAt, Kind: model.KindTimestamp, Indexed: true},
 			},
+		},
+		{
+			Kind:  GroupClearanceKind,
+			Table: GroupClearanceTable,
+			Fields: []model.FieldSpec{
+				{Name: colGroupRef, Kind: model.KindText, Principal: model.None("a directory group ref, a lookup key and a rendered label: label_clearances.go:115-122, label_clearances_api.go:180")},
+				{Name: colLabels, Kind: model.KindJSON, Principal: model.Nested([]string{}, model.ClassEvidence,
+					model.Leaf("[]", model.None("a source label a group is cleared for, compared only with the labels of documents: external_labels.go:77-95")))},
+			},
+			Indexes: []model.IndexSpec{{
+				Name:    "knowledge_group_clearance_uniq",
+				Columns: []string{model.ColTenantID, colGroupRef},
+				Unique:  true,
+			}},
 		},
 	} {
 		if err := reg.Register(d); err != nil {

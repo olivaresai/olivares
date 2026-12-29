@@ -805,9 +805,9 @@ func (m *Module) AgentTree(ctx context.Context, tenant model.TenantID, rootRef s
 }
 
 // CancelAgentTree stops every live session agents started below rootRef, deepest first, as
-// actor: the cascade of a cancel and of an emergency stop. A session that already ended, or
-// that is not the root's own launcher's, is skipped; the first failure is returned after the
-// others were tried.
+// actor: the cascade of a cancel and of an emergency stop. One that the engine stopped and
+// would resume by itself is kept stopped too. Another that already ended, or that is not the
+// root's own launcher's, is skipped; the first failure is returned after the others were tried.
 func (m *Module) CancelAgentTree(ctx context.Context, tenant model.TenantID, rootRef, actor, actorKind string) ([]string, error) {
 	tree, err := m.AgentTree(ctx, tenant, rootRef)
 	if err != nil {
@@ -822,7 +822,11 @@ func (m *Module) CancelAgentTree(ctx context.Context, tenant model.TenantID, roo
 	for i := len(tree) - 1; i >= 0; i-- {
 		rec, err := m.loadRun(ctx, tenant, tree[i])
 		// Only the root's own launcher's sessions: an agent starts no one else's.
-		if err != nil || !activityRunState(rec.String(colState)) || !sameLauncher(root, rec) {
+		if err != nil || !sameLauncher(root, rec) {
+			continue
+		}
+		state := rec.String(colState)
+		if !activityRunState(state) && (state != stateStopped || !endedByTheEngine(rec.String(colReason))) {
 			continue
 		}
 		if _, err := m.stopRun(ctx, tenant, tree[i], actor, actorKind); err != nil {
@@ -902,20 +906,37 @@ func (e AgentEvent) Terminal() bool {
 	return e.Event == agentEventCompleted || e.Event == agentEventFailed || e.Event == agentEventCancelled
 }
 
-// agentWaiters holds the calls waiting on a session (olivares_session_wait and a delegate
-// that waits): an event goes to them instead of to the parent's queue.
+type agentWaiter struct {
+	ch        chan AgentEvent
+	consuming bool
+}
+
+// agentWaiters holds the calls waiting on a session (olivares_session_wait, a delegate
+// that waits, and read-only observers): consuming parent waiters take the event instead
+// of queueing to the parent, whereas read-only observers receive a copy without taking it.
 var agentWaiters = struct {
 	sync.Mutex
-	by map[string][]chan AgentEvent
-}{by: map[string][]chan AgentEvent{}}
+	by map[string][]agentWaiter
+}{by: map[string][]agentWaiter{}}
 
-// WatchAgentSession registers a waiter on runRef until the returned stop: its events arrive
-// on the channel, newest last, and are not queued to the parent meanwhile.
+// WatchAgentSession registers a consuming waiter on runRef until the returned stop: its events
+// arrive on the channel, newest last, and are not queued to the parent meanwhile.
 func WatchAgentSession(tenant model.TenantID, runRef string) (<-chan AgentEvent, func()) {
+	return registerAgentWaiter(tenant, runRef, true)
+}
+
+// ObserveAgentSession registers a read-only observer on runRef until the returned stop.
+// Unlike WatchAgentSession, a read-only observer receives a copy of each event without
+// consuming a delegated child session's report to its parent.
+func ObserveAgentSession(tenant model.TenantID, runRef string) (<-chan AgentEvent, func()) {
+	return registerAgentWaiter(tenant, runRef, false)
+}
+
+func registerAgentWaiter(tenant model.TenantID, runRef string, consuming bool) (<-chan AgentEvent, func()) {
 	key := liveKey(tenant, runRef)
 	ch := make(chan AgentEvent, 8)
 	agentWaiters.Lock()
-	agentWaiters.by[key] = append(agentWaiters.by[key], ch)
+	agentWaiters.by[key] = append(agentWaiters.by[key], agentWaiter{ch: ch, consuming: consuming})
 	agentWaiters.Unlock()
 	var once sync.Once
 	return ch, func() {
@@ -923,8 +944,8 @@ func WatchAgentSession(tenant model.TenantID, runRef string) (<-chan AgentEvent,
 			agentWaiters.Lock()
 			defer agentWaiters.Unlock()
 			list := agentWaiters.by[key]
-			for i, c := range list {
-				if c == ch {
+			for i, w := range list {
+				if w.ch == ch {
 					list = append(list[:i], list[i+1:]...)
 					break
 				}
@@ -938,18 +959,23 @@ func WatchAgentSession(tenant model.TenantID, runRef string) (<-chan AgentEvent,
 	}
 }
 
-// tellWaiters gives ev to the waiters on its session and reports whether any took it.
+// tellWaiters gives ev to every waiter and observer on its session and reports whether
+// any consuming waiter took it.
 func tellWaiters(tenant model.TenantID, ev AgentEvent) bool {
 	agentWaiters.Lock()
 	defer agentWaiters.Unlock()
 	list := agentWaiters.by[liveKey(tenant, ev.ChildRunRef)]
-	for _, ch := range list {
+	consumed := false
+	for _, w := range list {
 		select {
-		case ch <- ev:
+		case w.ch <- ev:
 		default:
 		}
+		if w.consuming {
+			consumed = true
+		}
 	}
-	return len(list) > 0
+	return consumed
 }
 
 // agentTurnEnded is the bridge's word that a turn of lr ended. It runs off the bridge.
@@ -991,13 +1017,35 @@ func (m *Module) agentRunSettled(tenant model.TenantID, rec model.Record, reques
 	m.startRunFollowUp(func() {
 		ctx := context.Background()
 		m.agentReport(ctx, tenant, runRef, event, rec.String(colReason))
-		if !requested {
-			return
-		}
-		if _, err := m.CancelAgentTree(withRevocation(ctx, revoked), tenant, runRef, model.ActorSystem, model.ActorSystem); err != nil {
-			m.warnf("sessions: a session's agent-started sessions were not all stopped", "run_ref", runRef, "err", redactErr(err))
+		if requested {
+			m.cancelAgentsBelow(withRevocation(ctx, revoked), tenant, runRef)
 		}
 	})
+}
+
+func (m *Module) cancelAgentsBelow(ctx context.Context, tenant model.TenantID, runRef string) {
+	if _, err := m.CancelAgentTree(ctx, tenant, runRef, model.ActorSystem, model.ActorSystem); err != nil {
+		m.warnf("sessions: a session's agent-started sessions were not all stopped", "run_ref", runRef, "err", redactErr(err))
+	}
+}
+
+// stopAgentsBelow is agentRunSettled's cascade for a stop that replaces the engine's own of a session:
+// finalize told nobody, because the engine would have resumed the session and those below it.
+func (m *Module) stopAgentsBelow(ctx context.Context, tenant model.TenantID, runRef string) {
+	cause := stopCauseOf(ctx)
+	m.startRunFollowUp(func() { m.cancelAgentsBelow(cause, tenant, runRef) })
+}
+
+// stopAgentsBelowLate is agentRunSettled's cascade for the end of lr whose row the settlement worker
+// wrote: finalize could not write it, so it told nobody.
+func (m *Module) stopAgentsBelowLate(ctx context.Context, lr *liveRun) {
+	lr.mu.Lock()
+	asked := lr.stopRequested && !stoppedByTheEngine(lr.stopReason) && lr.stopReason != idlePolicyReason
+	revoked := lr.revoked
+	lr.mu.Unlock()
+	if asked {
+		m.stopAgentsBelow(withRevocation(ctx, revoked), lr.tenant, lr.runRef)
+	}
 }
 
 // agentReport builds runRef's event and tells it: to the calls waiting on it, else to its
@@ -1007,33 +1055,48 @@ func (m *Module) agentReport(ctx context.Context, tenant model.TenantID, runRef,
 }
 
 func (m *Module) agentReportWithTurn(ctx context.Context, tenant model.TenantID, runRef, event, reason, turnKey string) {
-	rec, err := m.loadRun(ctx, tenant, runRef)
-	if err != nil {
+	var (
+		rec        model.Record
+		lineage    agentLineage
+		found      bool
+		runFailed  bool
+		turnKeyOut string
+	)
+	if err := m.runtimeData(ctx).View(ctx, tenant, func(sc store.Scope) error {
+		runFailed = false
+		turnKeyOut = strings.TrimSpace(turnKey)
+		runs, err := sc.Ext(runKind)
+		if err != nil {
+			runFailed = true
+			return err
+		}
+		rec, err = findRunRec(ctx, runs, runRef)
+		if err != nil {
+			runFailed = true
+			return err
+		}
+		lineage, found, err = lineageFor(ctx, sc, runRef)
+		if err != nil {
+			return err
+		}
+		if event == agentEventTurn && turnKeyOut == "" {
+			if last, lerr := lastRunTurn(ctx, sc, runRef); lerr == nil && last != nil && last.Ordinal > 0 {
+				turnKeyOut = "ordinal:" + strconv.FormatInt(last.Ordinal, 10)
+			} else if act := strings.TrimSpace(rec.String(colLastActivityAt)); act != "" {
+				turnKeyOut = "activity:" + act
+			}
+		}
+		return nil
+	}); err != nil {
+		if !runFailed {
+			m.warnf("sessions: the lineage of a session could not be read", "run_ref", runRef, "err", redactErr(err))
+		}
 		return
 	}
 	ev := AgentEvent{
 		Event: event, ChildRunRef: runRef, SID: rec.String(colRunClaimSID), Status: m.deriveRunState(rec),
 		Branch: rec.String(colRunWorktreeBranch), Reason: reason, At: m.now().UTC().Format(time.RFC3339Nano),
-		seq: rec.Int(colLastEventSeq), turnKey: strings.TrimSpace(turnKey),
-	}
-	var lineage agentLineage
-	var found bool
-	if err := m.Data.View(ctx, tenant, func(sc store.Scope) (err error) {
-		lineage, found, err = lineageFor(ctx, sc, runRef)
-		if err != nil {
-			return err
-		}
-		if event == agentEventTurn && ev.turnKey == "" {
-			if last, lerr := lastRunTurn(ctx, sc, runRef); lerr == nil && last != nil && last.Ordinal > 0 {
-				ev.turnKey = "ordinal:" + strconv.FormatInt(last.Ordinal, 10)
-			} else if act := strings.TrimSpace(rec.String(colLastActivityAt)); act != "" {
-				ev.turnKey = "activity:" + act
-			}
-		}
-		return nil
-	}); err != nil {
-		m.warnf("sessions: the lineage of a session could not be read", "run_ref", runRef, "err", redactErr(err))
-		return
+		seq: rec.Int(colLastEventSeq), turnKey: turnKeyOut,
 	}
 	waited := agentWaitersOn(tenant, runRef)
 	if !waited && (!found || lineage.relation != AgentRelationChild) {

@@ -33,7 +33,7 @@ Les images de conteneur Olivares AI ainsi que leurs signatures et sommes de cont
 :::
 
 Pour la vue page-de-décision de toutes les options de déploiement et de leurs valeurs
-par défaut, voir [Auto-héberger Olivares AI](/how-to/self-hosting/). Pour les
+par défaut, voir [Auto-héberger Olivares AI](/fr/how-to/self-hosting/). Pour les
 sites déconnectés, voir [Installer dans un environnement air-gapped](/how-to/air-gap-install/) ;
 pour le scale-out, voir le chemin Kubernetes/Helm ci-dessous.
 
@@ -43,7 +43,7 @@ Le pull de conteneur primaire est **Docker Hub** :
 
 ```bash
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag"
+{ docker pull "docker.io/olivaresai/olivares:$tag" || docker pull "ghcr.io/olivaresai/olivares:$tag"; }
 ```
 
 Le même contenu est également publié sur `ghcr.io/olivaresai/olivares` — identique par
@@ -51,10 +51,10 @@ digest, utilisé comme sauvegarde et comme registre de build. Docker Hub appliqu
 de débit aux pulls **anonymes** ; ghcr.io n'impose aucune limite sur les pulls anonymes
 d'images publiques — `docker login` ou la coordonnée ghcr.io est donc la porte de sortie si un
 nœud de CI ou une flotte importante atteint le plafond. Les tags ne portent
-**aucun `v` initial** : `:<version>` épingle une release, `:latest` flotte, et
-`:<version>-fips` / `:<version>-stig` sont les variantes durcies. Les tags de base et
-`:latest` sont multi-arch (`linux/amd64`, `linux/arm64`) ; `fips`/`stig` sont
-`amd64`-only.
+**aucun `v` initial** : `:<version>` épingle une release et `:latest` flotte sur les deux
+registres publics (`linux/amd64`, `linux/arm64`). Les images conteneur durcies FIPS 140-3
+et STIG sont distribuées via `licenses.olivares.ai` sous forme d'archives signées pour
+`docker load` (`linux/amd64` uniquement) plutôt que par des tags de registre public.
 
 Olivares AI s'exécute sur vos hôtes, donc vérifiez avant d'exécuter. La
 signature est **keyless** (Sigstore) contre l'identité GitHub Actions du projet, et
@@ -65,7 +65,9 @@ même :
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+{ crane digest "$IMAGE:$tag" >/dev/null || IMAGE=ghcr.io/olivaresai/olivares; } &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
@@ -77,7 +79,7 @@ cosign verify-attestation "$REF" --type spdxjson \
 ```
 
 La chaîne complète — signature des checksums, SBOM, OpenVEX, provenance SLSA — est
-dans [Vérifier ce que vous avez téléchargé](/how-to/verify-a-release/). Une fois
+dans [Vérifier ce que vous avez téléchargé](/fr/how-to/verify-a-release/). Une fois
 vérifié, déployez par le **digest** que vous avez vérifié, jamais par un tag mutable
 (voir [§8](#8-épingler-par-digest-pour-la-production)).
 
@@ -92,10 +94,11 @@ ci-dessous décide de l'exposition : il publie sur toutes les interfaces de l'h�
 avec toutes les capabilities retirées :
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
@@ -299,7 +302,7 @@ olivares dr restore --in <bundle> --data-dir <dir> --passphrase-file /path/to/pr
 ```
 
 La procédure complète RPO/RTO, custody de clés et exercice DR vit avec le runbook DR du
-dépôt ; la présentation de plus haut niveau est [Sauvegarder et restaurer](/how-to/backup-and-restore/).
+dépôt ; la présentation de plus haut niveau est [Sauvegarder et restaurer](/fr/how-to/backup-and-restore/).
 
 ## 5. Notes d'exploitation
 
@@ -316,7 +319,7 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 ```
 
 La joignabilité de `/readyz` est le signal de disponibilité — câblez-le dans votre
-supervision externe (voir [Superviser avec Prometheus](/how-to/monitor-with-prometheus/)).
+supervision externe (voir [Superviser avec Prometheus](/fr/how-to/monitor-with-prometheus/)).
 
 **Le token de configuration n'apparaît qu'une fois, dans les logs**, sauf si vous l'avez choisi
 ([§2](#choisir-le-token-de-configuration)). Le premier
@@ -330,6 +333,23 @@ administrateur.
 TLS**. Le perdre fait perdre l'identité de signature du ledger et casse la continuité
 de l'audit, donc protégez et sauvegardez le volume — utilisez le profil DR de
 [§4](#4-sauvegardes-de-reprise-après-sinistre), pas une copie ad hoc d'un store en activité.
+
+### Servir la console sur le port 443
+
+La console écoute sur 8443 dans le conteneur ; la correspondance de l'hôte décide du port que les personnes
+atteignent. Publiez 443 vers elle et déclarez l'adresse sans port, pour que la bannière de démarrage, le
+certificat et le nom de la relying party des passkeys indiquent 443 :
+
+- `docker run` : ajoutez `-p 443:8443` (ou remplacez `-p 8443:8443` par celui-ci) et `-e OLIVARES_PUBLIC_URL=https://olivares.example.com`.
+- Compose : ajoutez `- "${OLIVARES_BIND:-0.0.0.0}:443:8443"` sous `ports:` dans un fichier d'override
+  et définissez `OLIVARES_PUBLIC_URL` dans `.env` (`deploy/compose/README.md`, « Serve the console on port 443 »).
+
+C'est le démon Docker qui ouvre le port de l'hôte, donc `--cap-drop ALL` reste. Le réglage du port de la console
+(Paramètres › Adresse du serveur, `olivares port set`) ne s'applique pas dans un conteneur : il répond
+`port_set_by_deployment` avec la consigne de changer la correspondance, car déplacer le port à l'intérieur
+laisserait la correspondance pointer dans le vide. Un port enregistré avant (un volume de données venu d'une
+installation par paquet) est conservé et n'est pas servi. Les paquets ouvrent 443 eux-mêmes
+([Installer depuis un paquet](/fr/how-to/install-from-packages/)).
 
 ## 6. Reverse proxy / terminaison TLS
 
@@ -443,7 +463,7 @@ Recréer le conteneur ne touche pas au volume nommé, donc le store, la clé de 
 et le matériel TLS sont conservés. **Sauvegardez toujours avant de mettre à niveau**,
 et re-vérifiez la nouvelle image avant de recréer.
 
-Un conteneur activé pour Olivares AI Engineer ou Olivares AI Business n'a besoin d'aucune autre étape : au premier démarrage de la nouvelle image, le serveur télécharge le build sous licence de la nouvelle version dans le volume de données avant de servir. Tant que ce build n'est pas disponible, il exécute le build sous licence qu'il a déjà ([Installer une licence](/how-to/install-a-license/#docker-and-compose)).
+Un conteneur activé pour Olivares AI Engineer ou Olivares AI Business n'a besoin d'aucune autre étape : au premier démarrage de la nouvelle image, le serveur télécharge le build sous licence de la nouvelle version dans le volume de données avant de servir. Tant que ce build n'est pas disponible, il exécute le build sous licence qu'il a déjà ([Installer une licence](/fr/how-to/install-a-license/#docker-et-compose)).
 
 ## 8. Épingler par digest pour la production
 
@@ -463,6 +483,6 @@ OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
 
 Pour le scale-out et le multi-nœud, utilisez le chart dans `./business-chart` et
 épinglez l'image publiée par digest. La publication OCI du chart n'est pas vérifiée (`publication-unverified`) : il n'a jamais été publié depuis ce dépôt, et le côté registre n'est pas observable.
-Voir [Auto-héberger Olivares AI](/how-to/self-hosting/) pour la commande depuis
+Voir [Auto-héberger Olivares AI](/fr/how-to/self-hosting/) pour la commande depuis
 les sources et [Installer dans un environnement air-gapped](/how-to/air-gap-install/) pour
 les sites entièrement déconnectés.

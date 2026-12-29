@@ -7,7 +7,7 @@
 // holds no approval permission, opens the page the notification links and decides there.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
-import { renderHook, waitFor } from '@testing-library/react'
+import { renderHook, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { AuthContext } from '@/lib/auth/context'
@@ -216,9 +216,12 @@ describe('a person of role member whose group is asked', () => {
       route,
       queryClient: withTestLicense(createTestQueryClient(), 'business'),
     })
+    // Every waiting request is open in the queue; the linked one leads.
+    const lead = await screen.findByRole('complementary', { name: 'Request' })
     expect(
-      await screen.findByRole('button', { name: /approve once/i }),
+      await within(lead).findByRole('button', { name: /approve once/i }),
     ).toBeInTheDocument()
+    expect(within(lead).getByText('Escalated to Security')).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { level: 1, name: 'Approvals' }),
     ).toBeInTheDocument()

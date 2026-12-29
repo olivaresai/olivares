@@ -180,7 +180,7 @@ func TestTunnelToAMetadataOrLinkLocalAddressIsRefused(t *testing.T) {
 // proxy refuses to start and says which endpoint it is, the session's own provider included.
 func TestAnEndpointAtAMetadataServiceIsRefused(t *testing.T) {
 	for _, ip := range []string{"169.254.169.254", "fd00:ec2::254", "fd00:ec2::23", "fd20:ce::254", "fd00:c1::a9fe:a9fe", "fd00:a9fe:a9fe::1", "fd00:42::42",
-		"100.100.100.200", "168.63.129.16", "192.0.0.192"} {
+		"100.100.100.200", "100.96.0.96", "168.63.129.16", "192.0.0.192"} {
 		for what, policy := range map[string]Policy{
 			"provider":    {Providers: []string{"http://metadata.example/v1"}},
 			"listed host": {Open: true, PublicProviders: []string{"https://metadata.example/"}},

@@ -26,9 +26,11 @@ import { QueryErrorState } from '@/components/layout/query-error-state'
 import { PathText } from '@/components/ui/path-text'
 import { ForbiddenState } from '@/components/ui/error-state'
 import { AccountBadge } from '@/features/agent-tools/account-marks'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { workLine } from '@/features/home/work-line'
 import { LiveDot } from '@/features/shared'
 import { tickLive, useClock } from '@/features/shared/clock'
+import { useAuth } from '@/lib/auth/context'
 import { formatDuration, formatMicroUsd } from '@/lib/format'
 import { AttributionChip } from './attribution-chip'
 import { CanMessage } from './can-message'
@@ -62,11 +64,13 @@ export function SessionOverview({
   showMode?: boolean
 }) {
   const { t, i18n } = useTranslation('sessions')
+  const { principal } = useAuth()
   const lang = i18n.language
   const { session, live, observeUnknown, observeError, grants } = resolution
   const run = primaryRun(session.runs)
   const modelName = useRunModelName(run, session.profileRef)
-  const line = live ? workLine(live) : null
+  const line =
+    live && !launchedByAnother(run, principal?.user_id) ? workLine(live) : null
   const usage = sessionUsage(session.runs, live)
   // C2-DESIGN §3: an active session's elapsed figure ticks each second, extrapolated
   // from its last engine event; every other session keeps the engine's figure.

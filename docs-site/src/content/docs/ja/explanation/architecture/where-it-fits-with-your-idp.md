@@ -24,6 +24,9 @@ Olivares AI は ID プロバイダー（IdP）ではなく、お使いの IdP �
 Olivares AI Community と Olivares AI Engineer では、ユーザーはサーバーのアカウントでサインインします。
 ID プロバイダーを追加しようとすると、サーバーは拒否し、その機能を含むエディションの名前を示します。
 
+<img class="light:sl-hidden" src="/overview/06-identity-dark.webp" alt="Olivares AI Business の「ユーザー」：各ユーザーのロール、アカウント、最終アクティビティと、各ロールでできること。">
+<img class="dark:sl-hidden" src="/overview/06-identity-light.webp" alt="Olivares AI Business の「ユーザー」：各ユーザーのロール、アカウント、最終アクティビティと、各ロールでできること。">
+
 ## エージェント
 
 クラウドプラットフォームは、エージェントごとに独自のアイデンティティを付与するようになりました。

@@ -46,9 +46,13 @@ export function approvalSessionId(a: ApprovalDTO): string | undefined {
 /** The session's name and folder, from the reads the Sessions page makes. A waiting run
  * names its request (`runAwaitedApproval` is this approval's id, the join the rail's
  * "Needs you" already makes); otherwise the session's live row. Unread or not permitted:
- * undefined, and the preview says less rather than guessing. */
+ * undefined, and the preview says less rather than guessing.
+ *
+ * A name cut from the first message, or a live line of what the session does, is its
+ * person's own words: they name the session to that person alone. Everyone else who may
+ * decide its requests reads the name somebody typed, else its tool and its folder. */
 export function useApprovalSession(approval: ApprovalDTO) {
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, principal } = useAuth()
   const { t } = useTranslation('governance')
   const id = approvalSessionId(approval)
   const runParams = { limit: 200 }
@@ -79,6 +83,11 @@ export function useApprovalSession(approval: ApprovalDTO) {
     staleTime: 30_000,
   })
   const owner = waiting ?? run.data
+  const mine = owner
+    ? owner.acts_for?.kind === 'user' &&
+      !!principal?.user_id &&
+      owner.acts_for.user_id === principal.user_id
+    : !!principal?.actor && approval.launched_by === principal.actor
   const workspaceRef = owner?.workspace_ref
   const workspace = useQuery({
     queryKey: ['approval-preview', activeTenant, 'workspace', workspaceRef],
@@ -88,9 +97,10 @@ export function useApprovalSession(approval: ApprovalDTO) {
   })
   return {
     name:
-      (owner && runName(owner)) ||
+      (owner && runName(mine ? owner : { ...owner, title: undefined })) ||
       (owner || row
-        ? sessionNameLadder(null, row, t('preview.untitled')).text
+        ? sessionNameLadder(null, mine ? row : undefined, t('preview.untitled'))
+            .text
         : undefined),
     folder: workspace.data?.root_path,
     /** What the session reaches, as the run read reports it. */
@@ -201,8 +211,35 @@ export function approvalReaches(
     : known
 }
 
-/** Why a request needs a person and what it would reach: the two lines every request
- * carries, in the queue's row and in the open request. */
+/** What a request reaches, in a row of words. `whole` never cuts a folder: it is read in
+ * full before a decision. */
+function ReachList({
+  reach,
+  whole = false,
+}: {
+  reach: readonly ApprovalReach[]
+  whole?: boolean
+}) {
+  return reach.map((item, index) => (
+    <span key={index}>
+      {index > 0 ? ', ' : null}
+      {'path' in item ? (
+        <Trans
+          i18nKey={`preview.reachFolder.${item.access}`}
+          ns="governance"
+          components={{
+            path: <PathText value={item.path} copy={false} wrap={whole} />,
+          }}
+        />
+      ) : (
+        item.text
+      )}
+    </span>
+  ))
+}
+
+/** Why a request needs a person and what it would reach: the two lines a folded request
+ * carries in its row. */
 export function ApprovalWhy({
   approval,
   reaches,
@@ -237,23 +274,7 @@ export function ApprovalWhy({
               .map((item) => approvalReachText(item, t))
               .join(', ')}`}
           >
-            {t('preview.reaches')}{' '}
-            {reach.map((item, index) => (
-              <span key={index}>
-                {index > 0 ? ', ' : null}
-                {'path' in item ? (
-                  <Trans
-                    i18nKey={`preview.reachFolder.${item.access}`}
-                    ns="governance"
-                    components={{
-                      path: <PathText value={item.path} copy={false} />,
-                    }}
-                  />
-                ) : (
-                  item.text
-                )}
-              </span>
-            ))}
+            {t('preview.reaches')} <ReachList reach={reach} />
           </span>
         </span>
       ) : null}
@@ -563,13 +584,52 @@ export function ApprovalWhatRuns({ approval }: { approval: ApprovalDTO }) {
 /** The classes of change the engine records for a publication, each with its words. */
 const CHANGE_CLASSES = new Set(['docs_only', 'code', 'sensitive'])
 
-/** One request, as a person reviews it: session, folder, who asks, tool, what the change
- * touches and when an open request lapses, then what runs. */
+/** Who approved it so far, as names where the engine gives them, and how many it needs.
+ * A decided-since read carries the people; a waiting request has them in its trail, read
+ * only once somebody approved. A handle nobody can name is left out: the count says it. */
+function useApprovedBy(approval: ApprovalDTO): string {
+  const { t } = useTranslation('governance')
+  const { activeTenant, can } = useAuth()
+  const members = useMemberNames()
+  const trail = useQuery({
+    queryKey: governanceKeys.decisions(activeTenant, approval.id),
+    queryFn: () => governanceApi.listDecisions(approval.id),
+    enabled:
+      !approval.decided_by &&
+      approval.approve_count > 0 &&
+      can('governance:approval:read'),
+    staleTime: 10_000,
+  })
+  const names = approval.decided_by
+    ? approval.decided_by
+        .filter((p) => p.decision === 'approve')
+        .map((p) => p.display_name || p.user_id)
+    : can('user:read')
+      ? (trail.data?.items ?? [])
+          .filter((d) => d.decision === 'approve')
+          .map((d) => members.nameOf(d.decider))
+          .filter((name): name is string => !!name)
+      : []
+  return [
+    ...names,
+    t('approvals.progressOf', {
+      approved: approval.approve_count,
+      required: approval.required_approvals,
+    }),
+  ].join(', ')
+}
+
+/** One request, as a person reviews it: why, what runs, the rule that asked and what it
+ * reaches, who asks, who approved, and when an open request lapses. */
 export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
   const { t } = useTranslation('governance')
   const now = useClock(true, { everyMs: 60_000 })
   const session = useApprovalSession(approval)
+  const rule = useRuleName(approval)
   const asker = useAskedBy(approval)
+  const approvedBy = useApprovedBy(approval)
+  const why = approvalWhy(approval)
+  const reach = approvalReaches(approval, session.reaches, t)
   const review = approval.review
   const toolCall = approval.subject_kind?.endsWith('.tool')
   return (
@@ -578,19 +638,42 @@ export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
       aria-label={toolCall ? t('preview.title') : t('preview.requestSummary')}
       data-slot="approval-preview"
     >
-      <KvList>
+      {why ? (
+        <p className="text-body break-words" data-slot="approval-reason">
+          {why}
+        </p>
+      ) : null}
+      <ApprovalWhatRuns approval={approval} />
+      {/* One column of labels, so the facts of a request are read down one line. */}
+      <KvList className="[&_dt]:w-28">
+        {rule ? (
+          <KvRow label={t('preview.ruleLabel')} align="start">
+            {rule}
+          </KvRow>
+        ) : null}
+        {reach.length > 0 ? (
+          <KvRow label={t('preview.reachLabel')} align="start">
+            <ReachList reach={reach} whole />
+          </KvRow>
+        ) : null}
+        <KvRow label={t('preview.askedBy')} align="start">
+          {asker}
+        </KvRow>
         {session.name ? (
-          <KvRow label={t('preview.session')}>{session.name}</KvRow>
+          <KvRow label={t('preview.session')} align="start">
+            {session.name}
+          </KvRow>
         ) : null}
         {session.folder ? (
-          <KvRow label={t('preview.folder')}>
+          <KvRow label={t('preview.folder')} align="start">
             {/* Read in full before Approve: it wraps, it is not cut. */}
             <PathText value={session.folder} wrap />
           </KvRow>
         ) : null}
-        <KvRow label={t('preview.askedBy')}>{asker}</KvRow>
         {review?.tool ? (
-          <KvRow label={t('preview.tool')}>{review.tool}</KvRow>
+          <KvRow label={t('preview.tool')} align="start">
+            {review.tool}
+          </KvRow>
         ) : null}
         {approval.change_class ? (
           <KvRow label={t('preview.touches')} align="start">
@@ -604,6 +687,9 @@ export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
             </span>
           </KvRow>
         ) : null}
+        <KvRow label={t('preview.approvedBy')} align="start">
+          {approvedBy}
+        </KvRow>
         {approval.status === 'pending' && approval.expires_at ? (
           // What happens at the end, as the engine does it: an open request past its
           // time is expired, nobody can decide it, and what it asked for never runs.
@@ -621,8 +707,6 @@ export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
           </KvRow>
         ) : null}
       </KvList>
-      <ApprovalWhatRuns approval={approval} />
-      <ApprovalWhy approval={approval} reaches={session.reaches} />
     </section>
   )
 }
@@ -630,14 +714,17 @@ export function ApprovalPreview({ approval }: { approval: ApprovalDTO }) {
 /** The engine's references for a request, behind one disclosure. */
 export function ApprovalDetails({
   approval,
+  open,
   children,
 }: {
   approval: ApprovalDTO
+  /** Starts open; the person folds it as any other. */
+  open?: boolean
   children?: ReactNode
 }) {
   const { t } = useTranslation('governance')
   return (
-    <details className="group min-w-0" data-slot="approval-details">
+    <details className="group min-w-0" data-slot="approval-details" open={open}>
       <summary className="cursor-pointer text-caption text-text-2 select-none">
         {t('preview.details')}
       </summary>
@@ -674,6 +761,22 @@ export function ApprovalDetails({
   )
 }
 
+/** What a request is called on one line: its tool and its session, else, where a person
+ * raised it without writing why, the kind of request. Empty when its own words lead. */
+export function approvalHead(
+  approval: ApprovalDTO,
+  sessionName: string | undefined,
+): string {
+  return (
+    [approval.review?.tool, sessionName].filter(Boolean).join(' · ') ||
+    (!approval.subject_kind?.endsWith('.tool') &&
+    approval.action &&
+    !requestWords(approval)
+      ? readableAction(approval.action)
+      : '')
+  )
+}
+
 /** The list's Request cell: session and tool on the first line, what runs on the second
  * (one line; whole in the review), the folder on the third. */
 export function ApprovalRequestCell({
@@ -691,11 +794,7 @@ export function ApprovalRequestCell({
   const words = requestWords(approval)
   // A request a person raised leads with their own words; the kind of request
   // ("Killswitch release") names it only when they wrote none (, audit finding 8).
-  const head =
-    [review?.tool, session.name].filter(Boolean).join(' · ') ||
-    (!toolCall && approval.action && !words
-      ? readableAction(approval.action)
-      : '')
+  const head = approvalHead(approval, session.name)
   return (
     // A fixed width with every line cut to one: a long folder widened the column and
     // pushed Approve and Reject off the right edge at 1280 (Root, 09b capture review).

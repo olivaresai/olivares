@@ -6,6 +6,7 @@ package fscontent
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -66,11 +67,12 @@ func (sc *sourceConfig) container() string {
 // rich document (OOXML) is sniffed by its leading bytes and, when an extractor was
 // injected, extracted out-of-process into text; a rich document that cannot be
 // extracted (disabled, over the input cap, or not really OOXML) is an honest skip
-// (contentsource.ErrSkipDocument), never a truncated-binary body.
+// (contentsource.ErrSkipDocument), never a truncated-binary body. A file the system does not
+// let the engine read is a contentsource.LabelsUnknown (unread).
 func readDocument(ctx context.Context, root *os.Root, sc *sourceConfig, fe fileEntry) (contentsource.Document, error) {
 	f, err := root.Open(fe.rel)
 	if err != nil {
-		return contentsource.Document{}, err
+		return unread(fe, err)
 	}
 	defer func() { _ = f.Close() }()
 
@@ -85,7 +87,7 @@ func readDocument(ctx context.Context, root *os.Root, sc *sourceConfig, fe fileE
 		prefix := make([]byte, sniffLen)
 		n, err := io.ReadFull(f, prefix)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			return contentsource.Document{}, err
+			return unread(fe, err)
 		}
 		kind = contentsource.SniffRichDoc(prefix[:n])
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
@@ -105,7 +107,7 @@ func readDocument(ctx context.Context, root *os.Root, sc *sourceConfig, fe fileE
 	// Ordinary text path.
 	raw, truncated, err := readBody(f, sc.maxFileBytes)
 	if err != nil {
-		return contentsource.Document{}, err
+		return unread(fe, err)
 	}
 	if bytes.IndexByte(raw, 0) >= 0 {
 		return contentsource.Document{}, errBinaryContent
@@ -116,7 +118,18 @@ func readDocument(ctx context.Context, root *os.Root, sc *sourceConfig, fe fileE
 	if richCandidate {
 		contentType = "text/plain"
 	}
-	return assembleDocument(f, sc, fe, string(raw), contentType, truncated, nil), nil
+	return assembleDocument(f, sc, fe, string(raw), contentType, truncated, nil)
+}
+
+// unread is the answer for a file that could not be read. When the system refuses it (its
+// mode or its owner changed), who may read it now is as unknown as its labels are, so it is
+// a contentsource.LabelsUnknown: the copy stored before answers nobody, and one refused file
+// stops no other. Any other failure says nothing about the file and is returned as it is.
+func unread(fe fileEntry, err error) (contentsource.Document, error) {
+	if errors.Is(err, os.ErrPermission) {
+		return contentsource.Document{Source: SourceFilesystem, DocID: fe.rel}, contentsource.LabelsUnknown{Err: err}
+	}
+	return contentsource.Document{}, err
 }
 
 // readExtractedDocument reads the FULL rich-document archive (bounded by the
@@ -129,7 +142,7 @@ func readExtractedDocument(ctx context.Context, f *os.File, sc *sourceConfig, fe
 	}
 	raw, truncated, err := readBody(f, richDocMaxInputBytes)
 	if err != nil {
-		return contentsource.Document{}, err
+		return unread(fe, err)
 	}
 	if truncated {
 		return contentsource.Document{}, errRichDocTooLarge
@@ -145,14 +158,19 @@ func readExtractedDocument(ctx context.Context, f *os.File, sc *sourceConfig, fe
 		extra["source_content_type"] = subtype
 	}
 	// The body is now plain text; ContentType reflects the body, not the source file.
-	return assembleDocument(f, sc, fe, text, "text/plain", false, extra), nil
+	return assembleDocument(f, sc, fe, text, "text/plain", false, extra)
 }
 
 // assembleDocument builds the governed Document from a resolved body plus the file's
 // platform metadata. extra carries any additional non-sensitive provenance attributes
-// (e.g. the extracted source subtype); it is merged into the attribute map.
-func assembleDocument(f *os.File, sc *sourceConfig, fe fileEntry, body, contentType string, truncated bool, extra map[string]string) contentsource.Document {
-	pm := platformMeta(f, sc)
+// (e.g. the extracted source subtype); it is merged into the attribute map. A file whose
+// labels or permissions cannot be read is a contentsource.LabelsUnknown: the defaults would
+// open what the file itself may restrict.
+func assembleDocument(f *os.File, sc *sourceConfig, fe fileEntry, body, contentType string, truncated bool, extra map[string]string) (contentsource.Document, error) {
+	pm, err := platformMeta(f, sc)
+	if err != nil {
+		return contentsource.Document{Source: SourceFilesystem, DocID: fe.rel}, contentsource.LabelsUnknown{Err: err}
+	}
 	attrs := pm.attrs
 	if attrs == nil {
 		attrs = map[string]string{}
@@ -182,7 +200,7 @@ func assembleDocument(f *os.File, sc *sourceConfig, fe fileEntry, body, contentT
 		ModifiedAt:     fe.modTime,
 		Attributes:     attrs,
 		ExternalLabels: pm.labels,
-	}
+	}, nil
 }
 
 // readBody reads up to maxBytes of the file, reporting whether it was truncated.

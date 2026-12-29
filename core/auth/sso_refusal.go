@@ -39,7 +39,9 @@ func (e *SSORefusal) Unwrap() error { return ErrUnauthenticated }
 func ssoRefused(reason, why string) error { return &SSORefusal{Reason: reason, Why: why} }
 
 // directorySyncIDPrefix starts the external id of every account that the directory sync of
-// Olivares AI Business creates. The sync knows its accounts by it.
+// Olivares AI Business creates and of every group it fills. The sync knows both by it: such a
+// group names no provisioner of its own (its origin is empty, as a SCIM group's is), so this
+// prefix is what says whose it is. The match is exact, case included.
 const directorySyncIDPrefix = "idpsync:"
 
 // refuseDirectorySyncID refuses a first sign-in whose provider sends a subject that starts with

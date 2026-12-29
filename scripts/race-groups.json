@@ -357,7 +357,7 @@
     },
     {
       "name": "modules-sessions",
-      "measured": "EXHAUSTED the 35 min of the Go `-timeout` inside modules-rest: 2,100 s measured. Its own job for the SAME measurement as finops and governance \u2014 not for size, but because it consumes the whole clock of its shard and drags along everything that shares the job. \u21d2 CURE: `-parallel 8`. The package did not hang: it did not fit. 799 tests, 730 with t.Parallel(), and only TWO slots on the runner (GOMAXPROCS = the cgroup quota). 403 queued \u00d7 ~6.5 s \u00f7 2 = ~22 min, which are the 23 of the dump. The two tests seen running had been in for 1 s and 25 s: they were FINE. \u2014 RE-MEASURED 2026-09-16 (hosted 4 vCPU, race-full, 80/70): BOTH halves exhausted the 70 min of Go (a: 379 of 631 top-level tests done, 225 min of test time in 70 of wall clock; b: 421 of 614, 266 min). It did not hang: it did not fit. Eight shards by prefix families, assigned by the model wall = sequential + parallel/P with P=7.4 calibrated on those two halves (-parallel 8): ~27 min estimated per shard, 2.6x below the -timeout. \u2014 RE-MEASURED 2026-10-31 (hosted 4 vCPU, race-full of the 0.5 candidate export, -parallel 8): shards a, c and d were cut at the 70 min -timeout and b and f took 68-70 min of Go time; the package grew since 0.4 (slowest shard 69 min then). Per-test costs of that run fit wall = sequential + parallel/7.4 within 1.5 min on the seven complete shards (3342 top-level tests; cut tests at their elapsed lower bound, never-started ones at the parallel p90). 19 shards keep every predicted job, including 3.4 min of measured start-up, at or under 45 min (slowest 44.8).",
+      "measured": "EXHAUSTED the 35 min of the Go `-timeout` inside modules-rest: 2,100 s measured. Its own job for the SAME measurement as finops and governance \u2014 not for size, but because it consumes the whole clock of its shard and drags along everything that shares the job. \u21d2 CURE: `-parallel 8`. The package did not hang: it did not fit. 799 tests, 730 with t.Parallel(), and only TWO slots on the runner (GOMAXPROCS = the cgroup quota). 403 queued \u00d7 ~6.5 s \u00f7 2 = ~22 min, which are the 23 of the dump. The two tests seen running had been in for 1 s and 25 s: they were FINE. \u2014 RE-MEASURED 2026-09-16 (hosted 4 vCPU, race-full, 80/70): BOTH halves exhausted the 70 min of Go (a: 379 of 631 top-level tests done, 225 min of test time in 70 of wall clock; b: 421 of 614, 266 min). It did not hang: it did not fit. Eight shards by prefix families, assigned by the model wall = sequential + parallel/P with P=7.4 calibrated on those two halves (-parallel 8): ~27 min estimated per shard, 2.6x below the -timeout. \u2014 RE-MEASURED 2026-10-31 (hosted 4 vCPU, race-full of the 0.5 candidate export, -parallel 8): shards a, c and d were cut at the 70 min -timeout and b and f took 68-70 min of Go time; the package grew since 0.4 (slowest shard 69 min then). Per-test costs of that run fit wall = sequential + parallel/7.4 within 1.5 min on the seven complete shards (3342 top-level tests; cut tests at their elapsed lower bound, never-started ones at the parallel p90). 19 shards keep every predicted job, including 3.4 min of measured start-up, at or under 45 min (slowest 44.8). \u2014 RE-MEASURED 2026-12-26 (the race runners, 4 threads a job, -parallel 8): six of the eleven shards that ran were cut at the 70 min -timeout with no test hung. The tests that a green run of 2026-12-19 on the same machine also printed took 1.4 to 1.6 times as long, about 22 s each where they start a server, and the package grew from 5338 to 5883 top-level tests. The same model (P=7.4), on the 1818 tests with a measured time and the mean for the others, puts all 19 shards over 70 min of Go time. 38 shards keep every predicted job at or under 52.5 min.",
       "patterns": [
         "github.com/olivaresai/olivares/modules/sessions/..."
       ],
@@ -365,79 +365,155 @@
       "shards": [
         {
           "name": "a",
-          "minutes_est": 34.8
+          "minutes_est": 45.5
         },
         {
           "name": "b",
-          "minutes_est": 34.1
+          "minutes_est": 48.0
         },
         {
           "name": "c",
-          "minutes_est": 33.4
+          "minutes_est": 42.3
         },
         {
           "name": "d",
-          "minutes_est": 32.6
+          "minutes_est": 41.8
         },
         {
           "name": "e",
-          "minutes_est": 28.2
+          "minutes_est": 44.7
         },
         {
           "name": "f",
-          "minutes_est": 39.2
+          "minutes_est": 43.3
         },
         {
           "name": "g",
-          "minutes_est": 28.6
+          "minutes_est": 45.7
         },
         {
           "name": "h",
-          "minutes_est": 38.5
+          "minutes_est": 50.2
         },
         {
           "name": "i",
-          "minutes_est": 35.9
+          "minutes_est": 41.4
         },
         {
           "name": "j",
-          "minutes_est": 39.5
+          "minutes_est": 47.6
         },
         {
           "name": "k",
-          "minutes_est": 30.2
+          "minutes_est": 52.2
         },
         {
           "name": "l",
-          "minutes_est": 40.8
+          "minutes_est": 46.9
         },
         {
           "name": "m",
-          "minutes_est": 34.2
+          "minutes_est": 41.4
         },
         {
           "name": "n",
-          "minutes_est": 38.6
+          "minutes_est": 49.2
         },
         {
           "name": "o",
-          "minutes_est": 30.9
+          "minutes_est": 45.1
         },
         {
           "name": "p",
-          "minutes_est": 39.2
+          "minutes_est": 43.8
         },
         {
           "name": "q",
-          "minutes_est": 44.8
+          "minutes_est": 49.9
         },
         {
           "name": "r",
-          "minutes_est": 33.6
+          "minutes_est": 44.2
         },
         {
           "name": "s",
-          "minutes_est": 43.3
+          "minutes_est": 43.9
+        },
+        {
+          "name": "t",
+          "minutes_est": 52.5
+        },
+        {
+          "name": "u",
+          "minutes_est": 41.4
+        },
+        {
+          "name": "v",
+          "minutes_est": 40.9
+        },
+        {
+          "name": "w",
+          "minutes_est": 41.0
+        },
+        {
+          "name": "x",
+          "minutes_est": 44.0
+        },
+        {
+          "name": "y",
+          "minutes_est": 46.1
+        },
+        {
+          "name": "z",
+          "minutes_est": 40.1
+        },
+        {
+          "name": "aa",
+          "minutes_est": 46.4
+        },
+        {
+          "name": "ab",
+          "minutes_est": 50.9
+        },
+        {
+          "name": "ac",
+          "minutes_est": 43.9
+        },
+        {
+          "name": "ad",
+          "minutes_est": 34.5
+        },
+        {
+          "name": "ae",
+          "minutes_est": 49.3
+        },
+        {
+          "name": "af",
+          "minutes_est": 44.0
+        },
+        {
+          "name": "ag",
+          "minutes_est": 49.5
+        },
+        {
+          "name": "ah",
+          "minutes_est": 44.8
+        },
+        {
+          "name": "ai",
+          "minutes_est": 46.8
+        },
+        {
+          "name": "aj",
+          "minutes_est": 52.3
+        },
+        {
+          "name": "ak",
+          "minutes_est": 39.0
+        },
+        {
+          "name": "al",
+          "minutes_est": 47.5
         }
       ],
       "shards_why": "Test names are assigned across these shards by SHA-256 of the group domain and full test name. Adding a test needs no list edit and moves no existing test. Shard clocks and parallelism remain declared here.",

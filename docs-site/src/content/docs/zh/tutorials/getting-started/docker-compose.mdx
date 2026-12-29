@@ -14,12 +14,12 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 `up -d` 到一个已配置且带备份的服务器。
 
 容器包装的是与其他每种安装**相同的单一二进制文件**；仅打包方式不同。下面的命令是该栈自己有文档记录的入口点
-（`deploy/compose/*.yml`），它们驱动的首次运行流程，与[单节点教程](/tutorials/getting-started/single-node/)中
+（`deploy/compose/*.yml`），它们驱动的首次运行流程，与[单节点教程](/zh/tutorials/getting-started/single-node/)中
 针对二进制端到端验证过的流程相同。
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.6">
-在生产环境部署前，请先校验已发布的 Olivares AI `1.0.6` 容器镜像与摘要。
+<Aside type="note" title="Olivares AI 1.0.7">
+在生产环境部署前，请先校验已发布的 Olivares AI `1.0.7` 容器镜像与摘要。
 </Aside>
 {/* /release */}
 
@@ -61,7 +61,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
    ```
 
 3. 创建第一个管理员、登录，并创建你的组织——与
-   [单节点教程](/tutorials/getting-started/single-node/#3-claim-the-one-time-setup-token)中
+   [单节点教程](/zh/tutorials/getting-started/single-node/#3-领取一次性设置令牌)中
    完全一样（API 相同；TLS 证书在首次启动时自签名，因此引导阶段用 `curl -k`）：
 
    ```bash
@@ -116,7 +116,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 ## 2. 接入数据源
 
 数据源在一个由 `OLIVARES_SOURCES_CONFIG` 命名的运算符文件中声明
-（[接入数据源](/how-to/connect-a-source/)）。对于容器，用一个小的 override 挂载该文件并设置变量：
+（[接入数据源](/zh/how-to/connect-a-source/)）。对于容器，用一个小的 override 挂载该文件并设置变量：
 
 ```yaml
 # deploy/compose/docker-compose.sources.yml (yours — not shipped)
@@ -163,7 +163,7 @@ YAML
 
 把该命令包进宿主机 cron 以获得定时 RPO，并**将 `olivares-backups` 卷镜像到异地**——同主机备份不是灾难恢复，
 而且口令必须与 bundle 分开传输（3-2-1）。完整流程，包括恢复演练（`olivares dr verify`），见
-[备份与恢复](/how-to/backup-and-restore/)。
+[备份与恢复](/zh/how-to/backup-and-restore/)。
 
 ## 4. 可选：Postgres 多租户 override
 
@@ -189,7 +189,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 <Aside type="caution" title="compose 的 Postgres 是一个演示拓扑">
 该 override 在 compose 网络内以 `sslmode=disable` 连接——用于评估没问题，**不适合**生产。
 生产级 Postgres 部署使用带 `sslmode=verify-full` 的 TLS 和一个 DSN secret——那就是
-[Kubernetes/Helm 路径](/tutorials/getting-started/kubernetes/)。
+[Kubernetes/Helm 路径](/zh/tutorials/getting-started/kubernetes/)。
 </Aside>
 
 ## 5. Olivares AI Engineer 或 Olivares AI Business
@@ -200,7 +200,7 @@ docker compose -f deploy/compose/docker-compose.yml \
 docker exec -it olivares olivares activate
 ```
 
-之后容器运行相同版本的已授权构建，并在重启、重新创建和更换新镜像后保留它。详细信息、无提示方式以及每种拒绝的含义，请参阅 [安装许可证](/how-to/install-a-license/#docker-and-compose)。
+之后容器运行相同版本的已授权构建，并在重启、重新创建和更换新镜像后保留它。详细信息、无提示方式以及每种拒绝的含义，请参阅 [安装许可证](/zh/how-to/install-a-license/#docker-与-compose)。
 
 ## 健康
 
@@ -212,8 +212,8 @@ curl -ks https://localhost:8443/metrics | grep olivares_store_up
 
 ## 下一步
 
-- **接入真实信号：** [connector 指南](/how-to/connectors/pgaudit/)。
-- **调度并演练备份：** [备份与恢复](/how-to/backup-and-restore/)。
-- **监控它：** [Prometheus 指标、SLO 与告警](/how-to/monitor-with-prometheus/)。
-- **要走向多节点？** [用 Helm 的 Kubernetes](/tutorials/getting-started/kubernetes/)，
+- **接入真实信号：** [connector 指南](/zh/how-to/connectors/pgaudit/)。
+- **调度并演练备份：** [备份与恢复](/zh/how-to/backup-and-restore/)。
+- **监控它：** [Prometheus 指标、SLO 与告警](/zh/how-to/monitor-with-prometheus/)。
+- **要走向多节点？** [用 Helm 的 Kubernetes](/zh/tutorials/getting-started/kubernetes/)，
   包括 HA 与 collectors DaemonSet。

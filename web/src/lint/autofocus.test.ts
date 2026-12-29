@@ -43,6 +43,8 @@ const MAY_FOCUS_ON_MOUNT: Readonly<Record<string, string>> = {
   'features/first-hour/first-hour.tsx':
     'the sign-in code field, once the sign-in is started',
   'features/first-hour/key-instead.tsx': 'the field a person asked for',
+  'features/sessions/quick-commands-dialog.tsx':
+    'the quick command editor and inline delete confirmation a person opened',
   'features/sessions/session-scripts.tsx': 'the script editor a person opened',
   'features/sessions/session-terminal.tsx': 'the rename and search fields',
   'features/vault/item-form.tsx': 'the form a person opened',

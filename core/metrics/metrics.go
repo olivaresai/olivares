@@ -32,6 +32,7 @@ import (
 	"io"
 	"math"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -424,9 +425,12 @@ func (h *Histogram) write(w *expoWriter) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	rows := make([]*histSeries, 0, len(keys))
+	// The rows are copies: Observe goes on changing the series while the page is written, and a
+	// scrape that read them then could show buckets that do not add up to the count.
+	rows := make([]histSeries, 0, len(keys))
 	for _, k := range keys {
-		rows = append(rows, h.series[k])
+		s := h.series[k]
+		rows = append(rows, histSeries{labels: s.labels, counts: slices.Clone(s.counts), sum: s.sum, count: s.count})
 	}
 	h.mu.Unlock()
 

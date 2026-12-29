@@ -225,9 +225,9 @@ func WithToolBinaries(detect func(ctx context.Context, driver string) ([]string,
 	}
 }
 
-// WithToolCompatibility gives GET /tools each tool's compatibility state and sentence, as the
-// installer inventory records them for the release a new session of the tool runs. It only
-// informs: no launch reads it.
+// WithToolCompatibility gives GET /tools each tool's compatibility state and sentence for the
+// release a new session of the tool runs. compat runs no tool to answer. It only informs: no
+// launch reads it.
 func WithToolCompatibility(compat func(ctx context.Context, driver string) (state, note, version string)) Option {
 	return func(m *Module) { m.rt.ToolCompatibility = compat }
 }

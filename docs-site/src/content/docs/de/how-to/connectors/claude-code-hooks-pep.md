@@ -112,6 +112,9 @@ Die Meldungen erscheinen unter **Sicherheit**, einer Seite von Olivares AI Engin
 hat keine Seite dafür. Olivares AI Engineer prüft und schreibt die verwaltete Einstellungsdatei auch in der
 Konsole, unter **Verwaltete Richtlinie**.
 
+<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="Verwaltete Richtlinie: zwei Regeln der Richtlinie, die in der Einstellungsdatei eines Rechners fehlen.">
+<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="Verwaltete Richtlinie: zwei Regeln der Richtlinie, die in der Einstellungsdatei eines Rechners fehlen.">
+
 ## Grenzen
 
 - Die Regeln erreichen nur ein Claude Code, das den Hook in seinen Einstellungen hat. Aus der eigenen

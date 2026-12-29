@@ -104,6 +104,9 @@ func TestTOTPHTTPJourney(t *testing.T) {
 	if r.code != http.StatusOK {
 		t.Fatalf("enroll = %d %s", r.code, r.raw)
 	}
+	if got := r.hdr.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("the answer with the seed: Cache-Control = %q, want no-store", got)
+	}
 	secret := r.body["secret"].(string)
 	uri := r.body["uri"].(string)
 	if secret == "" || uri == "" || !base64IsPNG(t, r.body["qr_png_base64"].(string)) {
@@ -112,6 +115,9 @@ func TestTOTPHTTPJourney(t *testing.T) {
 	r = h.do("POST", "/v1/auth/totp/activate", admin, map[string]any{"code": apiTOTPCode(t, secret, time.Now())}, nil)
 	if r.code != http.StatusOK {
 		t.Fatalf("activate = %d %s", r.code, r.raw)
+	}
+	if got := r.hdr.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("the answer with the recovery codes: Cache-Control = %q, want no-store", got)
 	}
 	codes := r.body["recovery_codes"].([]any)
 	if len(codes) != 10 {

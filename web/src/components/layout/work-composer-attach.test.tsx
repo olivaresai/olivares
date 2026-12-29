@@ -158,6 +158,42 @@ describe('WorkComposer attachments', () => {
     )
   })
 
+  // The session's tool asks for its approvals while a person writes the next message: the
+  // request comes and goes, the message and all that is attached to it stay.
+  it('keeps the files attached, and the access chosen, when a request comes and is answered meanwhile', async () => {
+    const user = userEvent.setup()
+    const composer = (run: RunDTO) => (
+      <WorkComposer attached={{ run, group: 'active' }} />
+    )
+    const view = renderIntel(composer(RUN))
+    const field = await screen.findByTestId('launcher-input')
+    paste(field, pngFile())
+    await waitFor(() =>
+      expect(
+        within(screen.getByTestId('attachment-tray')).getByRole('img'),
+      ).toBeVisible(),
+    )
+    await user.type(field, 'what is wrong here?')
+    await user.click(screen.getByRole('button', { name: 'Plan' }))
+    view.rerender(composer({ ...RUN, pending_approval_ref: 'apr_1' }))
+    expect(screen.getByTestId('attachment-tray')).toBeInTheDocument()
+    view.rerender(composer(RUN))
+    expect(screen.getByRole('button', { name: 'Plan' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(screen.getByRole('button', { name: 'Plan' }))
+    await user.click(screen.getByTestId('composer-send'))
+    await waitFor(() =>
+      expect(api.inputWithAttachments).toHaveBeenCalledWith(
+        'run_live',
+        'what is wrong here?',
+        ['att_1'],
+        { tenant: 'tnt-demo' },
+      ),
+    )
+  })
+
   it('an image dropped on the card and one chosen with the picker are attached too', async () => {
     const user = userEvent.setup()
     await mount()

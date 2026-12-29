@@ -356,7 +356,12 @@ func conversationRef(ref string) bool {
 // AgentReachApproval refuses a call on a session of the launcher's that the calling session
 // did not start, until a person approves it. Target is that session; a call that lists them
 // all names none.
-type AgentReachApproval struct{ Target AgentSession }
+type AgentReachApproval struct {
+	Target AgentSession
+	// ToolMode is the mode the tool of Target last reported, which it may have changed since
+	// the session started; empty when it reported none. Only AgentSchedule fills it.
+	ToolMode string
+}
 
 func (e *AgentReachApproval) Error() string {
 	return "a person approves first what a session reaches of their sessions besides itself and those it started, and nobody could be asked"
@@ -478,7 +483,7 @@ func (m *Module) AgentSchedule(ctx context.Context, tenant model.TenantID, works
 	}
 	ask := &AgentReachApproval{Target: AgentSession{RunRef: makerRef}}
 	if sameLauncher(sender, maker) && m.sessionPeerReadable(ctx, tenant, launcher, maker) {
-		ask.Target = m.agentSessionAs(ctx, tenant, sender, maker)
+		ask.Target, ask.ToolMode = m.agentSessionAs(ctx, tenant, sender, maker), maker.String(colRunToolMode)
 	}
 	return ask
 }

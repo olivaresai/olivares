@@ -59,12 +59,15 @@ func TestRemovedPersonAddedAgainWithAnInitialPassword(t *testing.T) {
 // password, and giving them one would open a second way in around that sign-on.
 // Adding them with an initial password, whether they were removed or are still
 // a member, answers 409 sso_account and writes nothing; it never answers 201
-// with the password dropped in silence.
+// with the password dropped in silence. An owner may bring back somebody they
+// removed with one: the password then takes the place of the link to the sign-on.
 func TestAddingAPersonWhoSignsInWithSSOWithAPasswordIsRefused(t *testing.T) {
 	onEachEngine(t, nil, func(t *testing.T, h *harness) {
 		admin := h.elevatedAdmin()
 		tenant := h.createOrg(admin, "sso-person")
 		hdr := tenantHdr(tenant)
+		_, notOwner := h.guardMember(admin, tenant, "admin@sso-person.example", auth.RoleAdmin)
+		h.requireStepUp(auth.StepUpNone)
 		ssoPerson := func(email string) model.ID {
 			t.Helper()
 			id := h.onboardPassword(admin, tenant, email, auth.RoleEditor, "placeholder-password")
@@ -72,8 +75,8 @@ func TestAddingAPersonWhoSignsInWithSSOWithAPasswordIsRefused(t *testing.T) {
 			h.mutateUser(id, func(u *model.User) { u.SsoSubject, u.PasswordHash = "sub-"+email, "" })
 			return id
 		}
-		addWithPassword := func(email string) resp {
-			return h.do("POST", "/v1/onboard", admin, map[string]any{
+		addWithPassword := func(tok, email string) resp {
+			return h.do("POST", "/v1/onboard", tok, map[string]any{
 				"email": email, "role": auth.RoleEditor, "mode": "password", "password": "initialpassword9",
 			}, hdr)
 		}
@@ -97,12 +100,18 @@ func TestAddingAPersonWhoSignsInWithSSOWithAPasswordIsRefused(t *testing.T) {
 				t.Fatalf("remove %s = %d %s, want 204", email, r.code, r.raw)
 			}
 			h.retireRemoval(email, tenant)
-			refused(t, id, email, addWithPassword(email), false)
+			refused(t, id, email, addWithPassword(notOwner, email), false)
+			if r := addWithPassword(admin, email); r.code != http.StatusCreated {
+				t.Fatalf("an owner adds %s again with a password = %d %s, want 201", email, r.code, r.raw)
+			}
+			if u := h.userByID(id); u.PasswordHash == "" || u.SsoSubject != "" || !h.memberOf(id, tenant) {
+				t.Errorf("after an owner added them again: password set %v, linked %v, member %v", u.PasswordHash != "", u.SsoSubject != "", h.memberOf(id, tenant))
+			}
 		})
 		t.Run("member", func(t *testing.T) {
 			const email = "member@sso-person.example"
 			id := ssoPerson(email)
-			refused(t, id, email, addWithPassword(email), true)
+			refused(t, id, email, addWithPassword(admin, email), true)
 		})
 	})
 }

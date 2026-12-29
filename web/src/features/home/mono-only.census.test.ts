@@ -27,6 +27,10 @@ const ALLOWED: ReadonlyArray<{ file: string; why: string }> = [
     file: 'now-queue.tsx',
     why: 'a request row says the command a session wants to run',
   },
+  {
+    file: 'signed-record.tsx',
+    why: 'an entry of the ledger shows the first digits of its hash',
+  },
 ]
 
 /** The utilities that set the machine face or its two sizes. */

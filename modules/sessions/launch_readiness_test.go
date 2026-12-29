@@ -21,7 +21,6 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
@@ -238,7 +237,7 @@ type readinessFixture struct {
 func newReadinessFixture(t *testing.T, be readinessEngine, m *Module) *readinessFixture {
 	t.Helper()
 	ctx := context.Background()
-	st, err := engine.Open(ctx, be.cfg, m.RegisterSchema)
+	st, err := openSessionsTemplateStore(ctx, t, be.cfg, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open %s: %v", be.name, err)
 	}

@@ -9,11 +9,44 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
+
+// storeReadingAdmission answers as the scoped engine does for a person of a department: it
+// reads the store before it decides. Asked from inside a view of a store of one connection
+// it waits for its own caller, and with it every other request of the server.
+func storeReadingAdmission(t *testing.T, f *moveFixture, asked *int) func(context.Context, auth.Request) bool {
+	return func(ctx context.Context, _ auth.Request) bool {
+		*asked++
+		if err := f.h.st.View(ctx, f.tenant, func(store.Scope) error { return nil }); err != nil {
+			t.Errorf("the admission seam could not read the store: %v", err)
+		}
+		return false
+	}
+}
+
+// A search by a person of a department asks who may be read before it opens the store.
+func TestSearchAsksWhoIsReadBeforeItOpensTheStore(t *testing.T) {
+	f := messagesFixture(t, messagesTranscript)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	asked := 0
+	if _, err := f.m.searchRuns(ctx, api.ModuleContext{
+		Tenant: f.tenant, Data: api.NewScopedData(f.h.st, f.tenant),
+		Principal: auth.Principal{Kind: auth.KindUser, UserID: model.NewID()},
+		Admission: storeReadingAdmission(t, f, &asked),
+	}, "separate", 10); err != nil {
+		t.Fatalf("the search waited for itself: %v", err)
+	}
+	if asked == 0 {
+		t.Fatal("the search never asked the admission seam: this test proves nothing")
+	}
+}
 
 // The console's one search box (GET /v1/search) finds a session by its name and by the
 // title cut from its first message, and opens it by its address. Sessions used to

@@ -107,7 +107,7 @@ gen_require(`
 	class tcp_socket { accept bind connect create getattr getopt ioctl listen name_bind name_connect node_bind read setopt shutdown write };
 	class udp_socket { bind connect create getattr getopt ioctl name_bind node_bind read setopt write };
 	class unix_dgram_socket { connect create getattr sendto write };
-	class unix_stream_socket { accept connectto getattr ioctl read setopt write };
+	class unix_stream_socket { accept bind connect connectto create getattr getopt ioctl listen read setopt shutdown write };
 	class user_namespace { create };
 ')
 gen_tunable(olivares_engine_bind_http, true)
@@ -140,6 +140,8 @@ type olivares_checkpoint_git_t;
 domain_type(olivares_checkpoint_git_t)
 type olivares_pgbackup_t;
 domain_type(olivares_pgbackup_t)
+type olivares_model_server_t;
+domain_type(olivares_model_server_t)
 type olivares_hook_t;
 domain_type(olivares_hook_t)
 type olivares_dr_t;
@@ -178,6 +180,8 @@ type olivares_tool_home_t;
 files_type(olivares_tool_home_t)
 type olivares_tool_homes_t;
 files_type(olivares_tool_homes_t)
+type olivares_model_server_var_lib_t;
+files_type(olivares_model_server_var_lib_t)
 type olivares_backups_t;
 files_type(olivares_backups_t)
 type olivares_workspace_t;
@@ -203,6 +207,9 @@ typeattribute olivares_tool_claude_exec_t entry_type;
 type olivares_tool_opencode_exec_t;
 corecmd_executable_file(olivares_tool_opencode_exec_t)
 typeattribute olivares_tool_opencode_exec_t entry_type;
+type olivares_tool_vibe_exec_t;
+corecmd_executable_file(olivares_tool_vibe_exec_t)
+typeattribute olivares_tool_vibe_exec_t entry_type;
 type olivares_tool_antigravity_exec_t;
 files_type(olivares_tool_antigravity_exec_t)
 type olivares_tool_ollama_exec_t;
@@ -259,6 +266,7 @@ dontaudit olivares_terminal_t initrc_var_run_t:file read;
 dontaudit olivares_terminal_t mail_spool_t:dir search;
 dontaudit olivares_cmd_t olivares_t:dir getattr;
 dontaudit olivares_cmd_t olivares_tool_t:dir getattr;
+dontaudit olivares_cmd_t olivares_tool_t:fifo_file read;
 dontaudit olivares_cmd_t olivares_hook_t:dir getattr;
 dontaudit olivares_cmd_t initrc_var_run_t:file read;
 dontaudit olivares_cmd_t init_var_run_t:dir search;
@@ -271,6 +279,7 @@ dontaudit olivares_tool_t olivares_tmp_t:dir watch;
 dontaudit olivares_tool_t tmpfs_t:dir watch;
 dontaudit olivares_tool_t olivares_tmp_t:lnk_file create;
 dontaudit olivares_tool_t sysfs_t:dir read;
+dontaudit olivares_tool_t sysfs_t:file getattr;
 dontaudit olivares_tool_t sysctl_net_t:dir search;
 dontaudit olivares_tool_t sysctl_t:file read;
 dontaudit olivares_tool_t proc_net_t:lnk_file read;
@@ -481,6 +490,7 @@ allow olivares_tool_t binfmt_misc_fs_t:dir search;
 allow olivares_tool_t olivares_var_lib_t:dir { getattr search };
 allow olivares_tool_t olivares_tool_exec_t:dir search;
 allow olivares_tool_t olivares_tool_home_t:dir { add_name create getattr open read remove_name rename rmdir search setattr write };
+allow olivares_tool_t olivares_tool_home_t:dir reparent;
 allow olivares_tool_t olivares_tool_home_t:file { append create getattr lock map open read rename setattr unlink write };
 allow olivares_tool_t olivares_tool_home_t:file ioctl;
 type_transition olivares_t olivares_tool_home_t:dir olivares_person_dir_t ".persons";
@@ -488,7 +498,7 @@ type_transition olivares_t olivares_tool_home_t:dir olivares_person_dir_t ".git-
 allow olivares_tool_t olivares_workspace_t:dir { add_name create getattr open read remove_name rename rmdir search setattr watch write };
 allow olivares_tool_t olivares_workspace_t:file { append create getattr lock map open read rename setattr unlink write };
 allow olivares_tool_t olivares_tmp_t:dir { add_name create getattr open read remove_name rmdir search write };
-allow olivares_tool_t olivares_tmp_t:file { append create execute getattr map open read rename unlink write };
+allow olivares_tool_t olivares_tmp_t:file { append create execute getattr ioctl map open read rename unlink write };
 type_transition olivares_t olivares_tool_exec_t:dir olivares_tool_rg_exec_t ".ripgrep";
 allow olivares_t olivares_tool_rg_exec_t:file { create getattr open read setattr unlink write };
 allow olivares_tool_t olivares_tool_rg_exec_t:file { execute execute_no_trans getattr map open read };
@@ -500,6 +510,10 @@ allow olivares_tool_t olivares_tool_opencode_exec_t:file { entrypoint execute ex
 type_transition olivares_t olivares_tool_opencode_exec_t:process olivares_tool_t;
 allow olivares_t olivares_tool_opencode_exec_t:file { create execute getattr lock open read rename setattr unlink write };
 type_transition olivares_t olivares_tool_exec_t:file olivares_tool_opencode_exec_t "opencode";
+allow olivares_tool_t olivares_tool_vibe_exec_t:file { entrypoint execute execute_no_trans getattr ioctl map open read };
+type_transition olivares_t olivares_tool_vibe_exec_t:process olivares_tool_t;
+allow olivares_t olivares_tool_vibe_exec_t:file { create execute getattr lock open read rename setattr unlink write };
+type_transition olivares_t olivares_tool_exec_t:file olivares_tool_vibe_exec_t "vibe-acp";
 allow olivares_tool_t olivares_tool_antigravity_exec_t:file { execute execute_no_trans getattr map open read };
 allow olivares_t olivares_tool_antigravity_exec_t:file { create getattr open read setattr unlink write };
 type_transition olivares_t olivares_tool_exec_t:file olivares_tool_antigravity_exec_t "localharness_external";
@@ -721,6 +735,8 @@ allow olivares_tool_t container_file_t:sock_file { create setattr unlink };
 allow olivares_tool_t etc_t:file watch;
 allow olivares_cmd_t container_file_t:file ioctl;
 allow olivares_cmd_t container_file_t:chr_file getattr;
+allow olivares_tool_t container_file_t:filesystem getattr;
+allow olivares_cmd_t container_file_t:filesystem getattr;
 allow container_runtime_t olivares_container_relay_t:process transition;
 allow container_runtime_t olivares_container_relay_t:process2 { nnp_transition nosuid_transition };
 allow container_runtime_t olivares_container_relay_t:process { signal sigkill };
@@ -752,6 +768,8 @@ allow olivares_container_relay_t olivares_tool_claude_exec_t:file { execute geta
 type_transition olivares_container_relay_t olivares_tool_claude_exec_t:process olivares_tool_t;
 allow olivares_container_relay_t olivares_tool_opencode_exec_t:file { execute getattr map open read };
 type_transition olivares_container_relay_t olivares_tool_opencode_exec_t:process olivares_tool_t;
+allow olivares_container_relay_t olivares_tool_vibe_exec_t:file { execute getattr map open read };
+type_transition olivares_container_relay_t olivares_tool_vibe_exec_t:process olivares_tool_t;
 allow olivares_container_relay_t olivares_workspace_t:dir { getattr search };
 allow olivares_container_relay_t olivares_workspace_t:file getattr;
 allow olivares_container_relay_t container_file_t:dir getattr;
@@ -827,6 +845,7 @@ allow olivares_terminal_t olivares_tool_exec_t:dir { getattr open read search };
 allow olivares_terminal_t olivares_tool_exec_t:file { execute execute_no_trans getattr map open read };
 allow olivares_terminal_t olivares_tool_claude_exec_t:file { execute execute_no_trans getattr map open read };
 allow olivares_terminal_t olivares_tool_opencode_exec_t:file { execute execute_no_trans getattr map open read };
+allow olivares_terminal_t olivares_tool_vibe_exec_t:file { execute execute_no_trans getattr ioctl map open read };
 allow olivares_terminal_t olivares_tool_antigravity_exec_t:file { execute execute_no_trans getattr map open read };
 allow olivares_terminal_t sysctl_vm_t:file { getattr open read };
 allow olivares_terminal_t sysctl_fs_t:dir search;
@@ -853,6 +872,7 @@ type_transition olivares_t olivares_person_dir_t:dir olivares_person_tool_home_t
 allow olivares_t olivares_person_tool_home_t:dir { add_name create getattr open read remove_name rename reparent rmdir search setattr write };
 allow olivares_t olivares_person_tool_home_t:file { append create getattr link lock map open read rename setattr unlink write };
 allow olivares_tool_t olivares_person_tool_home_t:dir { add_name create getattr open read remove_name rename rmdir search setattr watch write };
+allow olivares_tool_t olivares_person_tool_home_t:dir reparent;
 allow olivares_tool_t olivares_person_tool_home_t:file { append create getattr ioctl link lock map open read rename setattr unlink watch write };
 allow olivares_cmd_t olivares_person_tool_home_t:dir { getattr search };
 allow olivares_t olivares_person_launcher_t:dir { add_name create getattr open read remove_name search setattr write };
@@ -1007,6 +1027,40 @@ allow olivares_pgbackup_t init_var_run_t:dir search;
 allow olivares_pgbackup_t cert_t:dir { getattr open read search };
 allow olivares_pgbackup_t cert_t:file { getattr open read };
 allow olivares_pgbackup_t cert_t:lnk_file { getattr read };
+allow olivares_t olivares_model_server_t:process transition;
+allow olivares_t olivares_model_server_t:process2 nnp_transition;
+allow olivares_t olivares_model_server_t:process { noatsecure rlimitinh siginh };
+allow olivares_model_server_t bin_t:file { entrypoint execute execute_no_trans getattr map open read };
+allow olivares_model_server_t shell_exec_t:file { entrypoint execute execute_no_trans getattr map open read };
+allow olivares_t olivares_model_server_t:process { sigkill signal };
+allow olivares_model_server_t olivares_t:fifo_file { append getattr ioctl read write };
+type_transition olivares_t olivares_var_lib_t:dir olivares_model_server_var_lib_t "llama-cpp";
+type_transition olivares_t olivares_var_lib_t:dir olivares_model_server_var_lib_t "vllm";
+allow olivares_t olivares_model_server_var_lib_t:dir { add_name create getattr mounton search write };
+allow olivares_t olivares_model_server_var_lib_t:file getattr;
+allow olivares_model_server_t olivares_var_lib_t:dir { getattr search };
+allow olivares_model_server_t olivares_model_server_var_lib_t:dir { add_name create getattr open read remove_name rename reparent rmdir search setattr write };
+allow olivares_model_server_t olivares_model_server_var_lib_t:file { append create execute getattr ioctl link lock map open read rename setattr unlink write };
+allow olivares_model_server_t olivares_model_server_var_lib_t:lnk_file { create getattr read rename unlink };
+allow olivares_model_server_t olivares_model_server_var_lib_t:sock_file { create getattr setattr unlink write };
+allow olivares_model_server_t self:unix_stream_socket { accept bind connect connectto create getattr getopt listen read setopt shutdown write };
+allow olivares_model_server_t self:tcp_socket { accept bind connect create getattr getopt listen read setopt shutdown write };
+allow olivares_model_server_t node_t:tcp_socket node_bind;
+allow olivares_model_server_t ephemeral_port_t:tcp_socket name_connect;
+allow olivares_model_server_t http_port_t:tcp_socket name_connect;
+allow olivares_model_server_t self:udp_socket { connect create getattr read setopt write };
+allow olivares_model_server_t self:netlink_route_socket { bind create getattr nlmsg_read read write };
+allow olivares_model_server_t net_conf_t:file { getattr open read };
+allow olivares_model_server_t net_conf_t:lnk_file { getattr read };
+allow olivares_model_server_t NetworkManager_var_run_t:dir search;
+allow olivares_model_server_t init_var_run_t:dir search;
+allow olivares_model_server_t cert_t:dir { getattr open read search };
+allow olivares_model_server_t cert_t:file { getattr open read };
+allow olivares_model_server_t cert_t:lnk_file { getattr read };
+allow olivares_model_server_t passwd_file_t:file { getattr open read };
+allow olivares_model_server_t self:process execmem;
+allow olivares_model_server_t proc_t:file { getattr ioctl open read };
+allow olivares_model_server_t sysfs_t:file { getattr open read };
 allow olivares_engine_cmd_t self:tcp_socket { connect create getattr getopt read setopt shutdown write };
 allow olivares_engine_cmd_t self:udp_socket { connect create getattr read write };
 allow olivares_engine_cmd_t self:udp_socket setopt;
@@ -1136,6 +1190,7 @@ allow olivares_t olivares_skill_home_t:dir mounton;
 allow olivares_t olivares_skill_home_t:file mounton;
 allow olivares_t { file_type -proc_t }:filesystem remount;
 allow olivares_t init_var_run_t:dir mounton;
+allow olivares_t tmpfs_t:filesystem unmount;
 allow olivares_t security_t:security compute_av;
 allow olivares_t security_t:file write;
 allow olivares_cmd_t olivares_tool_t:fifo_file { append getattr ioctl write };
@@ -1181,4 +1236,5 @@ role system_r types olivares_terminal_t;
 role system_r types olivares_dr_t;
 role system_r types olivares_checkpoint_git_t;
 role system_r types olivares_pgbackup_t;
+role system_r types olivares_model_server_t;
 role system_r types olivares_documents_t;

@@ -18,7 +18,8 @@ import {
   STATE_ACTIONS,
   STATE_SENTENCE,
   STATE_TITLE,
-} from '@/components/ui/empty-state'
+  StateTile,
+} from '@/components/ui/state-primitives'
 import { viewDescription, viewLabel } from '@/features/navigation/model'
 import type { FeatureView } from '@/features/registry'
 import { useAuth } from '@/lib/auth/context'
@@ -52,14 +53,7 @@ export function ModuleOffPage({
       className="flex min-h-[60vh] items-center justify-center"
     >
       <div className="flex max-w-[480px] flex-col items-center gap-2 px-6 text-center">
-        {Icon ? (
-          // The view's icon, as a state page draws it: 72 px, quiet, a 2.6 px stroke.
-          <Icon
-            aria-hidden
-            strokeWidth={0.875}
-            className="mb-[18px] size-18 shrink-0 text-text-3"
-          />
-        ) : null}
+        {Icon ? <StateTile icon={<Icon />} /> : null}
         <h1 className={cn(STATE_TITLE, titleHidden && 'sr-only')}>
           {viewLabel(t, view.id)}
         </h1>

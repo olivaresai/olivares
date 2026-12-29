@@ -51,6 +51,7 @@ type dockerFakeRec struct {
 	labels  map[string]string
 	running bool
 	paused  bool
+	compute dockerCompute
 }
 
 // state is the daemon's word for the record.
@@ -123,6 +124,16 @@ func (d *dockerFakeDaemon) handle(w http.ResponseWriter, r *http.Request) {
 		d.handleInspect(w, r)
 	case r.Method == http.MethodPost && r.URL.Path == "/containers/create":
 		d.handleCreate(w, r)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/update"):
+		// As the daemon does: a setting the body does not name stays as it is.
+		ref := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/update")
+		rec, ok := d.lookup(ref)
+		if !ok || json.Unmarshal(raw, &rec.compute) != nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		d.store(ref, rec)
+		dockerWriteJSON(w, http.StatusOK, map[string]any{"Warnings": nil})
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/start"):
 		d.handleStart(w, r)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop"):
@@ -150,17 +161,17 @@ func (d *dockerFakeDaemon) handleList(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (d *dockerFakeDaemon) handleInspect(w http.ResponseWriter, r *http.Request) {
-	// path: /containers/<name>/json
-	name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/json")
-	rec, ok := d.containers["/"+name]
+	// path: /containers/<idOrName>/json
+	rec, ok := d.lookup(strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/containers/"), "/json"))
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	resp := map[string]any{
-		"Id":     rec.id,
-		"Config": map[string]any{"Image": rec.image, "Cmd": rec.cmd, "Env": rec.env, "Labels": rec.labels},
-		"State":  map[string]any{"Status": rec.state()},
+		"Id":         rec.id,
+		"Config":     map[string]any{"Image": rec.image, "Cmd": rec.cmd, "Env": rec.env, "Labels": rec.labels},
+		"HostConfig": rec.compute,
+		"State":      map[string]any{"Status": rec.state()},
 	}
 	dockerWriteJSON(w, http.StatusOK, resp)
 }
@@ -175,7 +186,11 @@ func (d *dockerFakeDaemon) handleCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	d.nextID++
 	id := "newid" + strconv.Itoa(d.nextID)
-	d.containers["/"+name] = dockerFakeRec{id: id, image: body.Image, cmd: body.Cmd, env: body.Env, labels: body.Labels, running: false}
+	rec := dockerFakeRec{id: id, image: body.Image, cmd: body.Cmd, env: body.Env, labels: body.Labels, running: false}
+	if body.HostConfig != nil {
+		rec.compute = body.HostConfig.dockerCompute
+	}
+	d.containers["/"+name] = rec
 	dockerWriteJSON(w, http.StatusCreated, map[string]any{"Id": id})
 }
 

@@ -208,7 +208,7 @@ func (c *statusClientConfig) fetch(ctx context.Context) (statusResponse, []byte,
 		return statusResponse{}, nil, 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := readCLIHTTPResponse(resp, req, 1<<20, resp.StatusCode == http.StatusOK, httpErr)
+	raw, err := readCLIAnswer(resp, req, 1<<20, resp.StatusCode == http.StatusOK, httpErr)
 	if err != nil {
 		return statusResponse{}, raw, resp.StatusCode, err
 	}

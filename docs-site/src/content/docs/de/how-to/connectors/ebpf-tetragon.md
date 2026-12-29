@@ -22,7 +22,7 @@ Sicherheits-Posture:
   erledigt die Kernel-Erfassung, deployt als separater gehärteter Dienst, der
   `CAP_BPF` + `CAP_PERFMON` hält. Der Connector ist ein
   **capability-loser, schreibgeschützter Konsument** von Tetragons
-  JSON-Event-Export (eine geteilte Datei/FIFO, Modus `0600`, oder stdin).
+  JSON-Event-Export (eine geteilte Datei, eine FIFO oder stdin).
 - **Sie ist blind für TLS-Bodies und Payloads.** Sie beobachtet
   Zugriffsbeziehungen — niemals Inhalt.
 
@@ -62,7 +62,53 @@ Seite. Auf einem Einzelhost ist `connectors/ebpf/deploy/docker-compose.yaml`
 derselbe Split ohne Kubernetes. Die vollständige Architektur und die
 Härtungshinweise stehen in `connectors/ebpf/deploy/README.md`.
 
+Tetragon legt sein Log mit dem Modus `0600` an, und beide Beispiele starten den Connector
+als anderen Benutzer. Ergänze `--export-file-perm=640` in den Optionen von Tetragon. Setze
+unter Kubernetes `fsGroup: 65532` im `securityContext` des Pods. Gib unter Compose dem Ordner
+des Volumes die Gruppe 65532 und den Modus `2750`, damit auch das Log diese Gruppe bekommt.
+
+### Auf einem Host mit dem Olivares-AI-Paket
+
+Dort liest der Server das Log selbst, als Benutzer `olivares`. Gib dem Log einen eigenen
+Ordner. Nimm nicht `/run/olivares` (derselbe Ordner wie `/var/run/olivares`): systemd löscht
+ihn bei jedem Stopp des Servers. Nimm auch nicht `/var/lib/olivares`: Dort soll nur der
+Server Dateien öffnen.
+
+```bash
+sudo install -d -o root -g olivares -m 2750 /srv/tetragon-export
+sudo install -d /etc/tetragon/tetragon.conf.d
+echo /srv/tetragon-export/tetragon.log | sudo tee /etc/tetragon/tetragon.conf.d/export-filename
+echo 640 | sudo tee /etc/tetragon/tetragon.conf.d/export-file-perm
+```
+
+Kopiere die zwei TracingPolicies aus `connectors/ebpf/deploy/` nach
+`/etc/tetragon/tetragon.tp.d/`.
+
+Wenn SELinux im Modus «enforcing» läuft, gib dem Ordner ein Label, das der Server lesen
+darf. `semanage` ist im Paket `policycoreutils-python-utils`.
+
+```bash
+sudo stat -c %C /srv/tetragon-export | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_var_lib_t '/srv/tetragon-export(/.*)?' && sudo restorecon -RF /srv/tetragon-export
+```
+
+Gibt der Befehl ein Label aus, gehört der Ordner einem anderen Dienst oder dem System, und
+nichts ändert sich: Nimm dann einen anderen Ordner.
+
+Starte Tetragon neu und warte auf sein Log: Tetragon legt es beim ersten Ereignis an, nicht
+beim Start. Prüfe, dass der Benutzer `olivares` es lesen kann, und starte dann den Server neu.
+
+```bash
+sudo systemctl restart tetragon
+until sudo test -s /srv/tetragon-export/tetragon.log; do sleep 1; done
+sudo -u olivares head -n 1 /srv/tetragon-export/tetragon.log && sudo systemctl restart olivares
+```
+
+Das prüft die Rechte der Datei, nicht SELinux: `head` läuft nicht in der Domäne des Servers.
+
 ## 2. Die Quelle deklarieren
+
+Dies ist der Pfad auf einem Host mit dem Paket. Für die Beispiele mit Kubernetes und Compose
+schreibst du stattdessen `/var/run/olivares/tetragon.log`.
 
 ```json
 {
@@ -71,7 +117,7 @@ Härtungshinweise stehen in `connectors/ebpf/deploy/README.md`.
     "kind": "ebpf",
     "tenant": "<tenant-id>",
     "config": {
-      "events_path": "/var/run/olivares/tetragon.log",
+      "events_path": "/srv/tetragon-export/tetragon.log",
       "detect_evasion": "true"
     }
   }]
@@ -95,12 +141,12 @@ den Attributionskontext genutzt und niemals als Edge emittiert.
 
 Kernel-Edges treten der Access map (Olivares AI Engineer) zugeschrieben zu Runtime-Identitäten bei,
 stets als `approximate` markiert. Die Ausgabe des Detektors landet in
-**Security** als Findings — eine Session, die aufhört zu emittieren, während
+**Sicherheit** als Findings — eine Session, die aufhört zu emittieren, während
 der Kernel noch Aktivität sieht, ist genau der Fall, für den diese Quelle
 existiert:
 
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Die Security-Ansicht listet Findings aus den detektivischen Quellen des Estates." />
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Die Security-Ansicht listet Findings aus den detektivischen Quellen des Estates." />
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Sicherheit: was jede Sitzung begrenzt, die aktiven Stopps und die Prüfungen, während Agenten arbeiten." />
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Sicherheit: was jede Sitzung begrenzt, die aktiven Stopps und die Prüfungen, während Agenten arbeiten." />
 
 ## Grenzen
 

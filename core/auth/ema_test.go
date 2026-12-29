@@ -357,6 +357,34 @@ func TestPrincipalForExternalID_NotFound(t *testing.T) {
 	}
 }
 
+// An external id is not unique. One that two accounts carry gives neither.
+func TestPrincipalForExternalID_Ambiguous(t *testing.T) {
+	ctx := context.Background()
+	for _, engine := range store.SupportedEngines() {
+		t.Run(string(engine), func(t *testing.T) {
+			st := openScopeStore(t, engine)
+			a := auth.NewAuthenticator(st, nil)
+			create := func(email string) {
+				t.Helper()
+				if err := st.AuthMutate(ctx, func(as store.AuthScope) error {
+					_, err := as.Users().Create(ctx, model.User{Email: email, Status: model.StatusActive, ExternalID: "shared"})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			create("first@acme.com")
+			if _, found, err := a.PrincipalForExternalID(ctx, "shared", auth.AAL1); err != nil || !found {
+				t.Fatalf("one account with the external id: found %t, %v", found, err)
+			}
+			create("second@acme.com")
+			if _, found, err := a.PrincipalForExternalID(ctx, "shared", auth.AAL1); found || !errors.Is(err, store.ErrConflict) {
+				t.Fatalf("two accounts with the external id: found %t, %v, want ErrConflict", found, err)
+			}
+		})
+	}
+}
+
 func TestPrincipalForExternalID_Empty(t *testing.T) {
 	a, _ := newAuthWithEMAUser(t)
 	_, found, err := a.PrincipalForExternalID(context.Background(), "", auth.AAL1)

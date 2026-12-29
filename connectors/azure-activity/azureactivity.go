@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/content"
 	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
@@ -170,8 +171,13 @@ func (s *Source) httpClient() *http.Client {
 }
 
 // getURL issues one Bearer-authorized GET to an absolute URL (used to follow an
-// Azure nextLink, which is a full URL) and decodes the JSON response into out.
+// Azure nextLink, which is a full URL) and decodes the JSON response into out. The token
+// goes to the configured endpoint, or to Azure Resource Manager itself, whose links an
+// endpoint in front of it may pass on.
 func (s *Source) getURL(ctx context.Context, fullURL string, out any) error {
+	if err := content.CredentialOrigin(fullURL, s.cfg.managementEndpoint, defaultManagementEndpoint); err != nil {
+		return err
+	}
 	tok, err := s.cfg.tokens.token(ctx)
 	if err != nil {
 		return err

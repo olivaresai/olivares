@@ -67,7 +67,7 @@ auf Ihren Hypervisor übertragen:
 ```bash
 set -euo pipefail
 IMAGE=olivares-appliance-server-amd64.qcow2   # oder olivares-appliance-server-amd64.ova
-awk -v img="$IMAGE" '$2 == img { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v img="$IMAGE" '$2 == img { print; found = 1 } END { if (!found) { print img " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

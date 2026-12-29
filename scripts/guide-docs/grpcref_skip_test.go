@@ -74,3 +74,27 @@ func TestFindGRPCFilesStillWalksWithoutResidue(t *testing.T) {
 		t.Fatalf("walk returned %v; wanted [%s]", got, want)
 	}
 }
+
+// TestFindGRPCFilesLeavesOutThePaidTree: the paid tree at the root is never exported, so its
+// services are not owed by the Community guide. A folder of that name anywhere else is walked.
+func TestFindGRPCFilesLeavesOutThePaidTree(t *testing.T) {
+	root := t.TempDir()
+	paid := filepath.Join("ee", "genpb", "api_grpc.pb.go")
+	other := filepath.Join("core", paid)
+	for _, rel := range []string{paid, other} {
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("package genpb\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := findGRPCFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.ToSlash(other); len(got) != 1 || got[0] != want {
+		t.Fatalf("walk returned %v, want only %s", got, want)
+	}
+}

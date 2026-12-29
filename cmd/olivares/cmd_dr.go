@@ -66,7 +66,7 @@ func newDRCmd() *cobra.Command {
 			"old and new target; for the credential, only that it changed. With no endpoint, the region\n" +
 			"takes letters, digits and hyphens only, since it then names the host.",
 	}
-	root.AddCommand(drBackupCmd(), drRestoreCmd(), drVerifyCmd(), drInspectCmd(),
+	root.AddCommand(drBackupCmd(), drRestoreCmd(), drRestoreFolderCmd(), drVerifyCmd(), drInspectCmd(),
 		drPushCmd(), drPullCmd(), drListCmd(), drPruneCmd(), drDrillCmd(), drRestoreStatusCmd(), drStatusCmd(), drTargetCmd(),
 		drTreePackCmd(), drTreeUnpackCmd())
 	return root
@@ -1019,6 +1019,16 @@ func drRestoreCmd() *cobra.Command {
 					"an engine is serving this data directory (it answers at %s): stop it first (on a package install or Olivares AI Server: sudo systemctl stop olivares; in a container: stop the container), run this command again, and start the engine once the restore is verified (sudo systemctl start olivares); nothing was changed",
 					origin))
 			}
+			// The files that another account's number gives the engine's account are named last,
+			// after every other line, also of a restore that fails and leaves them on the disk
+			// (dr_restore_source.go).
+			var owners restoredOwners
+			var restoredTrees dr.TreeRestoreReport
+			defer func() {
+				if line := owners.taken(restoredTrees); line != "" {
+					drNote(cmd, line)
+				}
+			}()
 			// Run by root, the restore gives what it writes to the account that owns
 			// the data directory, the one the engine runs as (dr_restore_handover_unix.go).
 			// It reads that account before anything is written, and gives the files on
@@ -1034,9 +1044,15 @@ func drRestoreCmd() *cobra.Command {
 			defer func() { err = handover.Finish(func(line string) { drNote(cmd, line) }, err) }()
 			// On an SELinux host what the restore wrote gets the policy's labels on every way out, as the
 			// package's relabel gives the engine's own files (dr_restore_selinux.go): the restored folders
-			// outside the data directory with it.
+			// outside the data directory with it. A restore refused before it modifies on-disk state leaves
+			// every label as it is.
 			var restoredOutside []string
-			defer func() { err = relabelRestored(cmd, sf.dataDir, restoredOutside, err) }()
+			wrote := false
+			defer func() {
+				if wrote {
+					err = relabelRestored(cmd, sf.dataDir, restoredOutside, err)
+				}
+			}()
 
 			// BEFORE anything is read, decrypted or written: if this restore would
 			// REPLACE an existing estate, it is the one destructive act in the
@@ -1125,8 +1141,8 @@ func drRestoreCmd() *cobra.Command {
 				drNote(cmd, "warning: "+line)
 			}
 			licenseLast := func() {
-				wrote, _, failed := licensePlan.apply(work, sf.dataDir, cipher)
-				if line := licensePlan.after(sf.dataDir, wrote, failed, thisEdition.name != "community", osGetenv); line != "" {
+				applied, _, failed := licensePlan.apply(work, sf.dataDir, cipher)
+				if line := licensePlan.after(sf.dataDir, applied, failed, thisEdition.name != "community", osGetenv); line != "" {
 					drNote(cmd, line)
 				}
 			}
@@ -1196,28 +1212,22 @@ func drRestoreCmd() *cobra.Command {
 			}
 			drRestorePlanned()
 
-			// Every tree restored inside the data directory gives the entries the engine
-			// owned where the backup was taken to the account, whatever its numeric ids on
-			// this machine; the entries the backup recorded as root's stay root's.
-			if uid, gid, ok := handover.Account(); ok {
-				for i := range treeTargets {
-					if dataowner.Inside(treeTargets[i].Dest, sf.dataDir) {
-						treeTargets[i].Account = &dr.TreeAccount{UID: uid, GID: gid}
-					}
-				}
+			// Every tree gives the entries the engine owned where the backup was taken to the
+			// account, whatever its numeric ids on this machine, the registered folders outside
+			// the data directory too (dr_restore_source.go); the entries the backup recorded as
+			// root's or another account's stay theirs.
+			uid, gid, ok := handover.Account()
+			if owners, err = giveRestoredTrees(cipher, work, m, sf.dataDir, treeTargets, uid, gid, ok); err != nil {
+				return err
 			}
-			var restoredTrees dr.TreeRestoreReport
 			restoreFiles := func(ts string) error {
 				var err error
 				restoredTrees, err = restoreTreeFiles(cmd, cipher, work, treeTargets, inPlace, ts)
 				handover.Keep(restoredTrees.RootOwned...)
-				for _, target := range treeTargets {
-					if !dataowner.Inside(target.Dest, sf.dataDir) {
-						if _, statErr := os.Stat(target.Dest); statErr == nil {
-							restoredOutside = append(restoredOutside, target.Dest)
-						}
-					}
+				if line := owners.note(restoredTrees); line != "" && err == nil {
+					drNote(cmd, line)
 				}
+				restoredOutside = restoredFoldersOutside(treeTargets, sf.dataDir)
 				return err
 			}
 
@@ -1261,13 +1271,18 @@ func drRestoreCmd() *cobra.Command {
 					if !changed && uerr == nil {
 						return cause
 					}
+					wrote = true
 					restoredOutside = nil
+					if uerr == nil {
+						restoredTrees = dr.TreeRestoreReport{}
+					}
 					return restoreUndone(cause, uerr, sf.dataDir, ts)
 				}
 				if err := restoreInPlaceSQLite(cmd.Context(), cmd, work, sf.dataDir, m, cipher, ts,
 					declaredRestore{required: replaces, decl: decl, bundle: in, verdict: why}, payload, treeTargets...); err != nil {
 					return putBack(err)
 				}
+				wrote = true
 				if err := restoreFiles(ts); err != nil {
 					return putBack(err)
 				}
@@ -1312,6 +1327,7 @@ func drRestoreCmd() *cobra.Command {
 				if safety, serr = safetyDumpPostgres(cmd.Context(), sf, pgDumpPath, sf.dataDir, ts); serr != nil {
 					return serr
 				}
+				wrote = true
 			}
 			same := dr.SameInstallation(sf.dataDir, m)
 			// A SQLite restore that fails once it has written puts the state before it back.
@@ -1330,6 +1346,9 @@ func drRestoreCmd() *cobra.Command {
 				}
 				// The folders it wrote are given back, not labeled for the engine.
 				restoredOutside = nil
+				if uerr == nil {
+					restoredTrees = dr.TreeRestoreReport{}
+				}
 				return restoreUndone(cause, uerr, sf.dataDir, ts)
 			}
 			var preserved map[string]string
@@ -1338,6 +1357,7 @@ func drRestoreCmd() *cobra.Command {
 				return interrupted
 			}
 			if replaces && force {
+				wrote = true
 				if err := dr.MarkRestoreInProgress(sf.dataDir, filepath.Base(in)); err != nil {
 					return putBack(err)
 				}
@@ -1427,6 +1447,7 @@ func drRestoreCmd() *cobra.Command {
 			// `olivares serve` on a half-written data directory) and restore the signing keys
 			// under custody (fail-closed on overwrite; every destination is checked before the
 			// first one is written).
+			wrote = true
 			if err := dr.MarkRestoreInProgress(sf.dataDir, filepath.Base(in)); err != nil {
 				return undoIfTheStoreWasNeverTouched(err)
 			}
@@ -2176,6 +2197,9 @@ func roleForKey(name string) string {
 // sealSigningKeys seals the installation custody in dir (custodyKeyFiles) under
 // the bundle cipher, and returns the sealer probes the manifest records.
 func sealSigningKeys(dir string, cipher *dr.KeyCipher) (map[string][]byte, []dr.KeyRef, []dr.SealerProbe, error) {
+	if err := refuseBackupBesideTOTPKeyRotation(dir); err != nil {
+		return nil, nil, nil, err
+	}
 	files, err := custodyKeyFiles(dir)
 	if err != nil {
 		return nil, nil, nil, err
@@ -2274,6 +2298,9 @@ func restoreInPlaceSQLite(ctx context.Context, cmd *cobra.Command, work, dataDir
 	// The staged engine replays the live data dir's erasure tombstones, so the
 	// restore it promotes already holds them applied. Promotion moves only the
 	// bundle's files: these copies go with the staging dir.
+	if _, err := (&erasureTombstoneLog{dir: dataDir}).settle(); err != nil {
+		return fmt.Errorf("the key of the erasure tombstones: %w; the live data dir was left UNTOUCHED", err)
+	}
 	for _, name := range []string{erasureTombstoneFile, erasureTombstoneKeyFile} {
 		raw, err := readRegularNoFollow(filepath.Join(dataDir, name))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -2569,7 +2596,7 @@ func rollbackPreserved(moved map[string]string) error {
 	return errors.Join(errs...)
 }
 
-// openBundleOutput opens the destination of dr backup. A new or regular file is
+// openBundleOutput opens the destination of dr backup and dr pull. A new or regular file is
 // written beside --out and renamed over it by commit, so a failure while sealing or
 // writing (a full temp directory, say) leaves an earlier bundle of the same name
 // intact and never leaves a half-written one that a following `dr push` would upload.

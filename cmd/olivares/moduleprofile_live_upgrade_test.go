@@ -21,6 +21,12 @@ import (
 // boots an engine that cannot restart itself.
 func liveModuleEstate(t *testing.T, cfg bootConfig, restarts *int) (*consentEstate, model.TenantID) {
 	t.Helper()
+	return liveModuleEstateOf(t, cfg, restarts, allModuleSelection())
+}
+
+// liveModuleEstateOf is liveModuleEstate on a server that starts with selected.
+func liveModuleEstateOf(t *testing.T, cfg bootConfig, restarts *int, selected []string) (*consentEstate, model.TenantID) {
+	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"} {
 		t.Setenv(name, "")
@@ -30,7 +36,7 @@ func liveModuleEstate(t *testing.T, cfg bootConfig, restarts *int) (*consentEsta
 	if restarts != nil {
 		cfg.Restart = &selfRestart{cancel: func() { *restarts++ }}
 	}
-	if err := saveNodeModuleSelection(cfg.DataDir, allModuleSelection(), time.Now()); err != nil {
+	if err := saveNodeModuleSelection(cfg.DataDir, selected, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	e := &consentEstate{t: t, engine: cfg.Engine}
@@ -59,10 +65,12 @@ func TestABootBoundModuleChangeWaitsForTheNextStart(t *testing.T) {
 		if st := moduleState(r.body, "eventing"); st["selected"] != false || st["running"] != true {
 			t.Fatalf("the reply says eventing %v; want deselected and still running", st)
 		}
-		// Every other module of the change did not follow either: the engine
-		// runs one whole selection, the one it started with.
-		if got := moduleStatus(e.eng, moduleCatalog["siemforward"].Name); got != runtime.StatusRunning {
-			t.Fatalf("siemforward runtime = %q, want running until the next start", got)
+		// The other module of the change needs no restart to turn off: it does now.
+		if st := moduleState(r.body, "siemforward"); st["selected"] != false || st["running"] != false {
+			t.Fatalf("the reply says siemforward %v; want deselected and off now", st)
+		}
+		if got := moduleStatus(e.eng, moduleCatalog["siemforward"].Name); got == runtime.StatusRunning {
+			t.Fatal("siemforward still runs; turning it off needs no restart")
 		}
 		if got := moduleStatus(e.eng, moduleCatalog["eventing"].Name); got != runtime.StatusRunning {
 			t.Fatalf("eventing runtime = %q, want running until the next start", got)
@@ -86,6 +94,66 @@ func TestABootBoundModuleChangeWaitsForTheNextStart(t *testing.T) {
 		})
 		if err != nil || refused != 1 {
 			t.Fatalf("refused live applies in the ledger = %d (err %v), want 1", refused, err)
+		}
+	})
+}
+
+// Eventing saved together with modules the running engine can follow, while a restart would stop
+// a session or is not possible: they turn on now, and only eventing and what requires it wait for
+// the next start. While eventing waits, the read still says that every other module applies now,
+// and a later save turns one on.
+func TestModulesSavedWithABootBoundOneApplyNowAndOnlyItWaits(t *testing.T) {
+	moduleUpgradeBackends(t, func(t *testing.T, cfg bootConfig, _ enginetest.DSNs) {
+		six := []string{"capabilities", "claude-policy", "eventing", "siemforward", "skills", "voice"}
+		waits := []string{"eventing", "siemforward"}
+		before := slices.DeleteFunc(allModuleSelection(), func(n string) bool { return n == "health" || slices.Contains(six, n) })
+		e, tenant := liveModuleEstateOf(t, cfg, nil, before)
+		for _, name := range six {
+			if moduleStatus(e.eng, moduleCatalog[name].Name) == runtime.StatusRunning {
+				t.Fatalf("%s runs before it was turned on", name)
+			}
+		}
+		check := func(what string, r map[string]any, alsoOn ...string) {
+			t.Helper()
+			for _, name := range append(slices.Clone(six), alsoOn...) {
+				waiting := slices.Contains(waits, name)
+				// Only eventing itself needs the start to be turned on or off: what waits with it can be turned off now.
+				live := name != "eventing"
+				if st := moduleState(r, name); st["selected"] != true || st["running"] != !waiting || st["applies_live"] != live {
+					t.Errorf("%s: %s = selected %v, running %v, applies_live %v; want true, %v, %v", what, name, st["selected"], st["running"], st["applies_live"], !waiting, live)
+				}
+				if got := moduleStatus(e.eng, moduleCatalog[name].Name); (got == runtime.StatusRunning) == waiting {
+					t.Errorf("%s: the runtime says %s is %q", what, name, got)
+				}
+			}
+		}
+
+		selected := append(slices.Clone(before), six...)
+		r := e.do(http.MethodPut, "/v1/console/modules", e.admin, "", map[string]any{"selected": selected})
+		if r.code != http.StatusOK || r.body["restart_required"] != true || r.body["restarting"] == true {
+			t.Fatalf("turn the six on = %d %s; want 200 with restart_required", r.code, r.raw)
+		}
+		check("the reply", r.body)
+		read := e.do(http.MethodGet, "/v1/console/modules", e.admin, tenant, nil)
+		check("the read", read.body)
+		if st := moduleState(read.body, "health"); st["running"] != false || st["applies_live"] != true {
+			t.Errorf("health while eventing waits = %v; want off, and applying now if it is turned on", st)
+		}
+
+		r = e.do(http.MethodPut, "/v1/console/modules", e.admin, "", map[string]any{"selected": append(slices.Clone(selected), "health")})
+		if r.code != http.StatusOK {
+			t.Fatalf("turn health on while eventing waits = %d %s", r.code, r.raw)
+		}
+		check("the save after it", r.body, "health")
+
+		// The next start runs them all.
+		_ = e.eng.Close()
+		cfg.ApplyModuleProfile = true
+		next := reconcileModuleUpgradeEngine(t, cfg, startModuleUpgradeEngine(t, cfg))
+		for _, name := range append(slices.Clone(six), "health") {
+			if got := moduleStatus(next, moduleCatalog[name].Name); got != runtime.StatusRunning {
+				t.Errorf("after the next start %s is %q, want running", name, got)
+			}
 		}
 	})
 }

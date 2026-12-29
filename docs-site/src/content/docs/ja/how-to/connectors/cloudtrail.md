@@ -60,11 +60,14 @@ CloudTrail ファイル（あなたのトレイルが既に生成している標
 | `path` | はい | 1 つの CloudTrail ファイル、または `*.json` / `*.json.gz` ファイルのディレクトリ |
 | `shared_accounts` | いいえ | 多数の呼び出し元が共有するロール ARN のカンマ区切り — それらのエッジは正直に `approximate` となる |
 
+ソースは、サーバーの起動ごとにすべてのファイルを読む。`poll_seconds` を指定すると、間隔ごとにも
+読み直す。読むたびに、再起動後の読み取りも含めて、すべてのエントリをもう一度数える。
+
 （`s3-cloudtrail` は `kind` のエイリアスとして受け付けられる。）
 
 ## 3. コンソールで見えるもの
 
-S3 バケットとオブジェクトは clean ティアのバッジ付きで **Access map** (Olivares AI Engineer) に加わる。read と write は
+S3 バケットとオブジェクトは clean ティアのバッジ付きで **アクセスマップ** (Olivares AI Engineer) に加わる。read と write は
 `readOnly` フラグから色分けされる。ドリフトパネルは、他のどのソースとも同様に、宣言された
 グラントとそれらを突き合わせる。
 

@@ -34,12 +34,14 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secret"
+	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // Signing a tool in runs the tool's OWN login on this node, as the engine's OS
 // user, with the tool's standard home: Claude Code `auth login --claudeai`
-// (subscription; the browser shows a code the operator pastes back), and Codex
+// (subscription) or `--console` (an Anthropic Console account, billed by use);
+// the browser shows a code the operator pastes back, and Codex
 // and Grok Build `login --device-auth` (a link and a one-time code). The login is
 // stored where the tool itself keeps it (~/.claude, ~/.codex, ~/.grok), which is
 // the home a profile
@@ -80,6 +82,12 @@ const (
 // providerProbeTimeout (1 m). A read past it is Checking, never a failure: no fixed bound
 // holds on every loaded host. A variable so a test can shorten it.
 var statusTimeout = 25 * time.Second
+
+// toolOutputWait is how long a read waits for the rest of the tool's output once the tool has
+// ended or was stopped. The engine copies it, which on a busy server can take longer than a
+// moment, and a tool that has ended did answer in time. A child of the tool can hold the output
+// open, so the wait has an end. A variable so a test can shorten it.
+var toolOutputWait = 5 * time.Second
 
 // slowStatusRead is how long a status read may take before the engine log says so: the
 // console's own load target. A read that fails or the tool answers with something the
@@ -1105,10 +1113,15 @@ func (m *Module) runNativeStatus(ctx context.Context, out SignInStatus, program,
 	}
 	cmd, release, err := m.command(ctx, driver, program, configDir, env, args...)
 	if err != nil {
+		if ctx.Err() != nil {
+			// The time ended before the child was built. How many people this server has cannot be read
+			// then, so the child is refused: that is no reason of the tool or the host.
+			return out, ctx.Err()
+		}
 		return out, err
 	}
 	defer release()
-	cmd.WaitDelay = 200 * time.Millisecond
+	cmd.WaitDelay = toolOutputWait
 	var raw []byte
 	var runErr error
 	bounded := &boundedStatusOutput{remaining: maxSignInOutput}
@@ -1188,6 +1201,7 @@ func (m *Module) runNativeStatus(ctx context.Context, out SignInStatus, program,
 	var st struct {
 		LoggedIn   bool   `json:"loggedIn"`
 		AuthMethod string `json:"authMethod"`
+		KeySource  string `json:"apiKeySource"`
 		Email      string `json:"email"`
 		Plan       string `json:"subscriptionType"`
 	}
@@ -1198,9 +1212,21 @@ func (m *Module) runNativeStatus(ctx context.Context, out SignInStatus, program,
 	out.SignedIn = st.LoggedIn
 	if st.LoggedIn {
 		out.Method, out.Account, out.Plan = st.AuthMethod, st.Email, st.Plan
+		if out.Plan == "" && st.KeySource == claudeConsoleKeySource {
+			out.Plan = claudeConsolePlan
+		}
 	}
 	return out, nil
 }
+
+// claudeConsoleKeySource is the apiKeySource by which `claude auth status --json` tells a
+// Console login, for which the tool keeps a key of its own, from an API key somebody set:
+// both are authMethod api_key, and neither has a plan (measured on 2.1.353). claudeConsolePlan
+// is the plan such an account shows.
+const (
+	claudeConsoleKeySource = "/login managed key"
+	claudeConsolePlan      = "console (pay by use)"
+)
 
 // keyPromptWait bounds how long a key method's login may run before the tool
 // shows its key prompt: a prompt the engine does not recognize fails the sign-in
@@ -1280,7 +1306,7 @@ func LocalLoginStatus(ctx context.Context, engine *toolinstall.Engine, child Chi
 		return false, errors.New("local tool status requires an engine, confined child builder and absolute executable")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	m := &Module{engine: engine, ctx: ctx, cancel: cancel, childCommand: wrapChildCommand(child)}
+	m := &Module{engine: engine, ctx: ctx, cancel: cancel, childCommand: wrapChildCommand(child), hostAdministrator: true}
 	defer m.Close()
 	if !filepath.IsAbs(configDir) || !filepath.IsAbs(envValue(env, "HOME")) {
 		return false, errors.New("local tool login directories must be absolute")
@@ -1394,7 +1420,62 @@ func (m *Module) build() TrackedChildCommand {
 // the child has exited. The login, the status read and the provider probes of an
 // unsigned install go through the node-wide rule first: while this host cannot
 // confine a child, they are refused rather than run.
-func (m *Module) command(ctx context.Context, driver, program, configDir string, env []string, args ...string) (*exec.Cmd, func(), error) {
+//
+// The child runs in a network of its own (toolChild): a session can write these homes, so what it
+// left in the tool's configuration reaches nothing of this server from here either. A command an
+// administrator runs on the host with their own rights (LocalLoginStatus) keeps the host's.
+func (m *Module) command(ctx context.Context, driver, program, configDir string, env []string, args ...string) (*toolChild, func(), error) {
+	cmd, release, err := m.confined(ctx, driver, program, configDir, env, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	child := &toolChild{Cmd: cmd}
+	if m.hostAdministrator {
+		return child, release, nil
+	}
+	if child.network, err = sessions.WallToolChild(ctx, toolReadWhat, cmd); err != nil {
+		release()
+		return nil, nil, err
+	}
+	return child, func() { child.network.Release(); release() }, nil
+}
+
+// toolReadWhat names these children where their network is refused or cannot be given.
+const toolReadWhat = "a tool's login, sign-in check or probe"
+
+// toolChild is a child of a driver's tool and the network of its own it runs in, if its host gives
+// one (sessions.WallToolChild). Start and Run are the command's, and also wait for that network.
+type toolChild struct {
+	*exec.Cmd
+	network *sessions.ToolChildNetwork
+}
+
+// Start starts the child and waits until its network stands; on an error no child is left running.
+func (c *toolChild) Start() error {
+	if err := c.Cmd.Start(); err != nil {
+		return err
+	}
+	if err := c.network.Ready(); err != nil {
+		if c.Cancel == nil || c.Cancel() != nil {
+			_ = c.Process.Kill()
+		}
+		_ = c.Wait()
+		return err
+	}
+	return nil
+}
+
+// Run is Start and Wait.
+func (c *toolChild) Run() error {
+	if err := c.Start(); err != nil {
+		return err
+	}
+	return c.Wait()
+}
+
+// confined is command's child on this server's own network: the version check, which reads an
+// empty home no session writes, runs so.
+func (m *Module) confined(ctx context.Context, driver, program, configDir string, env []string, args ...string) (*exec.Cmd, func(), error) {
 	if err := toolinstall.RefuseUnconfinedUnsigned(m.engine.VerificationLevels()[driver], driver, hostConfinement()); err != nil {
 		return nil, nil, err
 	}
@@ -1859,7 +1940,7 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 	}
 	// Cancel and expiry kill the login; its output pipe must not keep Wait waiting.
 	cmd.WaitDelay = 5 * time.Second
-	configureSignInChildProcess(cmd)
+	configureSignInChildProcess(cmd.Cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
@@ -1874,6 +1955,7 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 		return nil, err
 	}
 	childOwner := captureSignInCallbackOwner(cmd.Process.Pid)
+	childOwner.network = cmd.network
 	s := &SignIn{ID: model.NewID(), Driver: driver, AccountRef: accountRef, tenant: tenant, owner: target.owner, sharedAccount: target.sharedAccount, childOwner: childOwner, configDir: configDir, State: signInStarting, stdin: stdin, cancel: cancel, expires: time.Now().Add(signInTimeout), login: openCodeLoginFor(driver, method)}
 	facts := m.facts(ctx, driver, program)
 	s.keyPrompt, s.keyURL = facts.KeyPromptFor(method)
@@ -1963,6 +2045,7 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 								cur.agyCallbackPort = cbPort
 								cur.agyCallbackPath = cbPath
 								cur.agyExpectedState = cbState
+								m.serveCallbackHere(ctx, cur)
 							}
 						case "gemini-cli":
 							if geminiAuthorizationURL(u) {

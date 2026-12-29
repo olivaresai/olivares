@@ -300,8 +300,12 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	if last.IsZero() {
 		last = sched.firstDueAfter(now)
 	}
-	if !spec.DueSince(last, now) {
+	due := spec.DueSince(last, now)
+	if !due && !sched.retriesVerification() {
 		return false, nil
+	}
+	if sched.waitsForFirstBackup(now) {
+		return false, nil // stays due, so it runs after that backup
 	}
 	sched.LastVerify = now.Format(time.RFC3339)
 	sched.LastVerifyStatus = drJobRunning
@@ -310,6 +314,7 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	sched.LastVerifyRTOMillis = 0
 	sched.LastVerifyBundle = sched.LastBundle
 	sched.LastVerifyUnknownContent = nil
+	sched.LastVerifyRetry = !due
 	if err := s.saveDRSchedule(ctx, sched); err != nil {
 		return false, fmt.Errorf("claim verification: %w", err)
 	}
@@ -318,6 +323,10 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	unknown, verifyErr := s.verifyScheduledBundles(ctx, sched.LastVerifyBundle)
 	sched.LastVerifyStatus = drJobCompleted
 	switch {
+	case verifyErr != nil && ctx.Err() != nil:
+		sched.LastVerifyStatus = drJobFailed
+		sched.LastVerifyFailureReason = drFailureInterrupted
+		sched.LastVerifyError = stoppedDuring("restore test", sched.LastVerifyRetry)
 	case verifyErr != nil:
 		sched.LastVerifyStatus = drJobFailed
 		sched.LastVerifyError = verifyErr.Error()
@@ -330,13 +339,15 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 	default:
 		sched.LastVerifyRTOMillis = time.Since(started).Milliseconds()
 	}
-	if err := s.persistDRSchedule(ctx, sched, "dr.verify."+sched.LastVerifyStatus); err != nil {
+	saveCtx, cancel := afterStop(ctx)
+	defer cancel()
+	if err := s.persistDRSchedule(saveCtx, sched, "dr.verify."+sched.LastVerifyStatus); err != nil {
 		sched.LastVerifyStatus = drJobFailed
 		sched.LastVerifyError = "verification result could not be audited or persisted"
 		s.drSvc.setSchedule(func(d *drSchedule) { *d = sched })
 		// If only the audit append failed, retain a durable failure rather than a
 		// permanently running claim. This never certifies an unaudited restore test.
-		saveErr := s.saveDRSchedule(ctx, sched)
+		saveErr := s.saveDRSchedule(saveCtx, sched)
 		return false, errors.Join(verifyErr, fmt.Errorf("record verification: %w", err), saveErr)
 	}
 	s.drSvc.setSchedule(func(d *drSchedule) { *d = sched })
@@ -388,6 +399,10 @@ func (s *Server) alertRTOExceeded(ctx context.Context) {
 // drRTOAlertTitle is the organization-visible text of the exceeded-RTO finding.
 const drRTOAlertTitle = "The scheduled DR restore test took longer than the RTO target"
 
+// drNoBackupToVerify is how a restore test with no scheduled bundle fails. Stored schedules
+// hold it (failedBeforeFirstBackup), so it does not change.
+const drNoBackupToVerify = "no completed scheduled backup to verify"
+
 // verifyScheduledBundles restores the named scheduled bundle in scratch and re-verifies its
 // ledger. unknown are the paths of the data directory the bundle names as content no version
 // of the server declares, which it does not carry (dr.Manifest.UnknownContent).
@@ -397,7 +412,7 @@ func (s *Server) verifyScheduledBundles(ctx context.Context, name string) (unkno
 		return nil, err
 	}
 	if name == "" {
-		return nil, errors.New("no completed scheduled backup to verify")
+		return nil, errors.New(drNoBackupToVerify)
 	}
 	if filepath.Base(name) != name || !strings.HasSuffix(name, ".drbundle") {
 		return nil, errors.New("stored scheduled bundle name is invalid")

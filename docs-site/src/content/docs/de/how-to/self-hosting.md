@@ -11,7 +11,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Die Release-Artefakte von Olivares AI <!-- release -->`1.0.6`<!-- /release --> sind mit cosign / Sigstore signiert und enthalten SBOM- und SLSA-Provenienz-Attestationen. Prüfen Sie jedes heruntergeladene Artefakt vor der Ausführung.
+Die Release-Artefakte von Olivares AI <!-- release -->`1.0.7`<!-- /release --> sind mit cosign / Sigstore signiert und enthalten SBOM- und SLSA-Provenienz-Attestationen. Prüfen Sie jedes heruntergeladene Artefakt vor der Ausführung.
 
 Olivares AI ist **zuerst für den Eigenbetrieb gemacht**. Das ganze Produkt ist eine statische
 Binärdatei mit eingebetteter Weboberfläche. Die einfachste Bereitstellung ist deshalb eine
@@ -24,11 +24,11 @@ Es gibt keine verpflichtende Telemetrie. Olivares AI Community ruft Olivares AI 
 Dieser Leitfaden ist die **Entscheidungsseite** zur Bereitstellung — die Optionen und
 ihre sicheren Standardeinstellungen auf einen Blick. Für die schrittweise Installation
 jedes Szenarios führen die Erste-Schritte-Tutorials jeden Weg von Anfang bis Ende durch:
-[Single Node (systemd)](/tutorials/getting-started/single-node/) ·
-[Docker Compose](/tutorials/getting-started/docker-compose/) ·
-[Kubernetes/Helm](/tutorials/getting-started/kubernetes/) ·
-[air-gapped](/tutorials/getting-started/air-gapped/). Um die Artefakte zuerst
-kryptografisch zu verifizieren, siehe [Überprüfen, was Sie heruntergeladen haben](/how-to/verify-a-release/);
+[Single Node (systemd)](/de/tutorials/getting-started/single-node/) ·
+[Docker Compose](/de/tutorials/getting-started/docker-compose/) ·
+[Kubernetes/Helm](/de/tutorials/getting-started/kubernetes/) ·
+[air-gapped](/de/tutorials/getting-started/air-gapped/). Um die Artefakte zuerst
+kryptografisch zu verifizieren, siehe [Überprüfen, was Sie heruntergeladen haben](/de/how-to/verify-a-release/);
 für getrennte Standorte siehe
 [Installation in einer air-gapped-Umgebung](/how-to/air-gap-install/).
 
@@ -168,11 +168,11 @@ warnt, dass `/tmp` und `/var/tmp` beim Booten oder per Timer geleert werden kön
 Unit an ihrem indexierten Pfad die Engine damit ausführt, oder wenn ein Preserve
 bereits einen Uninstall-Zeugen neben der Service-Konfiguration hinterlassen hat.
 Diagnostizieren Sie das aufgezeichnete AgentOps-Layout mit `olivares doctor` —
-siehe [Fehlerbehebung](/how-to/troubleshooting/#agentops-layout-check).
+siehe [Fehlerbehebung](/de/how-to/troubleshooting/#agentops-layout-check).
 
 Für Paketinstallationen bleibt der Standard `/var/lib/olivares`. Siehe
-[Aus einem Paket installieren](/how-to/install-from-packages/). Unter macOS siehe
-[Mit Homebrew installieren](/how-to/install-from-homebrew/).
+[Aus einem Paket installieren](/de/how-to/install-from-packages/). Unter macOS siehe
+[Mit Homebrew installieren](/de/how-to/install-from-homebrew/).
 
 ## Option 2 — Docker Compose (Single Node, SQLite)
 
@@ -206,7 +206,7 @@ Port-Zuordnung auf dem Host entscheidet, wer ihn erreicht. Der Compose-Stack
 veröffentlicht die Ports 8443 und 8444 standardmäßig auf jeder Host-Schnittstelle:
 Setzen Sie `OLIVARES_BIND=127.0.0.1` in `deploy/compose/.env`, um sie auf den Host selbst
 zu beschränken. Für einen einzelnen Container ohne Compose folgen Sie dem gehärteten
-`docker run`-Rezept in [Mit Docker bereitstellen](/how-to/docker-deployment/). Terminiert ein
+`docker run`-Rezept in [Mit Docker bereitstellen](/de/how-to/docker-deployment/). Terminiert ein
 Reverse-Proxy in einem Container TLS, verwenden Sie `docker-compose.proxy.yml`, das keinen Port
 veröffentlicht: [Der Proxy läuft in einem Container](/de/how-to/docker-deployment/#der-proxy-läuft-in-einem-container).
 :::
@@ -232,12 +232,12 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 
 Die **Data Plane (Collectors) läuft immer auf Ihrer Infrastruktur** — der Server
 ist das Einzige, bei dem Sie wählen, wo Sie ihn hosten. Der
-[Architekturüberblick](/explanation/architecture/overview/) erklärt die Abwägungen.
+[Architekturüberblick](/de/explanation/architecture/overview/) erklärt die Abwägungen.
 
 ## Echte Quellen anbinden
 
 Eine frische Installation hat eine leere estate. Verdrahten Sie echte Quellen (Postgres
 pgAudit, CloudTrail, OpenTelemetry von Agenten, eBPF), damit sich die access map füllt —
-siehe [eine Quelle anbinden](/how-to/connect-a-source/) und
-[Claude Code anbinden](/how-to/connect-claude-code/). Für die Konfigurationsoberfläche
-siehe die [Konfigurationsreferenz](/reference/configuration/).
+siehe [eine Quelle anbinden](/de/how-to/connect-a-source/) und
+[Claude Code anbinden](/de/how-to/connect-claude-code/). Für die Konfigurationsoberfläche
+siehe die [Konfigurationsreferenz](/de/reference/configuration/).

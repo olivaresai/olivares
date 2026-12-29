@@ -11,7 +11,6 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { consoleModulesPlugin } from './scripts/console-modules.ts'
-import { zodFirstChunk } from './src/security/zod-first-chunk.ts'
 
 // Quote the canonical summaries at build time: a missing document fails the build,
 // rather than a customer's console, and only the short excerpts enter the bundle.
@@ -206,11 +205,6 @@ export default defineConfig({
     // loaded on the first press). What loads before the first paint is held, at gzip, by
     // scripts/check-web-startup-size.mjs.
     chunkSizeWarningLimit: 600,
-    // Zod and its jitless configuration in a chunk of their own, evaluated before any chunk
-    // that builds a schema at import time (src/security/zod-first-chunk.ts).
-    rolldownOptions: {
-      output: { advancedChunks: { groups: [zodFirstChunk] } },
-    },
   },
   test: {
     globals: true,
@@ -290,14 +284,15 @@ export default defineConfig({
         },
       },
     },
-    // 30s, not the 5s default: the suite runs in the push gate, where a heavily
+    // 90s, not the 5s default: the suite runs in the push gate, where a heavily
     // loaded machine can run an order of magnitude slower than an idle one (the
     // suite measures ~46s wall idle but 10-12x slower under heavy load), and at
-    // 5s dozens of component tests died as spurious timeouts. Same reasoning as
+    // 5s dozens of component tests died as spurious timeouts. At 30s two tests that
+    // type into a dialog still did (2026-12-29, 30.1s and 30.3s). Same reasoning as
     // the Go gate's -timeout 35m (Taskfile `test`): a raised ceiling never hides
     // a real hang, it only stops a slow box from failing a correct suite.
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    testTimeout: 90_000,
+    hookTimeout: 90_000,
     // Playwright owns e2e; vitest must not try to run it.
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
     // Two projects, one per environment. A *.test.ts file runs in Node: building jsdom and

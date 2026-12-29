@@ -45,6 +45,7 @@
     "about": "정보",
     "sections": "설정 섹션",
     "signing": "보고서 서명",
+    "consoleAppearance": "콘솔 모양",
     "tracing": "트레이싱",
     "sessionIdle": "세션 메모리",
     "updates": "업데이트",
@@ -65,7 +66,14 @@
       "editor": "코드 편집기"
     },
     "theme": "테마",
-    "themeHint": "라이트, 다크 또는 블랙을 선택하지 않으면 시스템 설정을 따릅니다.",
+    "themeHint": "시스템은 기기 설정을 따르고, 라이트, 다크, 블랙은 바뀌지 않습니다.",
+    "font": "글꼴",
+    "fontHint": "콘솔 전체의 글꼴을 바꿉니다. 코드와 터미널의 글꼴은 그대로입니다.",
+    "fonts": {
+      "default": "기본",
+      "system": "시스템",
+      "mono": "고정폭"
+    },
     "fontSize": "글자 크기",
     "fontSizeHint": "콘솔 전체의 글자와 화면 요소를 크게 합니다.",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "도구가 작업하는 동안",
     "sendWhileRunningHint": "턴이 진행되는 동안 보내기 키가 하는 일입니다. Enter로 보낼 때는 Ctrl+Enter가 다른 쪽을 합니다.",
     "sendQueue": "대기시키기",
-    "sendSteer": "턴에 끼워 보내기"
+    "sendSteer": "턴에 끼워 보내기",
+    "cockpitFirst": "콕핏을 먼저 열기",
+    "cockpitFirstHint": "로그인하면 시작 페이지 대신 콕핏이 열립니다.",
+    "sessionShape": "세션 표시 방식",
+    "sessionShapeHint": "콕핏이 세션을 보여 주는 방식입니다.",
+    "sessionShapes": {
+      "cards": "카드",
+      "rows": "행",
+      "terminals": "터미널",
+      "conversations": "대화"
+    }
   },
   "sessionNotifications": {
     "title": "세션 알림",
@@ -132,7 +150,6 @@
     "recorded": "{{command}}: {{keys}}.",
     "cancelled": "{{command}}: 키가 변경되지 않았습니다.",
     "browserKeeps": "{{keys}}은(는) 브라우저가 사용하므로 콘솔에 전달되지 않습니다. 다른 키를 누르십시오.",
-    "resetLabel": "{{command}} 키 재설정",
     "resetAll": "모든 키 재설정",
     "resetDone": "{{command}}: 기본 키로 되돌렸습니다.",
     "allReset": "모든 행이 기본 키로 돌아갔습니다."
@@ -217,7 +234,7 @@
         "license": "패키지 고지"
       },
       "fonts": {
-        "name": "Adwaita Sans 및 Adwaita Mono",
+        "name": "Inter, Space Grotesk 및 JetBrains Mono",
         "what": "콘솔의 서체.",
         "license": "SIL OFL 1.1"
       },
@@ -256,6 +273,7 @@
     "apply_other": "{{count}}개 변경 적용",
     "applied": "모듈 선택이 저장되었습니다.",
     "appliedNow": "적용했습니다. 중지된 세션은 없습니다.",
+    "appliedInPart": "적용했습니다. ‘재시작 필요’로 표시된 항목은 다음에 엔진이 시작될 때 적용됩니다. 실행 중인 세션은 중지되지 않았습니다.",
     "appliesNow": "즉시 적용",
     "appliesAtNextStart": "다음 시작 시 적용",
     "savedForNextStart": "저장했습니다. 다음에 엔진이 시작될 때 적용됩니다. 실행 중인 세션은 중지되지 않았습니다.",
@@ -485,7 +503,10 @@
     "hint": "끄려면 0, 또는 6–10080분을 사용하십시오. 유휴 기간은 출력이 없는 상태로 5분이 지나면 시작됩니다. 승인 대기, 실행 중인 하위 프로세스 또는 피어, 새 메시지가 있는 세션은 계속 실행됩니다.",
     "saved": "세션 메모리 설정이 저장되었습니다.",
     "group": "유휴 시 중지",
-    "stop": "유휴 세션 중지"
+    "stop": "유휴 세션 중지",
+    "wake": "누군가 메시지를 쓰면 깨우기",
+    "wakeHint": "중지된 세션에 메시지를 보내면 같은 폴더에서 다시 시작하고 대화를 이어 갑니다. 시작에 승인이 필요하면 메시지는 승인을 기다립니다.",
+    "wakeAlways": "항상"
   },
   "updates": {
     "releaseVersion": "{{version}} 사용 가능",
@@ -587,7 +608,6 @@
     "worktreeHint": "등록된 폴더에서 세션마다 자체 worktree를 만들어 두 세션이 같은 파일을 편집하지 않게 합니다.",
     "automatic": "자동",
     "unavailable": "더 이상 사용할 수 없음",
-    "reset": "{{name}} 초기화",
     "readFailed": "선택 항목을 읽을 수 없습니다. 이 페이지를 다시 열어 주세요.",
     "fallback": "저장된 기본값을 더 이상 사용할 수 없습니다. 사용 가능한 첫 번째 항목을 사용합니다.",
     "scope": "새 세션의 기본값입니다. 이 서버의 계정에 저장됩니다."
@@ -636,5 +656,6 @@
     "delete": "삭제…",
     "deleteNamed": "{{name}} 삭제",
     "more": "더 보기"
-  }
+  },
+  "notSaved": "저장하지 못했습니다. 다시 시도하세요."
 }

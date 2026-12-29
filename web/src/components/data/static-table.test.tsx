@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+/// <reference types="node" />
+import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -105,10 +107,15 @@ describe('StaticTable rows that hold a control', () => {
 })
 
 describe('StaticTable look (A2)', () => {
-  it('heads its columns at 12/700 and lets a row, never a group row, take the hover layer', () => {
+  it('heads its columns at 12/500 in the third ink and lets a row, never a group row, take the hover layer', () => {
     const classes = body().className.split(/\s+/)
-    expect(classes).toContain('[&_thead_th]:text-overline')
-    expect(classes).not.toContain('[&_thead_th]:font-medium')
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        '[&_thead_th]:text-overline',
+        '[&_thead_th]:font-medium',
+        '[&_thead_th]:text-text-3',
+      ]),
+    )
     expect(classes).toContain('[&_tbody_tr]:hover:bg-hover')
     expect(classes).not.toContain('[&_tbody_tr]:hover:bg-surface')
     // A group row (one cell across the table) is a heading, not something to press.
@@ -120,7 +127,7 @@ describe('StaticTable look (A2)', () => {
     expect(screen.getByRole('table').matches("[class*=':bg-hover']")).toBe(true)
   })
 
-  it('heads its columns on the data table header tint, one spelling for both', () => {
+  it('heads its columns as the data table does: no strip behind them, the same step and ink', () => {
     const columns: TableColumn<{ id: string; name: string }, string>[] = [
       { accessorKey: 'name', header: 'Name' },
     ]
@@ -132,14 +139,36 @@ describe('StaticTable look (A2)', () => {
         empty={<EmptyState title="None" description="No rows." />}
       />,
     )
-    const tint = screen
-      .getByRole('columnheader')
-      .className.split(/\s+/)
-      .find((c) => c.startsWith('bg-'))
-    expect(tint).toBe('bg-[color-mix(in_srgb,var(--text)_4%,var(--surface))]')
+    const header = screen.getByRole('columnheader').className.split(/\s+/)
     const classes = body().className.split(/\s+/)
-    expect(classes).toContain(`[&_thead_th]:${tint}`)
-    expect(classes).not.toContain('[&_thead_th]:bg-muted')
+    for (const look of ['text-overline', 'font-medium', 'text-text-3']) {
+      expect(header, look).toContain(look)
+      expect(classes, look).toContain(`[&_thead_th]:${look}`)
+    }
+    // The data table's header stays put over its rows, so it is the panel's own opaque fill;
+    // a static table lies on whatever its page gives it and paints none.
+    expect(header.filter((c) => c.startsWith('bg-'))).toEqual(['bg-surface'])
+    expect(
+      classes.filter((c) => /^\[&_thead(?:_\w+)?\]:(?:bg-|\[--)/.test(c)),
+    ).toEqual([])
+  })
+
+  it('a head that stays put over its rows brings its own opaque fill (a census)', () => {
+    // Without one the rows scroll through the column names.
+    const bare = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))
+      .flatMap((f) =>
+        [
+          ...readFileSync(`src/${f}`, 'utf8').matchAll(
+            /<thead[^>]*className="([^"]*\bsticky\b[^"]*)"/g,
+          ),
+        ]
+          .filter(
+            (m) => !/\bbg-(?:surface|canvas|raised|background)\b/.test(m[1]),
+          )
+          .map((m) => `src/${f}: ${m[1]}`),
+      )
+    expect(bare).toEqual([])
   })
 
   it('pads its cells 16 px at the sides, as the drawing does', () => {

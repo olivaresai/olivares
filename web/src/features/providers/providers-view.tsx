@@ -16,7 +16,6 @@ import {
   engineTool,
   sessionTools,
   toolName,
-  vendorColor,
   type EngineTool,
 } from '@/lib/api/sessions/engine-tools'
 import { useViewAccess } from '@/features/navigation/authorization'
@@ -39,7 +38,7 @@ import { useTranslation } from 'react-i18next'
 import { DataTable, type TableColumn } from '@/components/data/data-table'
 import { Badge } from '@/components/ui/badge'
 import { Tag } from '@/components/ui/tag'
-import { MonoMark } from '@/components/ui/mono-mark'
+import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
 import { withInlineCommands } from '@/components/ui/inline-commands'
@@ -78,12 +77,15 @@ import {
 import { cn } from '@/lib/utils'
 import { providerKeys, providersApi } from './api'
 import { useProviderBoundary } from './auth-boundary'
+import { ConnectionCell } from './connection-cell'
+import { hasNoModel, probeDetail, probeHintKey } from './probe'
 import { ProviderCreateDialog } from './provider-create-dialog'
 import { ProviderBindDialog } from './provider-bind-dialog'
 import { ProviderRotateDialog } from './provider-rotate-dialog'
+import { ProviderMark } from './provider-mark'
 import { PROVIDER_KINDS } from './kinds'
 import { EDITION_SLOTS } from '@/features/edition-slots'
-import type { ProbeState, ProviderKind, ProviderRecordDTO } from './types'
+import type { ProviderKind, ProviderRecordDTO } from './types'
 import { StoredRestrictionNotice } from '@/features/restrictions/stored-restriction-notice'
 import './i18n'
 
@@ -128,58 +130,6 @@ function toolsOnKind(kind: string): EngineTool[] {
       (tool): tool is EngineTool =>
         !!tool && tool.bindings.some((b) => b.kind === kind),
     )
-}
-
-/** An Ollama that answers with no model downloaded: no session can start on it yet. */
-function hasNoModel(record: ProviderRecordDTO) {
-  return (
-    record.kind === 'ollama' &&
-    record.probe_state === 'ok' &&
-    !record.models?.length
-  )
-}
-
-function probeHintKey(record: ProviderRecordDTO) {
-  if (hasNoModel(record)) return 'probe.local.noModelHint'
-  const state = ['ok', 'refused', 'unreachable'].includes(
-    record.probe_state ?? '',
-  )
-    ? record.probe_state
-    : 'never'
-  return `probe.${record.kind === 'ollama' ? 'local.' : ''}${state}Hint`
-}
-
-const SERVICE_VENDOR_MARKS: Readonly<Record<string, string>> = {
-  deepseek: 'deepseek',
-  'deepseek-anthropic': 'deepseek',
-  zai: 'zai',
-  'zai-anthropic': 'zai',
-  'kimi-code': 'moonshot',
-  moonshot: 'moonshot',
-  'moonshot-anthropic': 'moonshot',
-  mistral: 'mistral',
-  'opencode-zen': 'opencode',
-  'opencode-go': 'opencode',
-  vllm: 'vllm',
-  llamacpp: 'llamacpp',
-  lmstudio: 'lmstudio',
-}
-
-/** A key's mark: the mark of the vendor whose preset or kind it is, else the initials of its
- * name on that vendor's color; a kind with no vendor tool keeps the neutral square. */
-function ProviderMark({ record }: { record: ProviderRecordDTO }) {
-  const vendor =
-    (record.service ? SERVICE_VENDOR_MARKS[record.service] : undefined) ??
-    record.kind
-  return (
-    <MonoMark
-      name={record.display_name || record.kind}
-      vendor={vendor}
-      color={vendorColor(vendor)}
-      size="sm"
-      data-testid="provider-mark"
-    />
-  )
 }
 
 /** The provider `?add=<kind>` asks for: the setup wizard's "Add an API key" or "Add a
@@ -401,7 +351,13 @@ function Inner({
     // to remove. Only an accepted credential is good news: refused and unreachable
     // are warnings, never a green check beside "Rotate it".
     successMessage: (record) =>
-      [t(probeHintKey(record)), probeCause(record)].filter(Boolean).join(' '),
+      [
+        t(probeHintKey(record)),
+        probeDetail(record) &&
+          t('probe.cause', { detail: probeDetail(record) }),
+      ]
+        .filter(Boolean)
+        .join(' '),
     successIntent: (record) =>
       record.probe_state === 'ok' && !hasNoModel(record)
         ? 'success'
@@ -594,13 +550,13 @@ function Inner({
             <ProviderMark record={row.original} />
             <div className="flex min-w-0 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-medium text-foreground">
+                <span className="font-medium text-text">
                   {row.original.display_name}
                 </span>
                 {ScopeBadge ? <ScopeBadge record={row.original} /> : null}
               </div>
               {sharesName(row.original) ? (
-                <span className="font-mono text-xs text-muted-foreground">
+                <span className="font-mono text-caption text-text-2">
                   {row.original.provider_ref}
                 </span>
               ) : null}
@@ -617,7 +573,7 @@ function Inner({
         <div className="flex flex-col">
           <span>{t(`kinds.${row.original.kind}`)}</span>
           {row.original.base_url ? (
-            <span className="font-mono text-xs text-muted-foreground">
+            <span className="font-mono text-caption text-text-2">
               {row.original.base_url}
             </span>
           ) : null}
@@ -629,7 +585,7 @@ function Inner({
       header: t('columns.key'),
       accessorFn: (r) => r.key_hint ?? '',
       cell: ({ row }) => (
-        <span className="font-mono text-xs">
+        <span className="font-mono text-caption">
           {row.original.key_hint ?? '—'}
         </span>
       ),
@@ -673,7 +629,7 @@ function Inner({
           <div className="flex max-w-sm flex-col gap-1 whitespace-normal">
             <span>{record.default_model || t('defaultModel.native')}</span>
             {caps ? (
-              <span className="text-xs text-muted-foreground">
+              <span className="text-caption text-text-2">
                 {t('deepSummary', {
                   model: caps.model,
                   tools: t(
@@ -691,9 +647,7 @@ function Inner({
               </span>
             ) : null}
             {caps?.detail && (!caps.tools || !caps.streaming || !caps.usage) ? (
-              <span className="text-xs text-muted-foreground">
-                {caps.detail}
-              </span>
+              <span className="text-caption text-text-2">{caps.detail}</span>
             ) : null}
           </div>
         )
@@ -971,44 +925,49 @@ function Inner({
         </p>
       )}
       {preparing && !prepare.isPending && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
-          {prepare.isSuccess ? (
-            <>
-              <p role="status" className="text-body">
-                {t('prepare.ready')}
-              </p>
-              <Button
-                onClick={() => useNewSessionDialog.getState().setOpen(true)}
-              >
-                {t('prepare.start')}
-              </Button>
-            </>
-          ) : prepare.isError ? (
-            <>
-              <p
-                role="alert"
-                className="min-w-0 break-words text-body text-danger"
-              >
-                {t('prepare.failed', {
-                  error:
-                    prepare.error instanceof Error
-                      ? prepare.error.message
-                      : t('prepare.retry'),
-                })}
-              </p>
-              {canPrepare && (
+        <Card>
+          <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+            {prepare.isSuccess ? (
+              <>
+                <p role="status" className="text-body">
+                  {t('prepare.ready')}
+                </p>
                 <Button
-                  onClick={() =>
-                    prepare.mutate({ driver: preparing, tenant: activeTenant })
-                  }
-                  disabled={!!prepare.stepUpRequest}
+                  onClick={() => useNewSessionDialog.getState().setOpen(true)}
                 >
-                  {t('prepare.retry')}
+                  {t('prepare.start')}
                 </Button>
-              )}
-            </>
-          ) : null}
-        </div>
+              </>
+            ) : prepare.isError ? (
+              <>
+                <p
+                  role="alert"
+                  className="min-w-0 break-words text-body text-danger"
+                >
+                  {t('prepare.failed', {
+                    error:
+                      prepare.error instanceof Error
+                        ? prepare.error.message
+                        : t('prepare.retry'),
+                  })}
+                </p>
+                {canPrepare && (
+                  <Button
+                    onClick={() =>
+                      prepare.mutate({
+                        driver: preparing,
+                        tenant: activeTenant,
+                      })
+                    }
+                    disabled={!!prepare.stepUpRequest}
+                  >
+                    {t('prepare.retry')}
+                  </Button>
+                )}
+              </>
+            ) : null}
+          </div>
+        </Card>
       )}
 
       {/* The list is ONE PAGE. A screen that shows a page says so — otherwise an
@@ -1029,114 +988,110 @@ function Inner({
         >
           {rows.map((record) => (
             <li key={record.provider_ref}>
-              <article
-                aria-label={record.display_name}
-                data-testid="provider-card"
-                className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3"
-              >
-                <div className="flex min-w-0 items-start gap-2">
-                  <ProviderMark record={record} />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <h3 className="break-words text-sm font-medium">
-                        {record.display_name}
-                      </h3>
-                      {EDITION_SLOTS.ProviderScopeBadge ? (
-                        <EDITION_SLOTS.ProviderScopeBadge record={record} />
+              <Card>
+                <article
+                  aria-label={record.display_name}
+                  data-testid="provider-card"
+                  className="flex min-w-0 flex-col gap-3 px-4 py-3"
+                >
+                  <div className="flex min-w-0 items-start gap-2">
+                    <ProviderMark record={record} size="lg" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="break-words text-body font-medium">
+                          {record.display_name}
+                        </h3>
+                        {EDITION_SLOTS.ProviderScopeBadge ? (
+                          <EDITION_SLOTS.ProviderScopeBadge record={record} />
+                        ) : null}
+                      </div>
+                      {sharesName(record) ? (
+                        <p className="break-all font-mono text-caption text-text-2">
+                          {record.provider_ref}
+                        </p>
                       ) : null}
                     </div>
-                    {sharesName(record) ? (
-                      <p className="break-all font-mono text-xs text-muted-foreground">
-                        {record.provider_ref}
-                      </p>
+                  </div>
+                  <dl className="grid min-w-0 grid-cols-2 gap-3 text-caption">
+                    <div>
+                      <dt className="mb-1 text-text-2">{t('columns.state')}</dt>
+                      <dd>
+                        <Badge
+                          variant={
+                            record.state === 'active' ? 'success' : 'neutral'
+                          }
+                        >
+                          {t(`states.${record.state}`)}
+                        </Badge>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="mb-1 text-text-2">
+                        {t('columns.connection')}
+                      </dt>
+                      <dd>
+                        <ConnectionCell record={record} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="mb-1 text-text-2">{t('columns.kind')}</dt>
+                      <dd>{t(`kinds.${record.kind}`)}</dd>
+                    </div>
+                    <div>
+                      <dt className="mb-1 text-text-2">{t('columns.key')}</dt>
+                      <dd className="font-mono">{record.key_hint ?? '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="mb-1 text-text-2">
+                        {t('columns.lastRotated')}
+                      </dt>
+                      <dd>
+                        <RotatedAt
+                          when={record.rotated_at}
+                          lang={i18n.language}
+                        />
+                      </dd>
+                    </div>
+                    {accountsRead ? (
+                      <div className="col-span-2 min-w-0">
+                        <dt className="mb-1 text-text-2">
+                          {t('columns.usedBy')}
+                        </dt>
+                        <dd className="break-all font-mono">
+                          {usersLine(record.provider_ref)}
+                        </dd>
+                      </div>
                     ) : null}
-                  </div>
-                </div>
-                <dl className="grid min-w-0 grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <dt className="mb-1 text-muted-foreground">
-                      {t('columns.state')}
-                    </dt>
-                    <dd>
-                      <Badge
-                        variant={
-                          record.state === 'active' ? 'success' : 'neutral'
-                        }
-                      >
-                        {t(`states.${record.state}`)}
-                      </Badge>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="mb-1 text-muted-foreground">
-                      {t('columns.connection')}
-                    </dt>
-                    <dd>
-                      <ConnectionCell record={record} />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="mb-1 text-muted-foreground">
-                      {t('columns.kind')}
-                    </dt>
-                    <dd>{t(`kinds.${record.kind}`)}</dd>
-                  </div>
-                  <div>
-                    <dt className="mb-1 text-muted-foreground">
-                      {t('columns.key')}
-                    </dt>
-                    <dd className="font-mono">{record.key_hint ?? '—'}</dd>
-                  </div>
-                  <div>
-                    <dt className="mb-1 text-muted-foreground">
-                      {t('columns.lastRotated')}
-                    </dt>
-                    <dd>
-                      <RotatedAt
-                        when={record.rotated_at}
-                        lang={i18n.language}
-                      />
-                    </dd>
-                  </div>
-                  {accountsRead ? (
+                    {spend.money ? (
+                      <div className="col-span-2 min-w-0">
+                        <dt className="mb-1 text-text-2">
+                          {t(spend.own ? 'columns.spendOwn' : 'columns.spend')}
+                        </dt>
+                        <dd className="tabular-nums">
+                          {spendLine(record.provider_ref) || '—'}
+                        </dd>
+                      </div>
+                    ) : null}
                     <div className="col-span-2 min-w-0">
-                      <dt className="mb-1 text-muted-foreground">
-                        {t('columns.usedBy')}
+                      <dt className="mb-1 text-text-2">
+                        {t('defaultModel.title')}
                       </dt>
-                      <dd className="break-all font-mono">
-                        {usersLine(record.provider_ref)}
+                      <dd className="break-all">
+                        {record.default_model || t('defaultModel.native')}
                       </dd>
                     </div>
-                  ) : null}
-                  {spend.money ? (
                     <div className="col-span-2 min-w-0">
-                      <dt className="mb-1 text-muted-foreground">
-                        {t(spend.own ? 'columns.spendOwn' : 'columns.spend')}
+                      <dt className="mb-1 text-text-2">
+                        {t('detail.endpoint')}
                       </dt>
-                      <dd className="tabular-nums">
-                        {spendLine(record.provider_ref) || '—'}
+                      <dd className="break-all">
+                        {record.base_url || t('detail.officialEndpoint')}
                       </dd>
                     </div>
-                  ) : null}
-                  <div className="col-span-2 min-w-0">
-                    <dt className="mb-1 text-muted-foreground">
-                      {t('defaultModel.title')}
-                    </dt>
-                    <dd className="break-all">
-                      {record.default_model || t('defaultModel.native')}
-                    </dd>
-                  </div>
-                  <div className="col-span-2 min-w-0">
-                    <dt className="mb-1 text-muted-foreground">
-                      {t('detail.endpoint')}
-                    </dt>
-                    <dd className="break-all">
-                      {record.base_url || t('detail.officialEndpoint')}
-                    </dd>
-                  </div>
-                </dl>
-                {actionsFor(record)}
-              </article>
+                  </dl>
+                  {actionsFor(record)}
+                </article>
+              </Card>
             </li>
           ))}
         </ul>
@@ -1313,76 +1268,11 @@ function Inner({
       )}
     </section>
   )
-
-  // Why the last test did not get an accepted answer: the engine's one bounded sentence
-  // about that probe (a refused connection, a timeout, a host's policy), never a value.
-  function probeCause(record: ProviderRecordDTO) {
-    const failed = !!record.probe_state && record.probe_state !== 'ok'
-    return failed && record.probe_detail
-      ? t('probe.cause', { detail: record.probe_detail })
-      : ''
-  }
-
-  function ConnectionCell({ record }: { record: ProviderRecordDTO }) {
-    const state: ProbeState = record.probe_state ?? ''
-    const noModel = hasNoModel(record)
-    const label = noModel
-      ? t('probe.local.noModel')
-      : state === 'ok'
-        ? t('probe.ok')
-        : state === 'refused'
-          ? t('probe.refused')
-          : state === 'unreachable'
-            ? t('probe.unreachable')
-            : t('probe.never')
-    const hint = t(probeHintKey(record))
-    // `refused` is a WARNING and not an error: the call worked, the provider
-    // answered, and the answer was no. `unreachable` is neutral for the same
-    // reason in reverse — it is not a verdict about the credential at all.
-    const variant =
-      noModel || state === 'refused'
-        ? 'warning'
-        : state === 'ok'
-          ? 'success'
-          : 'outline'
-    return (
-      <div className="flex flex-col gap-0.5">
-        <Badge variant={variant} title={hint}>
-          {label}
-        </Badge>
-        {state === 'ok' && record.models?.length ? (
-          <span className="text-xs text-muted-foreground">
-            {t('probe.models', { count: record.models.length })}
-            {record.probe_latency_ms
-              ? ` · ${t('probe.latency', { ms: record.probe_latency_ms })}`
-              : ''}
-          </span>
-        ) : null}
-        {noModel ? (
-          <span className="text-xs text-muted-foreground break-words">
-            {hint}
-          </span>
-        ) : null}
-        {probeCause(record) ? (
-          <span className="text-xs text-muted-foreground break-words">
-            {probeCause(record)}
-          </span>
-        ) : null}
-        {record.probed_at ? (
-          <span className="text-xs text-muted-foreground">
-            {t('probe.at', {
-              when: formatDateTime(record.probed_at, i18n.language),
-            })}
-          </span>
-        ) : null}
-      </div>
-    )
-  }
 }
 
 /** When a key was last stored, as a `time`; a dash when the engine does not know. */
 function RotatedAt({ when, lang }: { when?: string; lang: string }) {
-  if (!when) return <span className="text-muted-foreground">—</span>
+  if (!when) return <span className="text-text-2">—</span>
   return <time dateTime={when}>{formatDateTime(when, lang)}</time>
 }
 

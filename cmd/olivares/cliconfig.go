@@ -141,7 +141,7 @@ func readCLIConfig(path string) (cliConfig, error) {
 	if info.Mode().Perm()&0o077 != 0 {
 		return cliConfig{}, fmt.Errorf("client config %s has permissions %04o; run `chmod 600 %s` before using it", path, info.Mode().Perm(), shellQuote(path))
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, 4<<20))
+	raw, err := readTextInput(f, 4<<20)
 	if err != nil {
 		return cliConfig{}, fmt.Errorf("read client config %s: %w", path, err)
 	}

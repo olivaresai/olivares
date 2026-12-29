@@ -177,6 +177,8 @@ func buildCoreMigrationPlan(
 		coreAuditActionTimeIndexMigration(dia),
 		coreRecordingFrameReleaseMigration(dia, userAuthorityRoles...),
 		coreRefusalTallyMigration(dia),
+		coreSignInProvenanceMigration(dia),
+		coreAgentExternalIDIndexMigration(dia),
 	)
 }
 

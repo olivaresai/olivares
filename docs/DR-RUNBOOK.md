@@ -136,7 +136,9 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   anything and names the link: put the folder itself, or a bind mount, in its place, or pass
   `--files-root <dir>`. It follows a link that only root, or the account that runs the
   restore, can have made: one of the two owns the link and every folder above it, and nobody
-  else may write in those folders. Where the backup holds an empty folder and there is a link
+  else may write in those folders. On SELinux, the file-context rule and the labels of a folder
+  behind such a link are for its real path, which the restore names: the policy does not look at
+  the path of a link. Where the backup holds an empty folder and there is a link
   now, the restore leaves the link as it is and names it. A folder that a link replaces while
   the restore runs stops the restore: it takes back what it wrote, except in that folder, and
   names it.
@@ -160,13 +162,23 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   cannot look inside, or an object holding a value it masks) is named in `not_included` with
   that reason: after a restore, the session cannot be reverted to that turn. The engine keeps
   each checkpoint's objects loose, so only a repository someone packed by hand loses its pack.
-  **On another server, look at the owner numbers of the registered folders outside the
-  data directory.** Inside it the restore gives the service account's files to this
-  host's `olivares`; outside it they keep the numbers of the backup's host. Debian 13
+  **On another server, a restore run as root gives the service account's files to this
+  host's `olivares`**, inside the data directory and in the registered folders outside it,
+  with the ACL entries that named the account. It takes the account's numbers from the
+  bundle, never from a name on this host, and says how many entries it changed, with one
+  example. Files of any other account keep their number. When that number is this host's
+  `olivares`, as the owner, the group or a name in the ACL, the last lines of the restore
+  warn of it, with the count and up to five paths: find out whose they are and give them
+  back. When the bundle does not show the account's numbers, the files keep the recorded
+  ones and the restore says so. A second run of the same restore changes no owner, and
+  warns again while a file is still so.
+  **A restore run with an earlier version leaves the numbers of the backup's host on the
+  registered folders outside the data directory.** Debian 13
   package 1.0.0<!-- release-fixed --> gave the account 999:989 and 1.0.3<!-- release-fixed --> gives 987:987, so a
   server first installed with 1.0.0<!-- release-fixed --> or 1.0.1<!-- release-fixed -->, and any
   host whose account has another number, meets it: the folder's files are there and the
-  service answers `workspace root is not a directory on this node`. With the
+  service answers that it has no permission to open the folder (an earlier version,
+  `workspace root is not a directory on this node`). With the
   service stopped, compare and then give away only what carries the old numbers (here
   999 and 989), once for each such folder:
 
@@ -329,8 +341,9 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   snapshot in the command's scratch folder, so keep free space of about twice the snapshot
   there during `dr backup`, `dr restore` and `dr verify`. The scratch folder is made in
   `TMPDIR` when you set it; otherwise in `/var/tmp`, or in the data directory's `tmp` when
-  `/var/tmp` is held in memory or has no room. A `dr restore` that root runs over a data
-  directory of another account does not use that `tmp`. Without `TMPDIR` a DR command never uses a
+  `/var/tmp` is held in memory, cannot be written or has no room. On a new volume that has no
+  `tmp` yet, the command makes it (mode 0700) and removes it when it ends. A `dr restore` that
+  root runs over a data directory of another account does not use that `tmp`. Without `TMPDIR` a DR command never uses a
   folder held in memory, such as a tmpfs `/tmp`. When no folder has room for what the
   command writes there (the bundle, or the store), it stops before writing anything, with
   exit code 5, and names the bytes it needs and each folder's free space: set `TMPDIR` to
@@ -1020,7 +1033,12 @@ throwaway SQLite store, checks ledger continuity, and removes that store. Manual
 backups may use different passphrases and are not selected for this unattended
 test. Verification runs independently of the backup toggle and records its result
 in the system audit ledger (`dr.verify.completed` or `dr.verify.failed`) and in
-schedule history. A corrupt bundle fails visibly. A bundle whose backup found
+schedule history. A corrupt bundle fails visibly. When a test comes due before the
+first scheduled backup was due (a server installed on a Sunday between 02:00 and
+03:00 UTC), there is nothing to test yet: no result is recorded, `olivares dr
+status` and the Backups page say so, and the test runs after that backup. With a
+backup that was due and left no bundle, or with scheduled backups off, the test
+fails. A bundle whose backup found
 content of the data directory no version of the server declares restores its
 ledger but is not the whole server: the test ends as `failed` with
 `last_verify_failure_reason: "unknown_content"`, as `dr verify` of it exits 7,
@@ -1028,6 +1046,45 @@ and names each path (`last_verify_unknown_content`). The Backups page reports th
 last backup, age against the recovery point target, verification result and target
 free space (Linux; unavailable readings are explicit). Bundle contents still follow
 the inventory described earlier in this runbook.
+
+A scheduled backup or restore test that a stop of the server cuts short ends as
+`failed` with `last_run_failure_reason: "interrupted"` (or
+`last_verify_failure_reason`). A server that is killed records nothing at that
+moment: the run stays `running` until the server, or the node that takes over,
+starts, and is then recorded the same way. Either way it runs again once, within
+a few minutes of the start; a second try that is cut short too waits for its
+scheduled time. With several nodes on one PostgreSQL database a node that loses
+the leadership cancels its run, and the new leader waits before it starts one, so
+two nodes never run the same backup. The store inside a scheduled bundle was
+copied while that backup ran, so a restored server starts with it recorded as
+`interrupted` and makes a new backup.
+
+### One folder's files, beside the ones that are there
+
+A person who deleted a file gets it back without a restore of the server. `dr restore-folder`
+puts what a backup holds of one registered folder into a new subfolder of that folder,
+`restored-<YYYYMMDD>` unless `--to` names another. It changes no file that is there, no other
+folder and no database:
+
+```sh
+olivares dr restore-folder --in olivares-2026-07-14.drbundle --folder <folder-ref>
+```
+
+- With an engine running, the engine makes the copy from its own backups (`--in` names one) and
+  opens it with the passphrase of its backup schedule, or with `--passphrase-file`. The folder's
+  owner, an administrator of the organization for a shared folder of no department, and a
+  superadministrator may ask; to who may not see the folder, it does not exist. The API is
+  `GET /v1/m/sessions/workspaces/{ref}/backups` and `POST /v1/m/sessions/workspaces/{ref}/restore`.
+- With the engine stopped, the command makes the copy itself from any bundle and needs the
+  passphrase or the key file, as `dr restore` does.
+- Symbolic links are left out and named; a superadministrator who restores another person's own
+  folder gets their count alone. The whole bundle is verified first, and the restore is
+  recorded in the audit ledger before a file is written: the backup, the folder and who asked.
+
+`dr restore --folder` is the other act: it replaces the whole folder with its backup. It refuses,
+and changes nothing, when a symbolic link of that folder leads out of it, as the absolute links of
+a Python virtual environment do. Bring its files back with `dr restore-folder`, or every folder
+with its links with `dr restore --files-root`.
 
 ### SQLite restore from the console
 
@@ -1107,7 +1164,9 @@ server first (`sudo systemctl start olivares`).
 ### PostgreSQL restore from the console
 
 Prepare a **separate, empty database** with `olivares db init`, including its
-backup administrator role. In Backups → Restore, upload a logical PostgreSQL
+backup administrator role, and **without `--data-dir`**: with that flag the command
+prepares a new server's database and, with a separate owner role, creates the engine's
+tables in it, so a restore finds it occupied. In Backups → Restore, upload a logical PostgreSQL
 bundle and enter the target application, optional owner, backup administrator,
 and scratch-maintenance connection references. Every value must be a `file:` or
 `env:` reference available to the serving engine; do not paste connection passwords.
@@ -1266,6 +1325,8 @@ The last two are why a Postgres restore no longer slips through: a Postgres esta
 at the far end of a DSN, and under **external key custody (BYOK/CMEK) the data dir is
 legitimately empty**, so a filesystem-only check called every live database a clean
 target. Restoring into a genuinely **empty** database still needs neither flag.
+`olivares db init` without `--data-dir` makes one; with `--data-dir` it can already hold the
+engine's tables, and then the restore counts as replacing an estate.
 
 `pg_restore` is also run **`--single-transaction`** now, so a Postgres restore that hits
 anything already in the target fails **whole**: **none of the backup's objects or rows are

@@ -6,6 +6,15 @@
 # scripts/ci-ensure-full-git-objects.sh.
 
 set -euo pipefail
+# This script runs git beside a temporary directory: it isolates from the ambient git environment first
+# (scripts/lib/git-env.sh; lint:git-env).
+_olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
+# shellcheck source=/dev/null
+. "$_olivares_git_env" || {
+	echo "FATAL: cannot source $_olivares_git_env (git-env isolation)" >&2
+	exit 2
+}
+unset _olivares_git_env
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$ROOT/scripts/ci-ensure-full-git-objects.sh"

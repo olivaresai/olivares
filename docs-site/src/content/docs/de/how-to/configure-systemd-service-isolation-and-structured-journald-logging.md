@@ -230,4 +230,4 @@ Nein. Paket-Upgrades überschreiben Dateien unter `/usr/lib/systemd/system/`. Le
 
 ### Wie lade ich TLS-Zertifikate neu, ohne aktive Sitzungen zu unterbrechen?
 
-`olivares.service` definiert `ExecReload=/bin/kill -HUP $MAINPID`. Führen Sie nach dem Aktualisieren der unter `--tls-cert` und `--tls-key` referenzierten Dateien `sudo systemctl reload olivares` aus. Änderungen an Umgebungsvariablen in `/etc/olivares/olivares.env` (z. B. `OLIVARES_PUBLIC_URL`, `OLIVARES_LOGIN_TRUSTED_PROXIES` oder `OLIVARES_LOG_LEVEL`) erfordern einen vollständigen Neustart via `sudo systemctl restart olivares`.
+`olivares.service` definiert `ExecReload=/usr/bin/env sh -c 'kill -HUP "$MAINPID"'`. Führen Sie nach dem Aktualisieren der unter `--tls-cert` und `--tls-key` referenzierten Dateien `sudo systemctl reload olivares` aus. Änderungen an Umgebungsvariablen in `/etc/olivares/olivares.env` (z. B. `OLIVARES_PUBLIC_URL`, `OLIVARES_LOGIN_TRUSTED_PROXIES` oder `OLIVARES_LOG_LEVEL`) erfordern einen vollständigen Neustart via `sudo systemctl restart olivares`.

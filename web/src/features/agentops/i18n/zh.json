@@ -53,7 +53,8 @@
     "failed": "已失败",
     "paused": "已暂停",
     "cleaned": "已清理",
-    "queued": "排队中"
+    "queued": "排队中",
+    "asleep": "休眠中"
   },
   "transport": {
     "stream-json": "受治理（stream-json）",

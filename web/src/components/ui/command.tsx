@@ -11,13 +11,12 @@ import { usePortalContainer } from './portal-container'
 
 /**
  * Command — the ⌘K palette, built over `cmdk` (Radix-grade a11y: roving focus,
- * type-ahead filter, aria-activedescendant) with our brandv4 skin. Flat,
- * hairline-divided, dense. The active row gets the copper soft fill plus a thin
- * left copper rule (a calm "you are here" marker, not a glow). `CommandDialog`
- * drops the same list into the palette as direction A2 draws it: the highest surface with
- * the pop shadow and no outline, a 56 px search row, 12/700 group headings, 40 px rows with
- * a press layer, and the chosen row shows the Enter key, so it says what Enter does;
- * result ids inside items should be set in `font-mono` by the consumer.
+ * type-ahead filter, aria-activedescendant). Flat, hairline-divided, dense; the active row
+ * takes the neutral tone step. `CommandDialog` drops the same list into the palette: the
+ * highest surface with the pop shadow and no outline, 580 px wide in one place for every
+ * caller, a 48 px search row, quiet group names, 32 px rows (44 px with a second line, and on
+ * a phone) with a press layer, and the chosen row shows the Enter key, so it says what Enter
+ * does; result ids inside items should be set in `font-mono` by the consumer.
  */
 export function Command({
   className,
@@ -207,22 +206,20 @@ export function CommandDialog({
         <Dialog.Content
           onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
-            // FULL WIDTH ON A PHONE, A PANEL ON A DESKTOP. Below `sm` the
-            // palette is the viewport: square corners, because a rounded panel flush
-            // against both edges shows four notches of the page behind it, and higher
-            // up the screen, because every 40 px of offset is one fewer result above
-            // the fold on an 844 px phone.
-            'fixed left-1/2 top-[6%] z-50 w-full max-w-xl -translate-x-1/2 sm:top-[15%]',
-            'overflow-hidden rounded-none border-0 bg-raised p-0 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)] sm:rounded-panel',
+            // One place and one width for every palette, and a margin of the page beside it on
+            // a phone. High up the screen: every row of offset is one fewer result above the
+            // fold of a phone.
+            'fixed left-1/2 top-[88px] z-50 w-[min(580px,92%)] -translate-x-1/2',
+            'overflow-hidden rounded-panel border-0 bg-raised p-0 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
             'transition-[opacity,scale] duration-[var(--duration-panel)] ease-out',
             'data-[state=closed]:opacity-0 data-[state=closed]:scale-[0.98]',
             'data-[state=open]:opacity-100 data-[state=open]:scale-100',
-            // The search row: 56 px, the query at 16 px.
-            '[&_[cmdk-input-wrapper]]:gap-3 [&_[cmdk-input-wrapper]]:border-line [&_[cmdk-input-wrapper]]:px-[18px] [&_[cmdk-input]]:h-14 [&_[cmdk-input]]:text-[1rem]',
-            '[&_[cmdk-list]]:px-2 [&_[cmdk-list]]:pt-1.5 [&_[cmdk-list]]:pb-2',
-            '[&_[cmdk-group]_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group]_[cmdk-group-heading]]:pt-3 [&_[cmdk-group]_[cmdk-group-heading]]:pb-1.5 [&_[cmdk-group]_[cmdk-group-heading]]:text-overline [&_[cmdk-group]_[cmdk-group-heading]]:font-bold',
-            // Rows: 40 px (44 px on a phone) and a press layer.
-            '[&_[cmdk-item]]:min-h-10 [&_[cmdk-item]]:gap-3 [&_[cmdk-item]]:rounded-ctl [&_[cmdk-item]]:px-2.5 max-md:[&_[cmdk-item]]:min-h-11 [&_[cmdk-item]:active]:bg-[var(--pressed)]',
+            // The search row: 48 px, the query at 15 px.
+            '[&_[cmdk-input-wrapper]]:gap-2.5 [&_[cmdk-input-wrapper]]:border-line [&_[cmdk-input-wrapper]]:px-3.5 [&_[cmdk-input]]:h-12 [&_[cmdk-input]]:text-body-l',
+            '[&_[cmdk-list]]:p-[5px]',
+            '[&_[cmdk-group]_[cmdk-group-heading]]:px-[9px] [&_[cmdk-group]_[cmdk-group-heading]]:pt-2 [&_[cmdk-group]_[cmdk-group-heading]]:pb-1 [&_[cmdk-group]_[cmdk-group-heading]]:text-overline [&_[cmdk-group]_[cmdk-group-heading]]:text-text-3',
+            // Rows: 32 px, 44 px with a second line and on a phone, and a press layer.
+            '[&_[cmdk-item]]:min-h-8 [&_[cmdk-item]]:gap-[9px] [&_[cmdk-item]]:rounded-ctl [&_[cmdk-item]]:px-[9px] [&_[cmdk-item]]:py-1 max-md:[&_[cmdk-item]]:min-h-11 [&_[cmdk-item]:active]:bg-[var(--pressed)]',
             // The pressed row reads its context line and its keycaps in the primary ink.
             '[&_[cmdk-item]:active_[data-slot=palette-context]]:text-text [&_[cmdk-item]:active_kbd]:text-text [&_[cmdk-item][data-selected=true]:active]:after:text-text',
             // The chosen row says what Enter does: the Enter key, as a soft key at its end,
@@ -238,11 +235,7 @@ export function CommandDialog({
           {/* `label` becomes cmdk's hidden root label that names the role=combobox
               search input (its aria-labelledby points at it) — without it the input
               has no accessible name. */}
-          <Command
-            label={title}
-            shouldFilter={shouldFilter}
-            className="[&_[cmdk-group-heading]]:text-muted-foreground"
-          >
+          <Command label={title} shouldFilter={shouldFilter}>
             {children}
           </Command>
         </Dialog.Content>

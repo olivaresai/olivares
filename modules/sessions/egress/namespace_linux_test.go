@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -232,6 +233,20 @@ if "$1" --silent --fail --max-time 2 --noproxy '' --proxy "$HTTP_PROXY" "$3"; th
 	t.Logf("engine sha256=%x; bound requests from tool and subprocess passed; foreign direct/proxied requests=0", sha256.Sum256(body))
 }
 
+// serverLoopback listens on this server's own loopback, on a port below the range that the kernel
+// picks from. A session has a loopback of its own where its bridge to the proxy has a port of that
+// range: with the same number, a probe of the server's listener meets the bridge and counts as a leak.
+func serverLoopback(t *testing.T) net.Listener {
+	t.Helper()
+	for port := 20000; port < 30000; port++ {
+		if l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
+			return l
+		}
+	}
+	t.Fatal("no free port on the server's loopback between 20000 and 30000")
+	return nil
+}
+
 // The session's own route, through the real engine helper and the host's stack (pasta,
 // or slirp4netns): from the confined tool, a TCP connection and a UDP datagram reach a server on
 // the host's network directly (no proxy carries them), and a listener on the host's own loopback,
@@ -273,10 +288,7 @@ func TestArtifactRoutedSessionNetwork(t *testing.T) {
 	lan := lanListen(t)
 	defer lan.Close()
 	go accept(lan, &reached)
-	loop, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	loop := serverLoopback(t)
 	defer loop.Close()
 	go accept(loop, &loopTouched)
 	udp, err := net.ListenPacket("udp4", net.JoinHostPort(ip, "0"))
@@ -460,7 +472,7 @@ func TestArtifactTheRouteNeverReachesTheServerItself(t *testing.T) {
 	// refused there (it times out or finds no host). Were the server's network unreadable, everything
 	// would be refused, and this tells the two apart.
 	metadata := []string{"169.254.169.254/80", "fd00:ec2::254/80", "fd00:ec2::23/80", "fd20:ce::254/80", "fd00:c1::a9fe:a9fe/80", "fd00:a9fe:a9fe::1/80", "fd00:42::42/80",
-		"100.100.100.200/80", "168.63.129.16/80", "192.0.0.192/80"}
+		"100.100.100.200/80", "100.96.0.96/80", "168.63.129.16/80", "192.0.0.192/80"}
 	script := `for target in ` + ip + `/` + ownPort + ` ` + strings.Join(metadata, " ") + ` 192.0.2.1/9; do
   out=$(timeout 5 bash -c "exec 3<>/dev/tcp/$target" 2>&1) && echo "reached $target" || { case "$out" in *"Permission denied"*) echo "denied $target" ;; *) echo "other $target: $out" ;; esac; }
 done

@@ -21,10 +21,12 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// sealedRegistrar is the governed door. A registrar without it mounts no
-// mutation route: a governed route never falls back to Handle.
+// sealedRegistrar is the governed door, for the collection and for one stored
+// row. A registrar without both mounts no mutation route: a governed route never
+// falls back to Handle, nor one on a row to the collection's door.
 type sealedRegistrar interface {
 	HandleSealed(method, pattern string, perm auth.Permission, s api.SealedRoute, h api.ModuleHandler)
+	HandleSealedEntity(method, pattern string, perm auth.Permission, s api.SealedRoute, ref api.EntityRef, h api.ModuleHandler)
 }
 
 func sealed(action auth.CedarAction, aal int) api.SealedRoute {
@@ -35,11 +37,23 @@ func sealed(action auth.CedarAction, aal int) api.SealedRoute {
 	return s
 }
 
+// stored is the row a mutation acts on. Its door decides about the row's own
+// workspace, so a person placed in a department is admitted to what their
+// department holds. A refusal is told (403) to who reads the row and to a role
+// that has the permission nowhere; for anyone else the row does not exist.
+func stored(kind model.Kind) api.EntityRef {
+	return api.EntityRef{
+		Kind: kind, IDParam: "id", WorkspaceColumn: "workspace_id",
+		ConcealDeniedAsNotFound: true, DeniedReadPermission: permTargetRead, DeniedRoleDisclosed: true,
+	}
+}
+
 // APIRoutes implements api.Module. Reads mount on the ordinary doors;
-// every mutation mounts through HandleSealed with its Cedar action and AAL
-// floor. The door authorizes the collection; the stored target and its
-// workspace enter the in-handler admission (A1), because the sealed door
-// carries entity refs only for core kinds.
+// every mutation mounts through the sealed door with its Cedar action and AAL
+// floor. Creating a target is decided on the collection, which has no row yet;
+// every other mutation on its stored target or intent and that row's workspace.
+// The in-handler admission (A1) then asks about the stored target again, as the
+// exact credential, and holds that decision through the effect.
 func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/targets", permTargetRead, m.handleListTargets)
 	reg.HandleEntity("GET", "/targets/{id}", permTargetRead, api.EntityRef{
@@ -58,20 +72,21 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 		return
 	}
 	door.HandleSealed("POST", "/targets", permTargetAdmin, sealed(actionTarget, auth.AAL3), m.handleCreateTarget)
-	door.HandleSealed("PUT", "/targets/{id}", permTargetAdmin, sealed(actionTarget, auth.AAL3), m.handleUpdateTarget)
-	door.HandleSealed("DELETE", "/targets/{id}", permTargetAdmin, sealed(actionTarget, auth.AAL3), m.handleDeleteTarget)
-	door.HandleSealed("POST", "/targets/{id}/pushes", permPush, sealed(actionPush, 0), m.publicationReply(m.handlePush))
+	target, intent := stored(kindTarget), stored(kindIntent)
+	door.HandleSealedEntity("PUT", "/targets/{id}", permTargetAdmin, sealed(actionTarget, auth.AAL3), target, m.handleUpdateTarget)
+	door.HandleSealedEntity("DELETE", "/targets/{id}", permTargetAdmin, sealed(actionTarget, auth.AAL3), target, m.handleDeleteTarget)
+	door.HandleSealedEntity("POST", "/targets/{id}/pushes", permPush, sealed(actionPush, 0), target, m.publicationReply(m.handlePush))
 	// A ship is a push and a pull request in one decision: its door is the push's,
 	// and each effect is admitted again as the caller inside it.
-	door.HandleSealed("POST", "/targets/{id}/ships", permPush, sealed(actionPush, 0), m.holdReply(m.handleShip, m.shipBudget()))
-	door.HandleSealed("POST", "/targets/{id}/pull-requests", permPullRequest, sealed(actionPullRequest, 0), m.publicationReply(m.handlePullRequest))
-	door.HandleSealed("POST", "/targets/{id}/merges", permMerge, sealed(actionMerge, auth.AAL3), m.publicationReply(m.handleMerge))
-	door.HandleSealed("POST", "/targets/{id}/issue-comments", permIssueComment, sealed(actionIssueComment, 0), m.publicationReply(m.handleIssueComment))
+	door.HandleSealedEntity("POST", "/targets/{id}/ships", permPush, sealed(actionPush, 0), target, m.holdReply(m.handleShip, m.shipBudget()))
+	door.HandleSealedEntity("POST", "/targets/{id}/pull-requests", permPullRequest, sealed(actionPullRequest, 0), target, m.publicationReply(m.handlePullRequest))
+	door.HandleSealedEntity("POST", "/targets/{id}/merges", permMerge, sealed(actionMerge, auth.AAL3), target, m.publicationReply(m.handleMerge))
+	door.HandleSealedEntity("POST", "/targets/{id}/issue-comments", permIssueComment, sealed(actionIssueComment, 0), target, m.publicationReply(m.handleIssueComment))
 	// Reconcile writes tenant state for an uncertain intent, so its door holds
 	// the publish floor every publishing role carries — never the read
 	// permission; admission then re-checks the intent's own effect permission.
-	door.HandleSealed("POST", "/intents/{id}/reconcile", permPush, sealed(actionReconcile, 0), m.handleReconcile)
-	door.HandleSealed("POST", "/intents/{id}/abandon", permTargetAdmin, sealed(actionAbandon, auth.AAL3), m.handleAbandon)
+	door.HandleSealedEntity("POST", "/intents/{id}/reconcile", permPush, sealed(actionReconcile, 0), intent, m.handleReconcile)
+	door.HandleSealedEntity("POST", "/intents/{id}/abandon", permTargetAdmin, sealed(actionAbandon, auth.AAL3), intent, m.handleAbandon)
 }
 
 // publicationReply runs after the sealed door's authorization. Only an effect
@@ -181,7 +196,7 @@ func writeErr(w http.ResponseWriter, err error) {
 	if e.LeftOutTruncated {
 		body["left_out_truncated"] = true
 	}
-	if e.Code == "policy_unavailable" {
+	if e.Code == "policy_unavailable" || e.Code == "rights_data_unavailable" {
 		w.Header().Set("Retry-After", "5")
 	}
 	writeResponse(w, e.Status, body)

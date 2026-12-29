@@ -90,7 +90,7 @@ export function ProviderRotateDialog({
           <DialogDescription>{t('rotate.description')}</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="flex flex-col gap-3">
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-text-2">
             {t('rotate.verdictCleared')}
           </p>
           <Field

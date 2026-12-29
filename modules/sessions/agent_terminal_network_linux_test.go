@@ -28,6 +28,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -146,10 +147,7 @@ func startOrgNetwork(t *testing.T) orgNetwork {
 	}
 	sshForge, sshKey := startSSHForge(t, root, listen())
 	touched := &atomic.Int32{}
-	loop, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	loop := serverLoopback(t)
 	t.Cleanup(func() { _ = loop.Close() })
 	go func() {
 		for {
@@ -163,6 +161,20 @@ func startOrgNetwork(t *testing.T) orgNetwork {
 	}()
 	return orgNetwork{forge: forge.URL, registry: registry.URL, sshForge: sshForge, sshKey: sshKey, pushed: pushed, installs: installs,
 		hostLoopback: loop.Addr().String(), touched: touched}
+}
+
+// serverLoopback listens on this server's own loopback, on a port below the range that the kernel
+// picks from. A session has a loopback of its own where its bridge to the proxy has a port of that
+// range: with the same number, a probe of the server's listener meets the bridge and counts as a leak.
+func serverLoopback(t *testing.T) net.Listener {
+	t.Helper()
+	for port := 20000; port < 30000; port++ {
+		if l, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port))); err == nil {
+			return l
+		}
+	}
+	t.Fatal("no free port on the server's loopback between 20000 and 30000")
+	return nil
 }
 
 // hostNetworkIP is this host's own address on its network, where the test puts the organization's

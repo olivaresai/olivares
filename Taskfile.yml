@@ -564,7 +564,7 @@ tasks:
       pass) on the Vite dev server with the API mocked in the browser. No engine. Run by the console-browser
       workflow every night.
     cmds:
-      - pnpm --dir web exec playwright test -c playwright.visual.config.ts
+      - python3 -I scripts/with-loopback-netns.py -- pnpm --dir web exec playwright test -c playwright.visual.config.ts
 
   e2e:web:chunk-recovery:
     desc: >-
@@ -573,7 +573,7 @@ tasks:
       workflow every night.
     cmds:
       - pnpm --dir web build --outDir dist
-      - pnpm --dir web exec playwright test -c playwright.chunk-recovery.config.ts
+      - python3 -I scripts/with-loopback-netns.py -- pnpm --dir web exec playwright test -c playwright.chunk-recovery.config.ts
 
   e2e:web:communications:
     desc: >-
@@ -583,7 +583,7 @@ tasks:
     cmds:
       - task: build:web
       - task: build:bin
-      - pnpm --dir web exec playwright test -c playwright.communications.config.ts
+      - python3 -I scripts/with-loopback-netns.py -- pnpm --dir web exec playwright test -c playwright.communications.config.ts
 
   e2e:web:demo:
     desc: >-
@@ -1042,6 +1042,7 @@ tasks:
       - python3 -I scripts/test-package-publish-contract.py
       - bash scripts/test-package-publish.sh
       - python3 -I scripts/test-package-repository-index.py
+      - python3 -I scripts/publish-r2-robots.py --self-check
 
   test:release-first-hour:
     desc: Release qualification evidence, orchestration and Chromium surface guards (release-first-hour workflow).
@@ -1063,8 +1064,8 @@ tasks:
       may be removed. No Docker daemon, network or build is used by this leg.
     cmds:
       - bash scripts/check-compose-ready.sh
-      # The Dockerfile toolchain gate rides this leg because mainline-ci's control-plane job
-      # already runs it; the gate reads the same Dockerfiles and needs no Docker either.
+      # The Dockerfile toolchain gate rides this leg too: it reads the same Dockerfiles and needs no
+      # Docker either. Pull requests and the nightly run it as a battery of its own.
       - task: lint:dockerfile-node-toolchain
       - task: lint:runtime-base
       - python3 scripts/test-container-shell.py
@@ -1101,7 +1102,7 @@ tasks:
       corepack, pnpm or yarn before installing it in that stage, ONBUILD RUN triggers included
       (judged on the stage's final state), and no stage installs corepack, pnpm or yarn without
       an exact version: `corepack pnpm@…`, `corepack use` and `corepack prepare` name one, and
-      `corepack up` never does. Node.js stopped bundling corepack in version 25; the web stages
+      `corepack up` never does. Every node base image names its sha256 digest. Node.js stopped bundling corepack in version 25; the web stages
       of Dockerfile, Dockerfile.fips and Dockerfile.stig moved to node:26 and kept a bare
       `corepack enable`, which a build answers with "corepack: not found", exit 127, and no
       workflow built those files. pnpm's version stays web/package.json's packageManager. The

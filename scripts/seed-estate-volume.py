@@ -210,8 +210,8 @@ SEVERIDADES = ["high", "critical", "medium"]
 
 
 def _body_agents(marca, i, ctx):
-    return {"name": f"Claude Code — {SUFFIXES[i % len(SUFFIXES)]}", "kind": "claude_code",
-            "external_id": marca}
+    suffix = SUFFIXES[i % len(SUFFIXES)]
+    return {"name": suffix[0].upper() + suffix[1:], "kind": "claude_code", "external_id": marca}
 
 
 def _body_alerting(marca, i, ctx):
@@ -277,7 +277,7 @@ def _body_deploy(marca, i, ctx):
     assert len(destino) < 40, destino
     return {"subject_kind": "agent", "subject_ref": ctx["agentes"][i % len(ctx["agentes"])],
             "name": marca, "environment": ENVIRONMENTS[i % 3], "target": destino,
-            "spec": {"image": f"ghcr.io/acme/agent:{1 + i}.0", "replicas": 1 + (i % 3)}}
+            "spec": {"image": f"ghcr.io/larkspur-freight/agent:{1 + i}.0", "replicas": 1 + (i % 3)}}
 
 
 def _body_approvals(marca, i, ctx):
@@ -290,8 +290,10 @@ def _body_approvals(marca, i, ctx):
 
 def _body_health(marca, i, ctx):
     # One check per SUBJECT: the engine gives 409 on an agent that already has one.
-    return {"name": marca, "subject_kind": "agent", "subject_ref": ctx["libres"]["health"].pop(0),
-            "expected_interval_seconds": 900 * (1 + i % 4)}
+    # The Health page lists each check by its name, so it carries its agent's.
+    subject = ctx["libres"]["health"].pop(0)
+    return {"name": ctx.get("names", {}).get(subject, "Agent check"), "subject_kind": "agent",
+            "subject_ref": subject, "expected_interval_seconds": 900 * (1 + i % 4)}
 
 
 # ⛔ THE REASON VARIES BY INDEX, AND IT IS NOT DECORATION. There used to be ONE constant string here, so
@@ -313,6 +315,11 @@ _KILLSWITCH_REASONS = [
 def _body_killswitch(marca, i, ctx):
     return {"scope_kind": "agent", "scope_ref": ctx["libres"]["killswitch"].pop(0),
             "reason": _KILLSWITCH_REASONS[i % len(_KILLSWITCH_REASONS)]}
+
+
+def _body_agent_risk(marca, i, ctx):
+    # The engine classifies the agent it is given from what it knows of it; the seeder states no tier.
+    return {"agent_id": ctx["libres"]["agent-risk"].pop(0)}
 
 
 # ⛔ THE FOURTH FIELD IS THE MARKER'S MODE, AND IT EXISTS BECAUSE OF A DEFECT THAT I FOUND MYSELF
@@ -339,8 +346,9 @@ GENERADORES = {
     "knowledge":        ("name", "/v1/m/knowledge/kbs", _body_knowledge, "igual"),
     "deploy":           ("name", "/v1/m/deploy/definitions", _body_deploy, "igual"),
     "approvals":        ("subject_ref", "/v1/m/governance/approvals", _body_approvals, "igual"),
-    "health":           ("name", "/v1/m/health/checks", _body_health, "igual"),
+    "health":           ("subject_ref", "/v1/m/health/checks", _body_health, "sujeto"),
     "killswitch":       ("scope_ref", "/v1/m/governance/killswitch", _body_killswitch, "sujeto"),
+    "agent-risk":       ("agent_id", "/v1/m/governance/agent-risk-profiles/classify", _body_agent_risk, "sujeto"),
 }
 MODOS = ("igual", "contiene", "sujeto")
 
@@ -381,14 +389,15 @@ def comprueba_marcadores():
 # The seeding order: those that fabricate subjects, before those that consume them.
 ORDEN = ["agents", "alerting", "guardian-rules", "routine-policies", "agent-artifacts",
          "console-bindings", "capabilities", "knowledge", "approvals", "deploy", "redteam",
-         "health", "killswitch"]
+         "health", "killswitch", "agent-risk"]
 
-# ⛔ THREE SURFACES HANG FROM A SINGLE SUBJECT, and the engine enforces it with 409: a single row per
-#    agent. It is not a peculiarity of one, there are three and each with a different field, so it is
+# ⛔ FOUR SURFACES HANG FROM A SINGLE SUBJECT: a single row per agent (the engine enforces three of them with
+#    409; a second classification of an agent updates its row). Each has a different field, so it is
 #    declared here instead of being repeated in the loop. It was discovered by a REAL run: `redteam`
 #    stayed at 1 of 6 creating ZERO and saying nothing about why, because the loop treated the 409 as
 #    «it was already there» and kept spinning. A repeated 409 is not success: it is an exhausted subject.
-SINGLE_SUBJECT = {"health": "subject_ref", "killswitch": "scope_ref", "redteam": "agent_ref"}
+SINGLE_SUBJECT = {"health": "subject_ref", "killswitch": "scope_ref", "redteam": "agent_ref",
+                  "agent-risk": "agent_id"}
 
 
 def salir(rc, msg):
@@ -440,6 +449,8 @@ def main(argv):
     p.add_argument("--workspace", default="billing")
     p.add_argument("--objetivos", default=DEFAULT_TARGETS)
     p.add_argument("--prefijo", default=DEFAULT_PREFIX)
+    p.add_argument("--objetivo", action="append", default=[], metavar="SURFACE=N",
+                   help="use N as this surface's target instead of the file's; repeatable")
     p.add_argument("--solo-medir", action="store_true",
                    help="count and distribute WITHOUT sending a POST (no side effects)")
     a = p.parse_args(argv[1:])
@@ -451,6 +462,11 @@ def main(argv):
     decl, not_seedable, motivo = carga_objetivos(a.objetivos)
     if motivo:
         return salir(RC_UNAVAILABLE, motivo)
+    for override in a.objetivo:
+        sid, _, n = override.partition("=")
+        if sid not in decl or not n.isdigit() or int(n) < 1:
+            return salir(RC_UNAVAILABLE, f"`--objetivo {override}` names no declared surface or no positive target")
+        decl[sid] = dict(decl[sid], objetivo=int(n))
     malas = comprueba_marcadores()
     if malas:
         return salir(RC_UNAVAILABLE, "a generator violates its declared marker mode, "
@@ -512,6 +528,7 @@ def main(argv):
         if bad_agent:
             return salir(RC_UNAVAILABLE, f"`{sid}` depends on agents, which cannot be listed: {bad_agent}")
         ctx["agentes"] = [x["id"] for x in ags]
+        ctx["names"] = {x["id"]: x["name"] for x in ags if x.get("name")}
         if sid in SINGLE_SUBJECT:
             subject_field = SINGLE_SUBJECT[sid]
             used_set = {f.get(subject_field) for f in rows}

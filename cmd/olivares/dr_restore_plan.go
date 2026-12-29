@@ -53,6 +53,12 @@ func planRestoreOutside(dataDir string, targets []dr.TreeTarget, unwritable *dr.
 			made[f.Dest] = true
 		}
 	}
+	for _, target := range targets {
+		if made[target.Dest] {
+			at, _ := restoredAt(target, dataDir)
+			made[at] = true
+		}
+	}
 	labels, err := restoreFolderLabelsNeeded(dataDir, targets)
 	if err != nil {
 		return exitcode.New(exitcode.Conflict, fmt.Errorf("nothing was restored: %w", err))
@@ -170,7 +176,7 @@ func planRestoreWrites(sf drFlags, m *dr.Manifest, targets []dr.TreeTarget, inPl
 	return exitcode.New(exitcode.Conflict, errors.New(msg))
 }
 
-// restoreFolderLabelsNeeded lists the folders outside dataDir that need a file-context rule of the
+// restoreFolderLabelsNeeded lists the folders outside dataDir, by restoredAt, that need a file-context rule of the
 // workspaces' type before this restore, which cannot add one itself: on an SELinux host whose policy
 // has that type, run by an account that is not root. A restore run as root adds the rule (relabelRestored),
 // but not to a hostcmd.SystemFolder, where it would label the files of every program.
@@ -180,18 +186,19 @@ func restoreFolderLabelsNeeded(dataDir string, targets []dr.TreeTarget) ([]strin
 	}
 	var need []string
 	for _, target := range targets {
-		if target.Tree.Kind != dr.TreeKindFolder || dataowner.Inside(target.Dest, dataDir) {
+		at, outside := restoredAt(target, dataDir)
+		if target.Tree.Kind != dr.TreeKindFolder || !outside {
 			continue
 		}
-		if processEUID() == 0 && !hostcmd.SystemFolder(target.Dest) {
+		if processEUID() == 0 && !hostcmd.SystemFolder(at) {
 			continue
 		}
-		typ, err := folderDefaultSELinuxType(target.Dest)
+		typ, err := folderDefaultSELinuxType(at)
 		if err != nil {
 			return nil, err
 		}
 		if typ != sessions.FolderSELinuxType {
-			need = append(need, target.Dest)
+			need = append(need, at)
 		}
 	}
 	return need, nil
@@ -215,7 +222,7 @@ var folderTakenType = sessions.FolderTakenType
 // folderDefaultSELinuxType is the type this host's file-context rules give path (whether or not it
 // exists), as matchpathcon reads them. A variable so a test can stand for a host's rules.
 var folderDefaultSELinuxType = func(path string) (string, error) {
-	matchpathcon, err := exec.LookPath("matchpathcon")
+	matchpathcon, err := selinuxTool("matchpathcon")
 	if err != nil {
 		return "", fmt.Errorf("SELinux is on and matchpathcon is not installed, so the restore cannot tell how the folders it writes outside the data directory will be labeled: run sudo dnf install libselinux-utils, then this restore again")
 	}

@@ -25,6 +25,9 @@ In Olivares AI Community und Olivares AI Engineer melden sich Personen mit den K
 Wenn Sie versuchen, einen Identitätsanbieter hinzuzufügen, lehnt der Server das ab und nennt die
 Edition, die ihn enthält.
 
+<img class="light:sl-hidden" src="/overview/06-identity-dark.webp" alt="Personen in Olivares AI Business: jede Person mit ihrer Rolle, ihren Konten und ihrer letzten Aktivität, daneben die Rechte jeder Rolle.">
+<img class="dark:sl-hidden" src="/overview/06-identity-light.webp" alt="Personen in Olivares AI Business: jede Person mit ihrer Rolle, ihren Konten und ihrer letzten Aktivität, daneben die Rechte jeder Rolle.">
+
 ## Agenten
 
 Cloud-Plattformen geben inzwischen jedem Agenten eine eigene Identität. Mit Identity & Scale liest

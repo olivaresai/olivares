@@ -59,7 +59,7 @@ GitHub 发布说明中的链接）下载同一版本的目标镜像与 `SHA256SU
 ```bash
 set -euo pipefail
 IMAGE=olivares-appliance-server-amd64.qcow2   # 或 olivares-appliance-server-amd64.ova
-awk -v img="$IMAGE" '$2 == img { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v img="$IMAGE" '$2 == img { print; found = 1 } END { if (!found) { print img " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

@@ -229,9 +229,11 @@ func (a *Authenticator) scopedOffboard(ctx context.Context, as store.AuthScope, 
 			}
 		}
 	}
-	if err := metaAudit(ctx, as, actor, "membership.offboard", "core.user", user, map[string]any{
-		"tenant": t.String(), "cause": cause, "generation": rec.RetirementGeneration,
-	}); err != nil {
+	meta := map[string]any{"tenant": t.String(), "cause": cause, "generation": rec.RetirementGeneration}
+	if administersServer(u) {
+		meta[stillSuperadminKey] = true
+	}
+	if err := metaAudit(ctx, as, actor, "membership.offboard", "core.user", user, meta); err != nil {
 		return model.TenantExclusion{}, err
 	}
 	if noRemainingOrgs {
@@ -275,12 +277,39 @@ const (
 	inviteRevokeCause      = "invite.revoke"
 )
 
+// stillSuperadminKey is in the metadata of a removal, true, when the person it took out of the
+// organization still administers the server. A removal ends what is bound to the organization and
+// leaves the account alone, so a superadmin token of theirs that is bound to none still opens the
+// organization. Disabling the superadmin account (SetSuperadminActive) ends that.
+const stillSuperadminKey = "still_superadmin"
+
+func administersServer(u model.User) bool {
+	return u.IsSuperadmin && u.Status == model.StatusActive
+}
+
+// StillAdministersServer reports whether the account, which has just left an organization, is an
+// active superadmin: whoever removed it must be told that the removal did not end that.
+func (a *Authenticator) StillAdministersServer(ctx context.Context, user model.ID) (still bool, err error) {
+	err = a.st.AuthView(ctx, func(as store.AuthScope) error {
+		u, err := as.Users().Get(ctx, user)
+		still = err == nil && administersServer(u)
+		return err
+	})
+	return still, err
+}
+
 // recordLeaverWith is recordLeaver with what the organization replaces once the person has
 // left, asked before the removal (toReplaceBefore), kept under "to_replace"; nil keeps none.
 func (a *Authenticator) recordLeaverWith(ctx context.Context, actor Principal, tenant model.TenantID, user model.ID, cause string, toReplace map[string]any) {
 	meta := map[string]any{"cause": cause}
 	if toReplace != nil {
 		meta["to_replace"] = toReplace
+	}
+	if still, err := a.StillAdministersServer(context.WithoutCancel(ctx), user); err != nil {
+		a.log.Warn("auth: could not read whether a person who left still administers the server; membership.offboard says it",
+			"tenant", tenant.String(), "user", user.String(), "err", err)
+	} else if still {
+		meta[stillSuperadminKey] = true
 	}
 	err := a.appendTenantEvent(context.WithoutCancel(ctx), actor, tenant, leaverAction, user, meta)
 	if err != nil {
@@ -462,7 +491,10 @@ func deleteTenantInvites(ctx context.Context, as store.AuthScope, email string, 
 	return nil
 }
 
-// tenantInvites lists the onboarding invitations for email in t, accepted or not.
+// tenantInvites lists the onboarding invitations for email in t, accepted or not. An
+// invitation names an address and no account. One that a person left under an address they
+// had before is not listed for them, and it opens nobody's account: invitedAccount finds
+// none for it once somebody else has that address.
 func tenantInvites(ctx context.Context, as store.AuthScope, email string, t model.TenantID) ([]model.UserInvite, error) {
 	norm := normalizeEmail(email)
 	if norm == "" {
@@ -713,6 +745,11 @@ func (a *Authenticator) RevokeTenantCredentials(ctx context.Context, actor Princ
 	}
 	ctx = a.withStepUpPolicy(ctx)
 	_ = StepUpPolicyFrom(ctx)
+	// The write below reads the session again, and that copy does not carry what the freshness
+	// port said of the actor's rights: only the actor does, so it is asked here.
+	if err := a.stepUpRefused(ctx, actor); err != nil {
+		return err
+	}
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		if err := prepareUserAuthorityWrite(ctx, as, actor.UserID, user); err != nil {
 			return err

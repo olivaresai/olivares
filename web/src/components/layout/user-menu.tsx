@@ -132,7 +132,7 @@ export function UserMenu({ expanded = false }: { expanded?: boolean }) {
                 size={expanded ? 'base' : 'icon'}
                 className={
                   expanded
-                    ? 'h-12 w-full justify-start gap-2.5 px-2 active:bg-[var(--pressed)]'
+                    ? 'h-12 w-full justify-start gap-2.5 px-[9px] active:bg-[var(--pressed)]'
                     : 'rounded-full'
                 }
                 // The name starts with what the button shows, in order (WCAG 2.5.3): the
@@ -157,7 +157,7 @@ export function UserMenu({ expanded = false }: { expanded?: boolean }) {
                       <span className="block truncate text-caption font-bold">
                         {name}
                       </span>{' '}
-                      <span className="block text-[12px] text-text-2">
+                      <span className="block truncate text-metadata text-text-3">
                         {roleName}
                       </span>
                     </span>

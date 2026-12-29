@@ -24,7 +24,7 @@ Closes #
 
 <!-- See CONTRIBUTING.md for the details behind each item. -->
 
-- [ ] **DCO sign-off** on every commit (`git commit -s`), required by the project (enforced at review).
+- [ ] **DCO sign-off** on every commit (`git commit -s`), required by the project: the pull request check refuses a commit without it.
 - [ ] **CLA** signed, if I am an external contributor (one-time, before first merge). See `.github/CLA.md`.
 - [ ] **Conventional Commits** in English, validated by the `commit-msg` hook.
 - [ ] **`task lint:spdx lint:boundary`**, **`task build:go`** and **`task test`** pass locally (web tests use `task test:web`; CI has its own functional/race split and additional checks; full `task lint` remains outside the gate. See CONTRIBUTING.md).
@@ -35,12 +35,12 @@ Closes #
 - [ ] **No secrets, credentials, or personal data** added to the repo, tests, or fixtures.
 - [ ] This PR is **not** a security fix being disclosed early: security issues follow `SECURITY.md` (private), and the public advisory/CHANGELOG entry comes after a coordinated fix.
 
-## Cross-edition packaging
+## Packaging
 
-<!-- Required when changing packaging/container/Dockerfile.release, appliance/** or .goreleaser.yaml. Otherwise write not applicable. -->
+<!-- Only for a change to packaging/container/Dockerfile.release or .goreleaser.yaml. Otherwise delete this section. -->
 
-- [ ] Business mirror: link the Enterprise PR that updates the affected recipes or packaging inputs, or explain why no mirror is needed.
-- [ ] The Enterprise pin PR passes the early cross-edition packaging checks before its long check pass (shared runtime and composed image package map).
+- [ ] The description names the packages and images that change. An external contributor does nothing for the licensed editions: a maintainer carries the change there.
+- [ ] Maintainers: the matching change of the licensed editions is linked, or the reason why none is needed.
 
 ## Notes for the reviewer
 

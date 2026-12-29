@@ -110,7 +110,8 @@ func TestPricingForTrimPrefixBuildModelAndContainsMethodP65(t *testing.T) {
 		wantOK bool
 	}{
 		{"gemini-2.5-pro-preview-06-05", 1.25, true},
-		{"gemini-2.5-flash-lite", 0.30, true},
+		{"gemini-2.5-flash", 0.30, true},
+		{"gemini-2.5-flash-lite", 0.10, true},
 		{"gemini-2.0-flash-001", 0.10, true},
 		{"gemini-1.5-pro-002", 1.25, true},
 		{"gemini-1.5-flash-8b", 0.075, true},

@@ -59,15 +59,20 @@ read. See [Session permissions](/reference/permission-modes/).
 
 An approval policy makes an action wait in every session, whatever permission the session has:
 
-1. Open **Rules > Permissions > Policies** and select **New approval threshold**.
-2. Write a name. Fill **Match action** and **Match subject kind** from this table, and leave
+1. Open **Rules > Permissions > Policies** and select **New rule**. In **Kind**, select **Approval**.
+2. Write a name. Fill **Match action** and **Only for requests that act on** from this table, and leave
    **Required approvals** empty.
 3. Select **Create policy**. It applies at once, also to the sessions that are open.
 
-| What waits | Match action | Match subject kind |
+| What waits | Match action | Only for requests that act on |
 |---|---|---|
 | Every tool call of Claude Code, reads included | `claude.tool.use` | `claude.tool` |
 | Every action that another AI tool asks the server about | `sessions.provider.approval` | `session_run` |
+
+In Olivares AI Business, **New rule** opens the editor of every rule. In **What**, select **Use a tool
+inside a session** and then the AI tool. Select **Only with approval** and **Save the approval rule**.
+A rule for one department or group is saved switched off: another administrator approves whom it is for,
+and then you switch it on in the list of rules.
 
 An administrator approves what a policy covers. Start the sessions that need this approval in a shared
 folder.

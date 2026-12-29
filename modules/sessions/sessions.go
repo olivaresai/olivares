@@ -6,6 +6,8 @@ package sessions
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -53,6 +55,15 @@ type Module struct {
 	// actorRoles reads the role labels of actors who configured an owned folder before
 	// upgrade (UseActorRoles); nil falls back to "administrator".
 	actorRoles ActorRoles
+
+	// folderBackups are the server's backups (UseFolderBackups); nil restores no folder.
+	folderBackups FolderBackups
+
+	// savedCommandsMu makes one change of saved commands at a time (quick_commands.go).
+	savedCommandsMu sync.Mutex
+
+	// toolUpdates are the tools an update is replacing in place (HoldToolForUpdate).
+	toolUpdates sync.Map
 
 	// WorkspacePageView may decorate a page after authorization and pagination.
 	WorkspacePageView func(context.Context, api.ModuleContext, WorkspacePage) (any, error)
@@ -288,7 +299,7 @@ func (m *Module) RecoverWaitingLaunchesForAllTenants(ctx context.Context) {
 				"tenant", tenant.String(), "err", redactErr(err))
 		}
 	}
-	m.resumeEngineStoppedRuns(tenants)
+	m.resumeEngineStoppedRuns(tenants, nil)
 	m.startLimitResumeWorker(tenants)
 	if m.Data != nil {
 		_ = m.ScheduleWorker().Start(ctx)
@@ -332,7 +343,13 @@ func (m *Module) Stop(ctx context.Context) error {
 		m.terminals.closeAll("shutdown")
 		m.stopSFTP()
 		stopErr := m.stopAllRuns(ctx)
-		m.awaitRunFollowUps(ctx)
+		// The next start continues what its row says that this engine stopped, so a stop that somebody
+		// asked for since, and that no row has yet, is recorded now (holdStop). Bounded: the database
+		// may be away.
+		sctx, cancelSettle := context.WithTimeout(ctx, m.rt.waitDelay)
+		m.sweepDeferredSettlements(sctx)
+		cancelSettle()
+		stopErr = errors.Join(stopErr, m.awaitRunFollowUps(ctx))
 		turns.finish()
 		m.broker.close()
 		return stopErr
@@ -358,8 +375,9 @@ func (m *Module) startRunFollowUp(fn func()) {
 
 // awaitRunFollowUps stops new tracked follow-up work and waits, within ctx, for work already in
 // flight (followWG). It runs once every run is stopped: an engine stop settles a run without a
-// report, and a stopped run's context ends the queue's send.
-func (m *Module) awaitRunFollowUps(ctx context.Context) {
+// report, and a stopped run's context ends the queue's send. Work still running when ctx ends
+// reads a store that is about to close: that is an error, which the engine logs as it closes.
+func (m *Module) awaitRunFollowUps(ctx context.Context) error {
 	m.rt.mu.Lock()
 	m.rt.followStopped = true
 	m.rt.mu.Unlock()
@@ -367,7 +385,9 @@ func (m *Module) awaitRunFollowUps(ctx context.Context) {
 	go func() { m.rt.followWG.Wait(); close(done) }()
 	select {
 	case <-done:
+		return nil
 	case <-ctx.Done():
+		return fmt.Errorf("sessions: background work was still running when the wait for it ended: %w", ctx.Err())
 	}
 }
 

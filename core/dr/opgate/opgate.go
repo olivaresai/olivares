@@ -557,7 +557,7 @@ func acquireOne(a Anchor, mode Mode) (bool, error) {
 		return false, err
 	}
 	ok, err := flockTry(f, mode == ModeExclusive)
-	if needsWriting(err) {
+	if mode == ModeExclusive && needsWriting(err) {
 		_ = f.Close()
 		if f, err = openLockForWriting(a, mode); err != nil {
 			return false, err

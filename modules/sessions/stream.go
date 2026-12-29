@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -222,6 +223,9 @@ func (s *subscriber) pump() {
 			if cur, ok := s.latest[key]; ok && cur.ver == frame.ver {
 				delete(s.latest, key)
 				s.keys = s.keys[1:]
+				if len(s.keys) == 0 {
+					s.keys = nil
+				}
 			} else if ok && len(s.keys) > 1 && s.keys[0] == key {
 				// A newer frame of this row arrived while this one was handed over: it waits
 				// behind the other rows, so a row refreshed faster than the reader takes
@@ -378,10 +382,54 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request, mc api.Mod
 		}
 		return v
 	}
+	type streamRecheckOutcome struct {
+		mc      api.ModuleContext
+		open    bool
+		ended   bool
+		own     model.Filter
+		ownOnly bool
+	}
+	recheckCtx, cancelRecheck := context.WithCancel(ctx)
+	var recheckWG sync.WaitGroup
+	defer func() {
+		cancelRecheck()
+		recheckWG.Wait()
+	}()
+	recheckRes := make(chan streamRecheckOutcome, 1)
+	rechecking := false
+	applyRecheck := func(res streamRecheckOutcome) bool {
+		rechecking = false
+		if res.ended {
+			// The run is over: the page is told, so it does not reconnect to it.
+			_ = writeFrame(rc, w, "event: ended\ndata: {\"reason\":\"run_ended\"}\n\n")
+			return true
+		}
+		if !res.open {
+			return true
+		}
+		mc = res.mc
+		own, ownOnly = res.own, res.ownOnly
+		clear(mine)
+		readsConversation = m.conversationReader(ctx, mc)
+		return false
+	}
 	for {
+		// Apply a completed authorization or run-lifecycle recheck before writing another frame.
+		select {
+		case res := <-recheckRes:
+			if applyRecheck(res) {
+				return
+			}
+			continue
+		default:
+		}
 		select {
 		case <-ctx.Done():
 			return
+		case res := <-recheckRes:
+			if applyRecheck(res) {
+				return
+			}
 		case dto, ok := <-ch:
 			if !ok {
 				return // broker closed (module stopping)
@@ -407,20 +455,40 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request, mc api.Mod
 				return
 			}
 		case <-recheck.C:
-			// mc's reader becomes the reader as they are now: the filters and the
-			// conversation question below are asked about them from here on.
-			open, ended := m.streamStillOpen(ctx, &mc, workspace, runRef)
-			if ended {
-				// The run is over: the page is told, so it does not reconnect to it.
-				_ = writeFrame(rc, w, "event: ended\ndata: {\"reason\":\"run_ended\"}\n\n")
-				return
+			// Run the periodic store recheck off the SSE delivery loop so streamStillOpen
+			// and sessionsListed do not block live frames while waiting on the store; mc's
+			// updated reader takes effect before the next frame once the check completes.
+			if rechecking {
+				continue
 			}
-			if !open {
-				return
-			}
-			own, ownOnly = m.sessionsListed(auth.WithAuthorizationRecording(ctx, nil), mc)
-			clear(mine)
-			readsConversation = m.conversationReader(ctx, mc)
+			rechecking = true
+			mcCopy := mc
+			recheckWG.Add(1)
+			go func() {
+				defer recheckWG.Done()
+				// Outside the request's own recovery (core/api recoverer): a panic here
+				// must not crash the engine; fail closed by ending the stream.
+				defer func() {
+					if p := recover(); p != nil {
+						if m.log != nil {
+							m.log.Error("sessions: live stream recheck panicked", "run_ref", runRef, "panic", fmt.Sprintf("%T", p), "stack", string(debug.Stack()))
+						}
+						select {
+						case recheckRes <- streamRecheckOutcome{open: false}:
+						case <-recheckCtx.Done():
+						}
+					}
+				}()
+				open, ended := m.streamStillOpen(recheckCtx, &mcCopy, workspace, runRef)
+				res := streamRecheckOutcome{mc: mcCopy, open: open, ended: ended}
+				if open && !ended {
+					res.own, res.ownOnly = m.sessionsListed(auth.WithAuthorizationRecording(recheckCtx, nil), mcCopy)
+				}
+				select {
+				case recheckRes <- res:
+				case <-recheckCtx.Done():
+				}
+			}()
 		}
 	}
 }

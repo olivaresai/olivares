@@ -56,6 +56,7 @@ import { EDITION_SLOTS } from '@/features/edition-slots'
 import { NamedRef } from '@/features/shared'
 import { refTail } from '@/features/shared/entity-names'
 import { ApiError, NetworkError } from '@/lib/api/errors'
+import { isRefusal } from '@/lib/api/query'
 import { useAuth } from '@/lib/auth/context'
 import { formatDateTime } from '@/lib/format'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
@@ -806,6 +807,9 @@ function AccountSheetBody({ initial }: { initial: ProviderAccountDTO }) {
     ...ACCOUNT_READ_LIFETIME,
   })
   const account = detail.data
+  // A read that fails for a moment says so below, and leaves what the person is doing in
+  // place (a label being typed, a sign-in): only a refusal takes that away.
+  const kept = isRefusal(detail.error) ? undefined : account
   // The profile this account IS (the same reference): its settings and the sources bound
   // to it, read under the profile tier, never under the account tier.
   const canReadProfile = can('sessions:profile:read')
@@ -836,17 +840,14 @@ function AccountSheetBody({ initial }: { initial: ProviderAccountDTO }) {
         <SeatNeededNotice subjects={account.seat_needed_by} />
       ) : null}
 
-      {account &&
-        !detail.isError &&
-        can('sessions:account:write') &&
-        account.state !== 'retired' && (
-          <ProviderAccountMetadata key={boundary.key} account={account} />
-        )}
+      {kept && can('sessions:account:write') && kept.state !== 'retired' && (
+        <ProviderAccountMetadata key={boundary.key} account={kept} />
+      )}
 
-      {account && !detail.isError ? (
+      {kept ? (
         <ProviderAccountSignIn
-          key={`${boundary.key}|${account.account_ref}`}
-          account={account}
+          key={`${boundary.key}|${kept.account_ref}`}
+          account={kept}
         />
       ) : null}
 

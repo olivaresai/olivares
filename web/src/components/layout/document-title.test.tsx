@@ -38,8 +38,8 @@ import { withEveryLanguage } from '@/test/languages'
 
 withEveryLanguage()
 
-function DocumentTitle() {
-  useDocumentTitle()
+function DocumentTitle({ server }: { server?: string }) {
+  useDocumentTitle(server)
   return null
 }
 
@@ -180,8 +180,9 @@ describe('the document title of every census route', () => {
       : ['/providers', 'Providers']
     expect(bar('/agent-tools')).toBe('Tools')
     expect(bar(page)).toBe('Tools')
-    // A work page (Sessions) names itself in its list's heading: the top bar says nothing.
-    expect(bar('/agentops')).toBe('')
+    // A work page (Sessions) has its place's name too, whatever its list has read so far.
+    expect(bar('/sessions')).toBe('Sessions')
+    expect(bar('/agentops')).toBe('Sessions')
     expect(bar('/backups')).toBe('Operations')
     expect(bar('/now')).toBe('Overview')
     expect(bar('/permissions')).toBe('Rules')
@@ -226,11 +227,11 @@ describe('the document title of every census route', () => {
 })
 
 describe('useDocumentTitle', () => {
-  function mount(path: string) {
+  function mount(path: string, server?: string) {
     const root = createRootRoute({
       component: () => (
         <>
-          <DocumentTitle />
+          <DocumentTitle server={server} />
           <Outlet />
         </>
       ),
@@ -263,6 +264,15 @@ describe('useDocumentTitle', () => {
     await act(() => router.navigate({ to: '/audit/nothing-here' as never }))
     await waitFor(() =>
       expect(document.title).toBe('Page not found · Olivares AI'),
+    )
+  })
+
+  it('names the server between the page and the product, where it has a title', async () => {
+    mount('/login', 'Production, Frankfurt')
+    await waitFor(() =>
+      expect(document.title).toBe(
+        'Sign in · Production, Frankfurt · Olivares AI',
+      ),
     )
   })
 

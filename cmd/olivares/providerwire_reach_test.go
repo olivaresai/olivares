@@ -18,7 +18,7 @@ import (
 // The address rule of a provider record's connections, on the concrete address: a person's own
 // record reaches public addresses only; internal addresses are for an administrator's record of
 // a model server on the organization's network; a call priced as local reaches only a local
-// address. Every refusal names its rule.
+// address; no record reaches a cloud's metadata service. Every refusal names its rule.
 func TestProviderDialRuleDecidesEachAddress(t *testing.T) {
 	saved := serverAddress
 	t.Cleanup(func() { serverAddress = saved })
@@ -39,12 +39,18 @@ func TestProviderDialRuleDecidesEachAddress(t *testing.T) {
 		{"a person's record to IPv6 loopback", providerDialRule{reach: owned}, "::1", providerDialOwned},
 		{"a person's record to a private address", providerDialRule{reach: owned}, "10.1.2.3", providerDialOwned},
 		{"a person's record to a mapped private address", providerDialRule{reach: owned}, "::ffff:192.168.1.9", providerDialOwned},
-		{"a person's record to the metadata service", providerDialRule{reach: owned}, "169.254.169.254", providerDialOwned},
+		{"a person's record to the metadata service", providerDialRule{reach: owned}, "169.254.169.254", providerDialCloud},
 		{"a person's record to this server's own address", providerDialRule{reach: owned}, own.String(), providerDialOwned},
 		{"a vendor's record to a private address", providerDialRule{reach: vendor}, "172.16.0.9", providerDialVendor},
 		{"a vendor's record to a public address", providerDialRule{reach: vendor}, "1.1.1.1", ""},
 		{"an administrator's model server on the network", providerDialRule{reach: inside}, "10.0.0.5", ""},
 		{"an administrator's model server on loopback", providerDialRule{reach: inside}, "127.0.0.1", ""},
+		{"an administrator's record to the metadata service", providerDialRule{reach: inside}, "169.254.169.254", providerDialCloud},
+		{"an administrator's record to its mapped form", providerDialRule{reach: inside}, "::ffff:169.254.169.254", providerDialCloud},
+		{"an administrator's record to one in the shared range", providerDialRule{reach: inside}, "100.96.0.96", providerDialCloud},
+		{"an administrator's record to a public one", providerDialRule{reach: inside}, "168.63.129.16", providerDialCloud},
+		{"a vendor's record to a public one", providerDialRule{reach: vendor}, "168.63.129.16", providerDialCloud},
+		{"a call priced as local to a private one", providerDialRule{reach: inside, local: true}, "fd00:ec2::254", providerDialCloud},
 		{"a call priced as local to a private address", providerDialRule{reach: inside, local: true}, "192.168.1.20", ""},
 		{"a call priced as local to a public address", providerDialRule{reach: inside, local: true}, "8.8.4.4", providerDialLocal},
 		{"a call priced as local to link-local", providerDialRule{reach: inside, local: true}, "169.254.10.10", providerDialLocal},

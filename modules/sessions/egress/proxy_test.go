@@ -400,6 +400,31 @@ func (*changingResolver) LookupPort(ctx context.Context, network, port string) (
 	return net.DefaultResolver.LookupPort(ctx, network, port)
 }
 
+// secondAnswerResolver is a DNS server whose first answer is lost: the resolver has it once it asks again, 5 s later.
+type secondAnswerResolver struct{ changingResolver }
+
+func (r *secondAnswerResolver) LookupIP(ctx context.Context, network, host string) ([]net.IP, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(5*time.Second + 200*time.Millisecond):
+		return r.changingResolver.LookupIP(ctx, network, host)
+	}
+}
+
+func TestASessionStartsWhenOneDNSAnswerIsLost(t *testing.T) {
+	t.Parallel()
+	ds, err := destinations(Policy{Providers: []string{"https://provider.example/v1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := startProxyWithResolver(t.Context(), ds, &secondAnswerResolver{changingResolver{ip: net.ParseIP("192.0.2.10")}})
+	if err != nil {
+		t.Fatalf("one lost DNS answer refused the session: %v", err)
+	}
+	p.close()
+}
+
 func TestProxyPinsPrivateDNSForSession(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "provider") }))
 	defer provider.Close()
@@ -562,10 +587,12 @@ func TestProxyCheckedPublicFailover(t *testing.T) {
 	for _, fallback := range []struct {
 		ip      string
 		allowed bool
+		starts  bool
 	}{
-		{"192.0.2.2", true}, {"2001:db8::2", true},
-		{"169.254.7.1", false}, {"100.64.0.1", false},
-		{"64:ff9b::a9fe:a9fe", false}, {"2002:a9fe:a9fe::1", false}, {"2001::1", false},
+		{"192.0.2.2", true, true}, {"2001:db8::2", true, true},
+		{"169.254.7.1", false, true}, {"100.64.0.1", false, true}, {"2001::1", false, true},
+		// The metadata address inside an IPv6 one is the metadata address: no session starts.
+		{"169.254.169.254", false, false}, {"64:ff9b::a9fe:a9fe", false, false}, {"2002:a9fe:a9fe::1", false, false},
 	} {
 		t.Run(fallback.ip, func(t *testing.T) {
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
@@ -583,6 +610,15 @@ func TestProxyCheckedPublicFailover(t *testing.T) {
 				}
 				return (&net.Dialer{Timeout: timeout}).DialContext(ctx, network, provider.Listener.Addr().String())
 			})
+			if !fallback.starts {
+				if err == nil {
+					p.close()
+				}
+				if err == nil || !strings.Contains(err.Error(), "resolves to the cloud metadata service") || len(attempts) != 0 {
+					t.Fatalf("start: %v, dial attempts=%v; want the refusal and no dial", err, attempts)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

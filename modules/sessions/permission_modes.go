@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
 )
 
@@ -171,7 +172,7 @@ var permissionTools = []permissionTool{
 	{providerDriverCodex, "Codex"},
 	{providerDriverOpenCode, "OpenCode"},
 	{providerDriverGrok, "Grok Build"},
-	{providerDriverGemini, "Gemini CLI"},
+	{providerDriverAntigravity, "Antigravity"},
 }
 
 // PermissionTable says, for every permission and tool, what the launch hands the
@@ -222,8 +223,9 @@ func permissionCell(driver string, n PermissionName) PermissionCell {
 		}
 	case providerDriverOpenCode:
 		cell.Receives = []string{"permission " + openCodePermissionFor(preset)}
-	case providerDriverGemini:
-		cell.Receives = []string{"mode " + geminiModeFor(preset)}
+	case providerDriverAntigravity:
+		facts, _ := driverfacts.Lookup(driver)
+		cell.Receives = []string{"mode " + acpModeFor(facts.ACP, preset)}
 	}
 	return cell
 }

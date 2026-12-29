@@ -60,8 +60,8 @@ it did not authenticate. `server_url` must be `https`.
     "config": {
       "core_config_path": "/opt/tak/CoreConfig.xml",
       "server_url": "https://takserver.example.mil:8443",
-      "client_cert": "${TAK_CLIENT_CERT_PEM}",
-      "client_key":  "${TAK_CLIENT_KEY_PEM}"
+      "client_cert": "file:/etc/olivares/secrets/tak-client.pem",
+      "client_key":  "file:/etc/olivares/secrets/tak-client.key"
     }
   }]
 }

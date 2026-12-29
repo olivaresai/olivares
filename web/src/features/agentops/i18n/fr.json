@@ -53,7 +53,8 @@
     "failed": "Échec",
     "paused": "En pause",
     "cleaned": "Nettoyée",
-    "queued": "En file d'attente"
+    "queued": "En file d'attente",
+    "asleep": "En veille"
   },
   "transport": {
     "stream-json": "Gouverné (stream-json)",

@@ -280,7 +280,7 @@ function SecretsBody({
       </div>
 
       {query.data && !sealerAvailable && (
-        <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
+        <p className="flex items-start gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {query.data.sealer_remedy_key
             ? t(`errors:remedy.${query.data.sealer_remedy_key}`, {

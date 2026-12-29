@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+# Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+#
+# Olivares AI Packages (packages.olivares.ai) - robots policy
+# Explicit robots.txt served from the package repository host so the edge does
+# not inject default Content Signals boilerplate.
+# Aligns with https://olivares.ai/robots.txt (open to search, answer engines,
+# and major assistant crawlers; allows landing/index pages while blocking
+# staging prefixes, raw package binaries, and reseller/scraper bots).
+
+User-agent: *
+Allow: /
+Disallow: /staging/
+Disallow: /*.deb
+Disallow: /*.rpm
+Disallow: /*.apk
+Disallow: /*.pkg.tar.zst
+Disallow: /*.tar.gz
+
+User-agent: Bytespider
+User-agent: Diffbot
+User-agent: Omgili
+User-agent: Omgilibot
+User-agent: ImagesiftBot
+User-agent: Webzio-Extended
+User-agent: Timpibot
+User-agent: PanguBot
+Disallow: /

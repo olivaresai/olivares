@@ -139,8 +139,11 @@ première configuration.
 
 Les passkeys exigent un nom et un certificat valide et approuvé, jamais une
 adresse IP. Ouvrez la console au nom de l’étape 1 et approuvez l’autorité comme
-à l’étape 3. La confirmation administrative peut demander une passkey ; le shell
-administratif Business exige toujours une passkey ou une carte PIV (AAL3).
+à l’étape 3. La confirmation administrative peut demander une passkey ;
+le shell administratif Business la demande alors aussi, de même que si votre
+compte en a une. Sinon, ce shell s’ouvre avec votre mot de passe et un code d’une
+application d’authentification, y compris à une adresse IP. Une carte PIV convient
+dans les deux cas.
 
 Le tunnel SSH fonctionne uniquement sans adresse de console déclarée et sans
 `OLIVARES_WEBAUTHN_RPID` ni `OLIVARES_WEBAUTHN_ORIGINS`. Gardez cette commande

@@ -73,6 +73,10 @@ func (r entityReachRecorder) HandleSealed(method, pattern string, perm auth.Perm
 	r.Handle(method, pattern, perm, h)
 }
 
+func (r entityReachRecorder) HandleSealedEntity(method, pattern string, perm auth.Permission, _ api.SealedRoute, ref api.EntityRef, h api.ModuleHandler) {
+	r.HandleEntity(method, pattern, perm, ref, h)
+}
+
 // moduleScopeTreeReach is the set of MODULE permissions a workspace/agent-group/folder
 // grant can authorize: those on a route that resolves the entity's stored workspace. A
 // route whose EntityRef declares no WorkspaceColumn carries no lineage, so no tree grant
@@ -126,6 +130,13 @@ func (r entityReachRecorder) HandleSealed(method, pattern string, perm auth.Perm
 // Git publication keeps target reads inside their stored workspace. The console
 // entry still consumes a flat permission set: a workspace-only grant may hide it.
 // Preserve confinement rather than widening that read to tenant-wide authority.
+// GIT PUBLICATION DECISION. A push, a ship, a pull request, a merge, an issue comment, and the
+// change and removal of a target are decided on the stored target (reconcile and abandon on the
+// stored intent) and its workspace, as the handler's own admission always asked them, so a grant
+// confined to a workspace publishes from that workspace's targets. The same console limit as the
+// read above holds: a workspace-only grant may hide the action there, and the API and the CLI
+// serve it. A person placed in a department holds their role in the flat set, so the console
+// shows them the action.
 // RUN OPERATIONS DECISION. The point routes resolve the run's stored workspace,
 // so read, write and admin are intended additions to workspace-scoped grant reach.
 // A caller who can read the run but lacks an action's authority receives 403, allowing
@@ -161,6 +172,11 @@ func (r entityReachRecorder) HandleSealed(method, pattern string, perm auth.Perm
 // PER BUILD. This is the bound of the licensed build. A Community build reaches less of it,
 // and withheldScopeTreeReach (one file per build) names what and why.
 var moduleScopeTreeReach = []string{
+	"gitpublish:issue_comment:write",
+	"gitpublish:merge:admin",
+	"gitpublish:pull_request:write",
+	"gitpublish:push:write",
+	"gitpublish:target:admin",
 	"gitpublish:target:read",
 	"sessions:channel:admin",
 	"sessions:channel:read",

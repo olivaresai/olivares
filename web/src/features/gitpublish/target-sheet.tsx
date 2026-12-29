@@ -141,7 +141,7 @@ export function TargetSheet({
                           <p className="text-body text-foreground">
                             {t(`effects.${effect}`)}
                           </p>
-                          <AuthorityNote action={effect} />
+                          <AuthorityNote action={effect} always />
                         </div>
                         {can(actionAuthority(effect).permission) ? (
                           <Button
@@ -163,7 +163,7 @@ export function TargetSheet({
                         <p className="text-body text-foreground">
                           {t('target.administration')}
                         </p>
-                        <AuthorityNote action="target" />
+                        <AuthorityNote action="target" always />
                       </div>
                       {isAdmin ? (
                         <div className="flex gap-2">

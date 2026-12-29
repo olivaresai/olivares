@@ -625,6 +625,16 @@ func TestBridgeOutboundSSRFAndSecretZeroLeak(t *testing.T) {
 		t.Fatalf("bot token canary leaked in error: %v", err)
 	}
 
+	// A private key given as the bot token is refused before the address is dialed.
+	privateKey := "-----BEGIN PRIVATE " + "KEY----- MC4CAQAwBQYDK2VwBCIEIA"
+	err = m.DeliverBridgeOutbound(ctx, BridgeOutboundMessage{
+		Tenant: tenant, Bridge: bridge, ExternalEventID: "out-private-key", SummaryText: "summary",
+		Config: BridgeOutboundConfig{TargetURL: "http://169.254.169.254/latest/meta-data/", BotToken: []byte(privateKey)},
+	})
+	if err == nil || !strings.Contains(err.Error(), "a private key is never sent") || strings.Contains(err.Error(), "MC4CAQ") {
+		t.Fatalf("outbound with a private key as the bot token = %v, want it refused, saying nothing of the key", err)
+	}
+
 	// 2. Loopback 127.0.0.1 refused by GuardedClient.
 	redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://example.com/hijack", http.StatusFound)

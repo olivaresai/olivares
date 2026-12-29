@@ -117,3 +117,18 @@ func lockUpgradeTargetNoting(target string) (func(), string, error) {
 		_ = f.Close()
 	}, previous, nil
 }
+
+// tryLockDir takes the kernel's lock on the directory itself, without waiting: it leaves no file
+// behind and ends with its holder. locked is false when another holds it or when the filesystem
+// locks no directory (NFS); unlock is safe to call either way.
+func tryLockDir(dir string) (unlock func(), locked bool) {
+	d, err := os.Open(dir)
+	if err != nil {
+		return func() {}, false
+	}
+	if err := syscall.Flock(int(d.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = d.Close()
+		return func() {}, false
+	}
+	return func() { _ = d.Close() }, true
+}

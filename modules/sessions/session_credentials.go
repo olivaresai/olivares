@@ -147,7 +147,7 @@ func validateCredentialNames(names []string) error {
 }
 
 // refuseCredentialsFor checks a launch's credentials before anything durable: the shape,
-// then the edition, then who may.
+// then the edition, then who may, with the step-up that giving a stored secret asks.
 func (m *Module) refuseCredentialsFor(p CreateRunParams) error {
 	if len(p.Credentials) == 0 {
 		return nil
@@ -162,7 +162,7 @@ func (m *Module) refuseCredentialsFor(p CreateRunParams) error {
 	if !p.MayUseSecretEnv {
 		return forbiddenErr("giving a session a managed credential needs tenant administration")
 	}
-	return nil
+	return p.asks.askSecretStepUp()
 }
 
 // configureCredentials asks the broker for this launch's helpers, adds the locations to

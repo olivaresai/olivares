@@ -63,7 +63,7 @@ choisie, y compris lorsque vous remplacez la valeur par défaut pour une session
 Pour utiliser une clé d’API à la place, ouvrez **Outils**, ajoutez le fournisseur
 sous **Clés d’API**, puis testez la connexion. Pour un modèle local, ajoutez un
 point de terminaison Ollama accessible depuis le moteur ; aucune clé d’API n’est
-nécessaire. Voir [Ajouter un fournisseur](/how-to/add-a-provider/). Pour un outil
+nécessaire. Voir [Ajouter un fournisseur](/fr/how-to/add-a-provider/). Pour un outil
 qui exige un modèle, comme Codex, sélectionnez un modèle renvoyé par le test de
 connexion si le fournisseur n’a pas de modèle par défaut enregistré. Claude Code
 peut utiliser son modèle par défaut natif.
@@ -109,7 +109,7 @@ sur cette même session et envoyez un autre message. La reprise conserve le prof
 le compte et le dossier sélectionnés, et vérifie qu’ils sont toujours utilisables.
 
 Pour l’exploitation au quotidien, la CLI et les réglages facultatifs de profil, voir
-[Exploiter une session fournisseur](/how-to/operate-provider-sessions/).
+[Exploiter une session fournisseur](/fr/how-to/operate-provider-sessions/).
 
 ## Messages de démarrage natif
 
@@ -135,4 +135,4 @@ session runtime: no inference credential source configured; stream-json launches
 Cela limite les profils Claude qui utilisent l’injection gérée sans fournisseur lié.
 Une clé de fournisseur liée ou la connexion autorisée de l’outil est une source
 d’identifiants distincte ; voir
-[Exploiter une session fournisseur](/how-to/operate-provider-sessions/#choose-how-the-tool-connects).
+[Exploiter une session fournisseur](/fr/how-to/operate-provider-sessions/#choisir-comment-loutil-se-connecte).

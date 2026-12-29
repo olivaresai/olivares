@@ -180,6 +180,7 @@
     "modulesOff_other": "Votre offre inclut {{names}}, désactivés sur ce serveur.",
     "modulesOff_many": "Votre offre inclut {{names}}, désactivés sur ce serveur.",
     "modulesOffLink": "Activer dans Paramètres › Modules",
+    "modulesWaiting": "Activé, et en service au prochain démarrage du moteur : {{names}}.",
     "key": {
       "title": "Activer avec votre clé d'activation",
       "description": "Collez la clé d'activation issue de votre e-mail de licence ou du portail client. Un clic vérifie la licence et bascule ce serveur vers l'édition souscrite.",
@@ -229,6 +230,12 @@
           "failed": "Échec du changement d'édition."
         }
       }
+    },
+    "events": {
+      "title": "Les événements sont distribués à l’intérieur de ce serveur, pas via NATS",
+      "expired": "NATS est configuré, mais la licence de ce serveur a expiré. Renouvelez-la, puis redémarrez le serveur.",
+      "none": "NATS est configuré, mais ce serveur n’a pas de licence. Installez-en une, puis redémarrez le serveur.",
+      "restart": "NATS est configuré, mais ce serveur ne l’utilise pas. Redémarrez le serveur pour distribuer les événements via NATS."
     }
   },
   "people": {
@@ -237,7 +244,6 @@
     "pendingCaption": "Invitations en attente d'acceptation. Le lien à usage unique définit le mot de passe et active le compte.",
     "email": "E-mail",
     "role": "Rôle",
-    "expires": "Expire le",
     "revoke": "Révoquer",
     "revokeTitle": "Révoquer l'invitation",
     "revokeBody": "Le lien d'invitation pour {{email}} cessera de fonctionner immédiatement.",
@@ -247,7 +253,8 @@
     "resendFailed": "L'invitation n'a pas pu être remise.",
     "newLink": "Nouveau lien",
     "newLinkTitle": "Nouveau lien d'invitation",
-    "newLinkNote": "Le lien créé auparavant ne fonctionne plus."
+    "newLinkNote": "Le lien créé auparavant ne fonctionne plus.",
+    "until": "Lien valable jusqu’au {{date}}"
   },
   "members": {
     "title": "Membres actifs",
@@ -257,31 +264,25 @@
     "noneHint": "Les personnes apparaissent ici quand vous les ajoutez, ou après leur première connexion via votre fournisseur d’identité.",
     "user": "Utilisateur",
     "groups": "Groupes",
-    "status": "Statut",
     "action": "Action",
     "ssoOnly": "Authentification unique",
     "ssoAccountPassword": "Cette personne se connecte via l'authentification unique de l'organisation : aucun mot de passe ne peut lui être défini.",
     "ownCredentialsPassword": "Cette personne a déjà sa propre connexion : aucun mot de passe ne peut lui être défini. Invitez-la plutôt.",
     "alreadyMemberPassword": "Cette personne est déjà membre : aucun mot de passe ne peut lui être défini ici. Pour lui en donner un nouveau, réinitialisez son mot de passe depuis sa ligne dans Personnes.",
-    "signIn": "Connexion",
-    "sessions": "Sessions",
     "lastActive": "Dernière activité",
     "neverActive": "Jamais connecté",
     "password": "Mot de passe",
-    "invited": "Invitation en attente",
     "externalManagedNotice": "Les comptes provisionnés par l'IdP peuvent être réconciliés à nouveau par le fournisseur d'identité après une activation ou désactivation locale.",
     "idpManagedConfirm": "Ce compte est provisionné par un IdP. L'IdP peut réconcilier l'état actif lors de sa prochaine synchronisation.",
     "noGroups": "Aucun groupe",
     "rolesSummary": {
       "title": "Rôles",
       "caption": "Ce que peut faire chaque rôle.",
-      "role": "Rôle",
-      "can": "Ce qu’il permet",
       "sentences": {
         "owner": "Tout ce qu’un administrateur peut faire, et modifier ou retirer d’autres propriétaires.",
         "admin": "Ajoute et retire des personnes, change leurs rôles et modifie les paramètres de cette organisation.",
         "editor": "Lance des sessions et travaille avec des outils et des dossiers.",
-        "member": "Travaille dans les dossiers qui lui sont confiés, via les sessions et l’explorateur de fichiers. Pas de terminal, pas de Git, pas de lectures à l’échelle de l’organisation.",
+        "member": "Travaille dans les dossiers qui lui sont confiés, via les sessions et l’explorateur de fichiers. Pas de terminal, pas de Git, pas de lectures à l’échelle de l’organisation. Ajoute ses propres clés d’API pour les fournisseurs connus.",
         "viewer": "Lit seulement. Ne change rien."
       }
     },
@@ -337,13 +338,13 @@
     "passwordReset": "Réinitialiser le mot de passe",
     "passwordResetLabel": "Réinitialiser le mot de passe de {{email}}",
     "passwordResetTitle": "Réinitialiser le mot de passe de ce membre ?",
-    "passwordResetBody": "{{email}} se connecte avec le mot de passe temporaire que vous lui donnez et choisit aussitôt le sien. Toutes ses sessions prennent fin maintenant.",
+    "passwordResetBody": "{{email}} se connecte avec le mot de passe temporaire que vous lui donnez et choisit aussitôt le sien. La réinitialisation supprime aussi ses clés d’accès, ses applications d’authentification et ses codes de récupération, à configurer de nouveau, et met fin à toutes ses sessions.",
     "passwordResetField": "Mot de passe temporaire",
     "passwordResetHint": "Au moins {{n}} caractères. Donnez-le vous-même à la personne.",
     "passwordResetShownOnce": "Affiché seulement maintenant : copiez-le et donnez-le à la personne.",
     "passwordResetGenerate": "Générer",
     "passwordResetCopy": "Copier",
-    "passwordResetDone": "Mot de passe réinitialisé. {{email}} choisit le sien à la prochaine connexion.",
+    "passwordResetDone": "Mot de passe réinitialisé ; clés d’accès, applications d’authentification et codes de récupération supprimés. {{email}} choisit le sien à la prochaine connexion.",
     "passwordResetSso": "Cette personne se connecte par l'authentification unique de l'organisation : son mot de passe se réinitialise là-bas, pas ici.",
     "passwordResetOwnCredentials": "La connexion de cette personne lui appartient, pas à cette organisation : son mot de passe ne peut pas être réinitialisé ici.",
     "passwordResetOwn": "Votre propre mot de passe se change depuis le menu Compte, avec « Changer le mot de passe ».",
@@ -369,13 +370,14 @@
     "reactivatedToast": "Réactivées : {{n}}",
     "footTotal": "Membres : {{n}}",
     "footState": "{{state}} : {{n}}",
-    "footShown": "Affichés : {{n}}"
+    "footShown": "Affichés : {{n}}",
+    "signIns_one": "{{count}} connexion en cours",
+    "signIns_many": "{{count}} connexions en cours",
+    "signIns_other": "{{count}} connexions en cours"
   },
   "superadmins": {
     "title": "Administrateurs de l’installation",
     "caption": "Comptes qui administrent toute l’installation. En désactiver un le déconnecte et révoque ses jetons ; rien n’est supprimé, et le dernier ne peut pas être désactivé.",
-    "statusHeader": "Statut",
-    "active": "Actif",
     "inactive": "Désactivé",
     "enable": "Activer",
     "disable": "Désactiver",
@@ -1078,7 +1080,8 @@
       "write": "Écriture",
       "admin": "Administration",
       "notDeclared": "Aucun module monté ne déclare cette permission : {{perm}}",
-      "excludeAria": "exclure {{perm}}"
+      "excludeAria": "exclure {{perm}}",
+      "ownVendorKey": "Clés d’API personnelles pour les fournisseurs connus"
     }
   },
   "granular": {

@@ -90,19 +90,17 @@ describe('BackgroundTaskStrip', () => {
     }
   })
 
-  // V10: a running background task is live work: the green dot with the static ring,
-  // and nothing about it moves.
-  it('draws a running task with the static ring and no animation', async () => {
+  // A running background task is live work: the green ring, which stands still.
+  it('draws a running task with the ring of live work', async () => {
     renderIntel(<BackgroundTaskStrip run={RUN} />)
     const strip = await screen.findByRole('list', { name: 'Background tasks' })
-    const dot = within(strip)
+    const ring = within(strip)
       .getAllByRole('listitem')[0]!
-      .querySelector('[data-ring]') as HTMLElement
-    expect(dot).not.toBeNull()
-    expect(dot).toHaveAttribute('data-ring', 'static')
-    expect(dot).toHaveClass('bg-ok')
-    expect(dot.className).toMatch(/shadow-\[0_0_0_3px/)
-    expect(dot.className).not.toMatch(/animate-|transition|pulse|ping|spin/)
+      .querySelector('[data-shape="ring"]')!
+    expect(ring).toHaveClass('text-ok')
+    expect(ring.getAttribute('class')).not.toMatch(
+      /animate-|transition|pulse|ping|spin/,
+    )
   })
 
   it('lists each running background task with its time and its own Stop, and stops only that one', async () => {

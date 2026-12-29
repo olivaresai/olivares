@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,6 +150,7 @@ func TestAnOlderLocalCAIsReplacedOnlyWhenAnAdministratorAsks(t *testing.T) {
 		t.Fatalf("the first start ended with %v, want the restart the replacement asked for", err)
 	}
 
+	var limited, serverKey []byte // the authority and the key the last start replaces
 	err = serve(func() {
 		if after, _ := os.ReadFile(caFile); bytes.Equal(after, legacy) {
 			t.Fatal("the restart kept the older local CA")
@@ -185,9 +187,84 @@ func TestAnOlderLocalCAIsReplacedOnlyWhenAnAdministratorAsks(t *testing.T) {
 			t.Fatalf("the replacement CA does not vouch for the server: %v", err)
 		}
 		conn.Close()
+
+		// Only an explicit request with a reason replaces a limited authority: any other body is
+		// answered as a call without one.
+		for _, body := range []any{map[string]any{}, map[string]any{"new_authority": false}, map[string]any{"new_authority": "yes"}, "new_authority"} {
+			if code, answer := call("POST", "/v1/server/ca/replace", session, body); code != http.StatusConflict {
+				t.Errorf("replacing a limited CA with the body %v = %d %v, want 409", body, code, answer)
+			}
+		}
+		if code, body := call("POST", "/v1/server/ca/replace", session, map[string]any{"new_authority": true, "reason": " "}); code != http.StatusBadRequest {
+			t.Errorf("a new authority without a reason = %d %v, want 400", code, body)
+		}
+		if after, _ := os.ReadFile(caFile); !bytes.Equal(after, ca) {
+			t.Fatal("a refused request replaced the authority")
+		}
+		limited = ca
+		if serverKey, err = os.ReadFile(filepath.Join(dir, "tls.key")); err != nil {
+			t.Fatal(err)
+		}
+		code, answer := call("POST", "/v1/server/ca/replace", session, map[string]any{"new_authority": true, "reason": "the key may have been read"})
+		if code != http.StatusOK || answer["restarting"] != true {
+			t.Fatalf("a new authority = %d %v, want 200 and a restart", code, answer)
+		}
+	})
+	if !errors.Is(err, errSelfRestart) {
+		t.Fatalf("the restarted engine ended with %v, want the restart the new authority asked for", err)
+	}
+	err = serve(func() {
+		now, _ := os.ReadFile(caFile)
+		if key, _ := os.ReadFile(filepath.Join(dir, "tls.key")); bytes.Equal(key, serverKey) || bytes.Equal(now, limited) {
+			t.Fatal("the restart kept the authority or the server's key")
+		}
+		if _, info := call("GET", "/v1/server-info", "", nil); info["ca_limited_to"] == nil {
+			t.Errorf("server-info = %v, want ca_limited_to", info)
+		}
+		for _, authority := range []struct {
+			name   string
+			pem    []byte
+			serves bool
+		}{{"the new authority", now, true}, {"the old authority", limited, false}} {
+			roots := x509.NewCertPool()
+			roots.AppendCertsFromPEM(authority.pem)
+			conn, err := tls.Dial("tcp", opts.listen, &tls.Config{RootCAs: roots, ServerName: "localhost", MinVersion: tls.VersionTLS12})
+			if err == nil {
+				conn.Close()
+			}
+			if (err == nil) != authority.serves {
+				t.Errorf("a device that trusts only %s: %v, want it to reach the server %v", authority.name, err, authority.serves)
+			}
+		}
 	})
 	if err != nil {
-		t.Fatalf("the restarted engine: %v", err)
+		t.Fatalf("the engine with the new authority: %v", err)
+	}
+	// The list of the record leaves the reason out; the record keeps it in the request and in the
+	// replacement.
+	prepareCompositionTestBoot(t)
+	eng, err := drBoot(t.Context(), drFlags{dataDir: dir, engineKind: "sqlite"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = eng.Close() }()
+	var reasons []string
+	if err := eng.store.View(t.Context(), model.SystemTenantID, func(sc store.Scope) error {
+		walker, ok := sc.Audit().(store.CanonicalWalker)
+		if !ok {
+			return errors.New("the record does not give its stored meta")
+		}
+		return walker.WalkCanonical(t.Context(), 1, func(ev model.AuditEvent, meta string, _ []byte) error {
+			if strings.Contains(meta, "the key may have been read") {
+				reasons = append(reasons, ev.Action)
+			}
+			return nil
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(reasons, " "), "server.ca.replace.requested server.ca.replaced"; got != want {
+		t.Errorf("the record keeps the reason in %q, want %q", got, want)
 	}
 }
 

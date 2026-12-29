@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE STRIP AT THE TOP OF THE LIST: "2 need you · 5 working · $14 today", one line.
+// THE STRIP AT THE TOP OF THE LIST: "2 need you", "5 working", "$14 today", each with the look
+// of the Cockpit's filters; on Overview, one line of the same words.
 //
 // Each part is a link. Need you and working narrow the list to their section (`?show=`,
 // a second press shows the whole list again); the cost opens Usage. A part with nothing to
@@ -19,7 +20,11 @@ import { PANE_PARAM, SHOW_PARAM, type StripFilter } from './session-address'
 import './i18n'
 
 const PART =
-  'rounded-sm outline-none hover:text-text hover:underline aria-[current=true]:font-semibold aria-[current=true]:text-text focus-ring'
+  'rounded-sm outline-none hover:text-text hover:underline focus-ring'
+/** A filter of this list, in the look of the Cockpit's: a quiet control that holds the neutral
+ * fill while it narrows the list. The figure in it is the count, so no tile repeats it. */
+const FILTER =
+  'inline-flex min-h-7 items-center rounded-ctl border border-line px-2.5 font-medium whitespace-nowrap outline-none transition-colors hover:bg-hover hover:text-text data-[current]:border-line-strong data-[current]:bg-active data-[current]:text-text focus-ring max-[760px]:min-h-11'
 
 export function SessionStrip({
   needYou,
@@ -85,7 +90,8 @@ export function SessionStrip({
         // link that clears `show` would read as the page; `show` must match, unset or not.
         activeOptions={{ explicitUndefined: true }}
         aria-current={on ? 'true' : undefined}
-        className={cn(PART, tone)}
+        data-current={on ? '' : undefined}
+        className={cn(FILTER, tone)}
       >
         {text}
       </Link>
@@ -118,6 +124,8 @@ export function SessionStrip({
     ) : null,
   ].filter(Boolean)
   if (parts.length === 0) return null
+  // On this list the parts are its filters, side by side; on another page, a line of links.
+  const filters = listPath === undefined
 
   return (
     <nav
@@ -125,13 +133,14 @@ export function SessionStrip({
       aria-live="polite"
       data-testid="sessions-strip"
       className={cn(
-        'min-w-0 truncate px-3 pt-1 pb-2 text-caption tabular-nums text-text-2',
+        'min-w-0 px-3 pt-1 pb-2 text-caption tabular-nums text-text-2',
+        filters ? 'flex flex-wrap items-center gap-2' : 'truncate',
         className,
       )}
     >
       {parts.map((part, i) => (
         <span key={i}>
-          {i > 0 ? <span aria-hidden="true"> · </span> : null}
+          {i > 0 && !filters ? <span aria-hidden="true"> · </span> : null}
           {part}
         </span>
       ))}

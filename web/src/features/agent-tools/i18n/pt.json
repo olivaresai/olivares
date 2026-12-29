@@ -356,5 +356,54 @@
   "acpRegistry": "Registo ACP",
   "compatibility": {
     "unsupported": "{{name}} {{version}} está fora do que esta versão suporta (de {{from}} até {{below}}, exclusive). As sessões continuam a iniciar com ela, mas podem falhar. Instale uma versão suportada."
+  },
+  "update": {
+    "title": "Atualizar {{name}}",
+    "byOwner": "O instalador que pôs {{name}} neste servidor atualiza-o. Até terminar, nenhuma sessão nova de {{name}} começa.",
+    "notFromHere": "{{name}} não se atualiza a partir daqui.",
+    "vendor": "O instalador do fornecedor",
+    "unknown": "Desconhecido",
+    "installedBy": "Instalado por",
+    "version": "Versão neste servidor",
+    "program": "Programa",
+    "runs": "O comando que o servidor executa",
+    "runYourself": "Execute isto no servidor",
+    "inUse_one": "{{count}} sessão em curso usa {{name}}. A atualização espera que termine.",
+    "inUse_many": "{{count}} de sessões em curso usam {{name}}. A atualização espera que terminem.",
+    "inUse_other": "{{count}} sessões em curso usam {{name}}. A atualização espera que terminem.",
+    "checking": "A verificar como foi instalado…",
+    "checkAgain": "Verificar de novo",
+    "started": "A atualização de {{name}} começou",
+    "state": {
+      "running": "A atualizar…",
+      "succeeded": "Atualização concluída",
+      "failed": "A atualização falhou",
+      "interrupted": "Atualização interrompida"
+    },
+    "job": "Última atualização",
+    "output": "O que o instalador escreve",
+    "keepsRunning": "A atualização continua se fechar isto. Até terminar, nenhuma sessão de {{name}} começa."
+  },
+  "devices": {
+    "title": "GPU e aceleradores",
+    "hint": "Cada nova sessão deste perfil recebe estas e não abre outras. Se faltar uma, não começa.",
+    "name": "Nome da GPU",
+    "nameInvalid": "Use minúsculas, algarismos, - e _, até 64 caracteres.",
+    "nameTwice": "Outra GPU aqui tem este nome.",
+    "nodes": "Caminhos dos dispositivos",
+    "nodesHint": "Para sessões neste servidor, um por linha, como /dev/nvidia0.",
+    "nodeInvalid": "{{value}} não é o caminho de uma GPU nem de um acelerador.",
+    "cdi": "Nomes de dispositivo para contentores",
+    "cdiHint": "Para sessões num contentor, um por linha, como nvidia.com/gpu=0.",
+    "cdiInvalid": "{{value}} não está escrito como vendor/class=device.",
+    "many": "Indique no máximo {{max}}.",
+    "empty": "Adicione um caminho de dispositivo, um nome para contentores ou ambos.",
+    "remove": "Remover",
+    "removeName": "Remover {{name}}",
+    "add": "Adicionar uma GPU",
+    "save": "Guardar as GPU",
+    "saved": "GPU guardadas. As novas sessões usam-nas.",
+    "full": "Um perfil aceita no máximo {{max}}.",
+    "fix": "Corrija a lista para a guardar."
   }
 }

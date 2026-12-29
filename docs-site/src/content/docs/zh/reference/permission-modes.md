@@ -29,7 +29,7 @@ description: 会话可以使用的权限，每种权限交给 Claude Code、Code
 <!-- permission-table:start -->
 | 权限 | 作用 | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
-| **只读**<br>`read-only` | 读取和规划。拒绝一切更改。 | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
+| **只读**<br>`read-only` | 读取和规划。拒绝一切更改。 | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode default` |
 | **受监督**<br>`supervised` | 在每个非读取操作之前询问。 | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **自动接受编辑**<br>`auto-accept-edits` | 无需询问即可读取和编辑文件。其他一切都会询问。 | `--permission-mode acceptEdits` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **编辑文件并运行命令**（默认）<br>`edits-and-commands` | 无需询问即可读取、编辑文件并运行命令。其他工具被拒绝。 | `--permission-mode dontAsk`, `--allowedTools Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,Read,TodoWrite,Write` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
@@ -51,3 +51,5 @@ description: 会话可以使用的权限，每种权限交给 Claude Code、Code
   比如 Codex 上的“自动接受编辑”或完全访问，并不表示会询问你：由 Olivares AI 作答。
 - **Codex 的沙箱**，是表中在 Codex 能够运行它的主机上显示的那个。在无法运行的主机上，Olivares AI
   会自己限制会话，并在不带 Codex 自有沙箱的情况下启动 Codex；表中不会显示这一点。
+- **Antigravity** 没有自己的只读模式，因此在“只读”下它的单元格也是 `mode default`。Olivares AI 会拒绝它
+  请求的更改，会话也无法写入自己的文件夹。

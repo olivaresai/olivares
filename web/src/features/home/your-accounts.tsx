@@ -11,7 +11,7 @@
 // owner, through the tool's own sign-in on the account's routes
 // (/provider-accounts/{ref}/sign-in), and signed out the same way (/sign-out): nobody
 // else can. A server that cannot keep the login apart from other people's says so.
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, KeySquare, Plus, Settings, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -19,7 +19,7 @@ import {
   EditionRefusalNote,
   QueryErrorState,
 } from '@/components/layout/query-error-state'
-import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
+import { BoxedListRow } from '@/components/ui/boxed-list'
 import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
 import { Meter } from '@/components/ui/meter'
@@ -62,6 +62,7 @@ import { askedIn } from '@/lib/auth/asked-in'
 import { useAuth } from '@/lib/auth/context'
 import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
+import { HomeBox, HomeRows } from './home-box'
 import './i18n'
 
 function useInBusinessEdition(): boolean {
@@ -139,12 +140,29 @@ function AddKeyLink({ driver }: { driver: string }) {
   )
 }
 
+/** The accounts of one tool, one after the other: a person with two of Codex reads Codex once, with
+ * both under it. The tools keep the order their first account has in the list. */
+function byTool(own: ProviderAccountDTO[]): ProviderAccountDTO[] {
+  const drivers = [...new Set(own.map((a) => a.driver))]
+  return drivers.flatMap((d) => own.filter((a) => a.driver === d))
+}
+
+/** The accounts that share their tool with another one of the person's: the tool's name alone does
+ * not say which of them a control is for. */
+const sharesTool = (a: ProviderAccountDTO, own: ProviderAccountDTO[]) =>
+  own.some((o) => o.driver === a.driver && o.account_ref !== a.account_ref)
+
 function AccountRow({
   account,
+  own,
   tenant,
+  follows = false,
 }: {
   account: ProviderAccountDTO
+  own: ProviderAccountDTO[]
   tenant: string | null
+  /** The row above is an account of the same tool: its mark and name stand for this one too. */
+  follows?: boolean
 }) {
   const { t } = useTranslation(['home', 'firstHour'])
   const inBusiness = useInBusinessEdition()
@@ -238,14 +256,24 @@ function AccountRow({
     !account.identity &&
     !onKey &&
     runsOnKeyOnly(account.driver)
+  // Under another account of its tool the row is its state alone; one that still waits for its
+  // sign-in has no state line, so it keeps the name.
+  const continues = follows && !(signIn && !signedIn)
   return (
     <BoxedListRow
       role="listitem"
+      continues={continues}
       className="flex-wrap items-center gap-x-2.5 gap-y-1.5"
     >
-      <ToolMark driver={account.driver} />
+      <ToolMark
+        driver={account.driver}
+        size="base"
+        className={continues ? 'invisible' : undefined}
+      />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium text-text">
+        <span
+          className={continues ? 'sr-only' : 'truncate font-medium text-text'}
+        >
           {toolName(account.driver)}
         </span>
         {signedIn ? (
@@ -308,7 +336,9 @@ function AccountRow({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={t('accounts.settingsFor', {
-                      tool: toolName(account.driver),
+                      tool: sharesTool(account, own)
+                        ? `${toolName(account.driver)}, ${account.display_name || account.name}`
+                        : toolName(account.driver),
                     })}
                     onClick={() => setSettings(true)}
                   >
@@ -430,9 +460,9 @@ function ToolWithoutAccount({ driver }: { driver: string }) {
     return (
       <div
         role="listitem"
-        className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-line px-2.5 py-2"
+        className="flex min-w-0 flex-wrap items-center gap-2 rounded-tile border border-line px-2.5 py-2"
       >
-        <ToolMark driver={driver} />
+        <ToolMark driver={driver} size="base" />
         <span className="min-w-0 flex-1 truncate text-body font-medium text-text">
           {toolName(driver)}
         </span>
@@ -445,9 +475,9 @@ function ToolWithoutAccount({ driver }: { driver: string }) {
   return (
     <div
       role="listitem"
-      className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-line px-2.5 py-2"
+      className="flex min-w-0 flex-wrap items-center gap-2 rounded-tile border border-line px-2.5 py-2"
     >
-      <ToolMark driver={driver} />
+      <ToolMark driver={driver} size="base" />
       <span className="min-w-0 flex-1 truncate text-body font-medium text-text">
         {toolName(driver)}
       </span>
@@ -477,7 +507,6 @@ function ToolWithoutAccount({ driver }: { driver: string }) {
 
 export function YourAccounts() {
   const { t } = useTranslation(['home', 'errors'])
-  const headingId = useId()
   const { activeTenant, principal } = useAuth()
   const { epoch } = useAuthBoundary()
   const qc = useQueryClient()
@@ -528,8 +557,8 @@ export function YourAccounts() {
     ...(list.data?.disabled ?? []),
     ...(list.data?.retired ?? []),
   ]
-  const own = all.filter(
-    (a) => !!a.owner_id && a.owner_id === principal?.user_id,
+  const own = byTool(
+    all.filter((a) => !!a.owner_id && a.owner_id === principal?.user_id),
   )
   // "None of your own" is said only of a whole list; a retired one is not one they can
   // use, and Create my account makes a new one (the retired ones stay listed). Nor before
@@ -575,13 +604,7 @@ export function YourAccounts() {
         : ''
 
   return (
-    <section aria-labelledby={headingId}>
-      <h2
-        id={headingId}
-        className="mb-1.5 text-heading font-semibold text-text"
-      >
-        {t('accounts.title')}
-      </h2>
+    <HomeBox title={t('accounts.title')}>
       {list.isError ? (
         // A failed read is not a missing account, and the two never look alike. A
         // refusal is not a failure either: it says who can grant it, no Retry.
@@ -592,73 +615,83 @@ export function YourAccounts() {
           retry={() => void list.refetch()}
         />
       ) : list.isPending ? (
-        <div role="status">
+        <div role="status" className="px-4 pb-4">
           <span className="sr-only">{t('accounts.loading')}</span>
           <Skeleton className="h-10 w-full" />
         </div>
       ) : none ? (
-        <Notice tone="warn" icon={<UserRound />}>
-          <p>{t('accounts.none', { tool: toolName(tool!) })}</p>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="mt-2"
-            disabled={create.isPending}
-            onClick={makeAccount}
-          >
-            {t('accounts.create')}
-          </Button>
-          {!create.isError || failure?.isStepUpRequired ? null : edition ? (
-            <EditionRefusalNote refusal={edition} className="mt-2" />
-          ) : (
-            <p role="alert" className="mt-2 text-danger">
-              {admission ? (
-                <>
-                  <span className="block">
-                    {t('errors:tenantAdmission.title')}
-                  </span>
-                  <span className="block">
-                    {t('errors:tenantAdmission.description')}
-                  </span>
-                </>
-              ) : policy ? (
-                t('errors:forbidden.deniedByPolicy', { policy })
-              ) : (
-                t(refused || 'accounts.createFailed', {
-                  tool: toolName(tool!),
-                })
-              )}
-            </p>
-          )}
-          {own.length > 0 ? (
-            <BoxedList
-              role="list"
-              aria-label={t('accounts.title')}
+        <div className="px-4 pb-4">
+          <Notice tone="warn" icon={<UserRound />}>
+            <p>{t('accounts.none', { tool: toolName(tool!) })}</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
               className="mt-2"
+              disabled={create.isPending}
+              onClick={makeAccount}
             >
-              {own.map((a) => (
-                <AccountRow
-                  key={a.account_ref}
-                  account={a}
-                  tenant={activeTenant}
-                />
-              ))}
-            </BoxedList>
-          ) : null}
-        </Notice>
+              {t('accounts.create')}
+            </Button>
+            {!create.isError || failure?.isStepUpRequired ? null : edition ? (
+              <EditionRefusalNote refusal={edition} className="mt-2" />
+            ) : (
+              <p role="alert" className="mt-2 text-danger">
+                {admission ? (
+                  <>
+                    <span className="block">
+                      {t('errors:tenantAdmission.title')}
+                    </span>
+                    <span className="block">
+                      {t('errors:tenantAdmission.description')}
+                    </span>
+                  </>
+                ) : policy ? (
+                  t('errors:forbidden.deniedByPolicy', { policy })
+                ) : (
+                  t(refused || 'accounts.createFailed', {
+                    tool: toolName(tool!),
+                  })
+                )}
+              </p>
+            )}
+            {own.length > 0 ? (
+              <HomeRows
+                role="list"
+                aria-label={t('accounts.title')}
+                className="mt-2"
+              >
+                {own.map((a, i) => (
+                  <AccountRow
+                    key={a.account_ref}
+                    account={a}
+                    own={own}
+                    tenant={activeTenant}
+                    follows={own[i - 1]?.driver === a.driver}
+                  />
+                ))}
+              </HomeRows>
+            ) : null}
+          </Notice>
+        </div>
       ) : (
-        <BoxedList role="list" aria-label={t('accounts.title')}>
-          {own.map((a) => (
-            <AccountRow key={a.account_ref} account={a} tenant={activeTenant} />
+        <HomeRows role="list" aria-label={t('accounts.title')}>
+          {own.map((a, i) => (
+            <AccountRow
+              key={a.account_ref}
+              account={a}
+              own={own}
+              tenant={activeTenant}
+              follows={own[i - 1]?.driver === a.driver}
+            />
           ))}
-        </BoxedList>
+        </HomeRows>
       )}
       {missing.length > 0 ? (
         // The tools not connected yet, folded: one line until the person asks for them,
         // then a compact grid of marks, each with its one Sign in.
-        <details className="group mt-2 rounded-card bg-surface shadow-[var(--shadow-card)]">
-          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-card px-4 py-2.5 text-body font-medium text-text focus-ring hover:bg-hover [&::-webkit-details-marker]:hidden">
+        <details className="group border-t border-line">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2.5 text-body font-medium text-text focus-ring hover:bg-hover [&::-webkit-details-marker]:hidden">
             <Plus aria-hidden className="size-4 text-text-2" />
             <span className="flex-1">{t('accounts.connectAnother')}</span>
             <span className="text-caption text-text-2 tabular-nums">
@@ -672,7 +705,7 @@ export function YourAccounts() {
           <div
             role="list"
             aria-label={t('accounts.otherTools')}
-            className="grid grid-cols-1 gap-2 px-3 pb-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
+            className="grid grid-cols-1 gap-2 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"
           >
             {missing.map((d) => (
               <ToolWithoutAccount key={d} driver={d} />
@@ -680,6 +713,6 @@ export function YourAccounts() {
           </div>
         </details>
       ) : null}
-    </section>
+    </HomeBox>
   )
 }

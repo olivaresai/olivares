@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE SIDE PANE HAS TABS: Agents, Changes, Files, Preview, Activity (Claude Code and
-// Codex), Details, then whatever a build registers.
+// THE SIDE PANE HAS TABS: Agents, Changes, Files, Preview, Results (a person without Git),
+// Activity (Claude Code and Codex), Details, then whatever a build registers.
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
@@ -370,6 +370,52 @@ describe('the side pane tabs', () => {
     expect(await screen.findByTestId('changes-block')).toBeInTheDocument()
     expect(screen.queryByTestId('context-details')).toBeNull()
     expect(onPanel).toHaveBeenCalledWith('changes')
+  })
+
+  it('Changes puts what changed first, then the commit and its push', async () => {
+    ops.gitStatus.mockResolvedValue({
+      branch: 'main',
+      branches: ['main'],
+      writable: true,
+      files: [],
+      truncated: false,
+    })
+    renderPane({
+      resolution: resolution([{ ...RUN, workspace_path: '/work' }]),
+      panel: 'changes',
+    })
+    const git = await screen.findByTestId('session-git')
+    expect(
+      screen.getByTestId('changes-block').compareDocumentPosition(git) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  // The tab is chosen when the pane opens: a file written later is counted on Changes and
+  // never takes the tab a person is reading.
+  it('stays on the tab it opened on when the session changes its first file', async () => {
+    const client = createTestQueryClient()
+    renderIntel(
+      <SessionContextPane
+        resolution={resolution()}
+        evidence="checks"
+        onExpandEvidence={() => {}}
+      />,
+      { queryClient: client },
+    )
+    await screen.findByTestId('session-context')
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.getByRole('radio', { name: 'Details' })).toBeChecked()
+    ops.changes.mockResolvedValue({
+      folder: 'main',
+      files: [{ path: 'a.txt', size: 1, modified_at: '2026-11-10T10:00:00Z' }],
+      truncated: false,
+    })
+    await act(() => client.invalidateQueries())
+    expect(
+      await screen.findByRole('radio', { name: 'Changes 1' }),
+    ).not.toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Details' })).toBeChecked()
   })
 
   it('Preview shows the app the session serves, and asks for its ports only once opened', async () => {
@@ -833,6 +879,9 @@ describe('the side pane tabs', () => {
     expect(rows[0]).toHaveTextContent('Find the callers')
     expect(rows[0]).toHaveTextContent('Three callers, all in core.')
     expect(rows[1]).toHaveTextContent('Write the test')
+    // The tree the conversation and the Agents tab draw, with no card around it.
+    expect(within(agents).getByRole('tree')).toBeInTheDocument()
+    expect(agents.querySelector('[data-slot="boxed-list"]')).toBeNull()
     expect(
       within(agents).getByText('1 of 2 finished · Σ 1,200 tokens'),
     ).toBeVisible()
@@ -976,7 +1025,7 @@ describe('Context: the changes in the folder', () => {
       name: 'Commit changes',
     })
     expect(commit.className).not.toMatch(/bg-accent/)
-    expect(commit.className).toMatch(/bg-active/)
+    expect(commit.className).toMatch(/bg-tile/)
     expect(
       within(block).getByRole('button', { name: 'View diff' }),
     ).toBeInTheDocument()
@@ -1420,6 +1469,16 @@ describe('Journey 6 member portal (without sessions:git:write)', () => {
 
       const resultsTab = await screen.findByRole('radio', { name: /^Results/ })
       expect(resultsTab).toBeChecked()
+      // The pane opens on it, and it keeps its place after the session's own four.
+      await waitFor(() =>
+        expect(tabs()).toEqual([
+          'Agents',
+          'Files',
+          'Preview',
+          'Results 1',
+          'Details',
+        ]),
+      )
       expect(screen.queryByRole('radio', { name: /^Changes/ })).toBeNull()
 
       const resultsList = await screen.findByRole('list', {

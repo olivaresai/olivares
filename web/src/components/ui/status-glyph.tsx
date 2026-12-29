@@ -1,24 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { Check, X } from 'lucide-react'
 import type { HTMLAttributes } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/utils'
-import { StatusChip, StatusDot, type StatusTone } from './status-chip'
+import {
+  StatusChip,
+  StatusShape,
+  type Status as ShapeStatus,
+} from './status-chip'
+
+/** The states of any work. Only a session sleeps, and its own chip says so (session-status.tsx). */
+export type Status = Exclude<ShapeStatus, 'asleep'>
 
 /**
- * StatusGlyph — the localized work-state wrapper around the shared dot chip.
+ * StatusGlyph — a state of work with its localized word, drawn by the shared shape.
  *
  * ⛔ IT ALWAYS RENDERS ITS WORD. Beside the shape by default; with `showLabel={false}` the
  *    shape is an image whose accessible name is the word. Color never carries a status
  *    alone. A blank word, or a status the component has no word for, throws at render.
- *
- * The working dot is a solid green dot; the word still says "Working" (C2-DESIGN §3).
  */
-export type Status =
-  'working' | 'needs-you' | 'done' | 'failed' | 'paused' | 'idle'
-
 const WORD_KEY: Record<Status, string> = {
   working: 'ui.status.working',
   'needs-you': 'ui.status.needsYou',
@@ -26,20 +27,6 @@ const WORD_KEY: Record<Status, string> = {
   failed: 'ui.status.failed',
   paused: 'ui.status.paused',
   idle: 'ui.status.idle',
-}
-
-/** Compatibility export for loading/checking callers; it uses the shared working dot. */
-export function RunningRing({ className }: { className?: string }) {
-  return <StatusDot tone="ok" className={className} />
-}
-
-const TONE: Record<Status, StatusTone> = {
-  working: 'ok',
-  'needs-you': 'need',
-  done: 'ok',
-  failed: 'bad',
-  paused: 'neutral',
-  idle: 'neutral',
 }
 
 export interface StatusGlyphProps extends Omit<
@@ -83,24 +70,14 @@ export function StatusGlyph({
         className={cn('inline-flex shrink-0 items-center', className)}
         {...props}
       >
-        {/* Without its word the shape alone tells the state: Done shares Working's
-            green, so it is a check, never the live dot; Failed would be a dot that only
-            its red tells from Paused or Not started (WCAG 1.4.1), so it is a cross. */}
-        {status === 'done' ? (
-          <Check aria-hidden strokeWidth={3} className="size-3 text-success" />
-        ) : status === 'failed' ? (
-          <X aria-hidden strokeWidth={3} className="size-3 text-bad" />
-        ) : (
-          <StatusDot tone={TONE[status]} ring={status === 'working'} />
-        )}
+        <StatusShape status={status} />
       </span>
     )
   }
 
   return (
     <StatusChip
-      tone={TONE[status]}
-      ring={status === 'working'}
+      status={status}
       data-slot="status-glyph"
       data-status={status}
       className={className}

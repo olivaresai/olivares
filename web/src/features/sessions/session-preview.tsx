@@ -96,16 +96,27 @@ export function SessionPreview({ run }: { run: RunDTO }) {
     enabled: live,
   })
   const listed = ports.data?.ports ?? []
-  const selected = port !== null && listed.includes(port) ? port : listed[0]
+  // While a page is open the box names its port, also when another server starts or that one
+  // stops listening for a moment: Reload asks for the page that is shown.
+  const selected =
+    port !== null && (src !== null || listed.includes(port)) ? port : listed[0]
+  const offered =
+    selected === undefined || listed.includes(selected)
+      ? listed
+      : [selected, ...listed]
   const open = useMutation({
     // The preview opens in the tenant Open was pressed in.
     mutationFn: ({ p, tenant }: { p: number; tenant: string | null }) =>
       agentOpsApi.openPreview(run.run_ref, p, { tenant }),
-    onSuccess: (r) => setSrc(r.url + path.replace(/^\/+/, '')),
   })
   const show = () => {
-    if (selected !== undefined)
-      open.mutate({ p: selected, tenant: activeTenant })
+    if (selected === undefined) return
+    setPort(selected)
+    open.mutate(
+      { p: selected, tenant: activeTenant },
+      // Of this press only: choosing another port drops the answer still on its way.
+      { onSuccess: (r) => setSrc(r.url + path.replace(/^\/+/, '')) },
+    )
   }
   const shown = open.data
   useEffect(() => tellPage(frame.current, annotating), [annotating])
@@ -155,109 +166,116 @@ export function SessionPreview({ run }: { run: RunDTO }) {
         </PaneNote>
       ) : (
         <>
-          {/* THE ADDRESS BAR: the port and the path, one bordered row. */}
-          <form
-            data-testid="session-preview-address"
-            className="flex min-w-0 items-center gap-1 rounded-card border border-line bg-surface py-1 ps-2.5 pe-1 shadow-[var(--shadow-card)]"
-            onSubmit={(e) => {
-              e.preventDefault()
-              show()
-            }}
-          >
-            <AppWindow aria-hidden className="size-4 shrink-0 text-text-3" />
-            <span className="font-mono text-caption text-muted-foreground">
-              localhost:
-            </span>
-            <select
-              aria-label={t('preview.port')}
-              className={selectClass}
-              value={selected}
-              onChange={(e) => {
-                setPort(Number(e.target.value))
-                setSrc(null)
-                setAnnotating(false)
+          {/* ONE FRAME, AS A BROWSER HAS: the address bar (the port and the path), then the
+              page it opened, with nothing under the bar until there is one. */}
+          <div className="flex min-w-0 flex-col divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+            <form
+              data-testid="session-preview-address"
+              className="flex min-w-0 items-center gap-1 py-1 ps-2.5 pe-1"
+              onSubmit={(e) => {
+                e.preventDefault()
+                show()
               }}
             >
-              {listed.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
-            <Input
-              aria-label={t('preview.path')}
-              className="h-8 min-w-0 flex-1 font-mono"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-            />
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              disabled={open.isPending}
-              aria-label={src ? t('preview.reload') : undefined}
-              title={t('preview.hint')}
-            >
-              {src ? <RotateCw className="size-3.5" /> : t('preview.open')}
-            </Button>
-            {src ? (
-              <Button variant="ghost" size="sm" asChild>
-                <a
-                  href={src}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={t('preview.newTab')}
-                >
-                  <ExternalLink className="size-3.5" />
-                </a>
+              <AppWindow aria-hidden className="size-4 shrink-0 text-text-3" />
+              <span className="font-mono text-caption text-muted-foreground">
+                localhost:
+              </span>
+              <select
+                aria-label={t('preview.port')}
+                className={selectClass}
+                value={selected}
+                onChange={(e) => {
+                  setPort(Number(e.target.value))
+                  setSrc(null)
+                  open.reset()
+                  setAnnotating(false)
+                }}
+              >
+                {offered.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <Input
+                aria-label={t('preview.path')}
+                className="h-8 min-w-0 flex-1 font-mono"
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={open.isPending}
+                aria-label={src ? t('preview.reload') : undefined}
+                title={t('preview.hint')}
+              >
+                {src ? <RotateCw className="size-3.5" /> : t('preview.open')}
               </Button>
+              {src ? (
+                <Button variant="ghost" size="sm" asChild>
+                  <a
+                    href={src}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={t('preview.newTab')}
+                  >
+                    <ExternalLink className="size-3.5" />
+                  </a>
+                </Button>
+              ) : null}
+            </form>
+            {src ? (
+              // Its own row: the address row has no room for it in a narrow side panel.
+              <div className="flex flex-wrap items-center gap-2 px-2.5 py-1">
+                <Button
+                  type="button"
+                  variant={annotating ? 'secondary' : 'outline'}
+                  size="sm"
+                  aria-pressed={annotating}
+                  // One element at a time: a second pick would swap the quote under a note.
+                  disabled={picked !== null || loaded !== src}
+                  onClick={() => setAnnotating((on) => !on)}
+                  offlineOk
+                >
+                  <MousePointerClick aria-hidden className="size-3.5" />
+                  {t('preview.annotate')}
+                </Button>
+                {annotating ? (
+                  <p
+                    role="status"
+                    className="text-caption text-muted-foreground"
+                  >
+                    {t('preview.annotating')}
+                  </p>
+                ) : null}
+              </div>
             ) : null}
-          </form>
+            {src ? (
+              <iframe
+                // Each open or reload is a new URL, so the frame loads again.
+                key={src}
+                ref={frame}
+                data-testid="session-preview-frame"
+                title={t('preview.frameTitle', { port: open.data?.port })}
+                src={src}
+                sandbox={SANDBOX}
+                referrerPolicy="no-referrer"
+                // A load ends the request; the next document must be asked again.
+                onLoad={() => {
+                  setLoaded(src)
+                  setAnnotating(false)
+                }}
+                className="h-96 w-full bg-background"
+              />
+            ) : null}
+          </div>
           {open.isError ? (
             <p role="alert" className="text-caption text-danger">
               {open.error.message || t('preview.openError')}
             </p>
-          ) : null}
-          {src ? (
-            // Its own row: the address row has no room for it in a narrow side panel.
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant={annotating ? 'secondary' : 'outline'}
-                size="sm"
-                aria-pressed={annotating}
-                // One element at a time: a second pick would swap the quote under a note.
-                disabled={picked !== null || loaded !== src}
-                onClick={() => setAnnotating((on) => !on)}
-                offlineOk
-              >
-                <MousePointerClick aria-hidden className="size-3.5" />
-                {t('preview.annotate')}
-              </Button>
-              {annotating ? (
-                <p role="status" className="text-caption text-muted-foreground">
-                  {t('preview.annotating')}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          {src ? (
-            <iframe
-              // Each open or reload is a new URL, so the frame loads again.
-              key={src}
-              ref={frame}
-              data-testid="session-preview-frame"
-              title={t('preview.frameTitle', { port: open.data?.port })}
-              src={src}
-              sandbox={SANDBOX}
-              referrerPolicy="no-referrer"
-              // A load ends the request; the next document must be asked again.
-              onLoad={() => {
-                setLoaded(src)
-                setAnnotating(false)
-              }}
-              className="h-96 w-full rounded-card border border-line bg-background"
-            />
           ) : null}
           <PassageNotes
             to={run}

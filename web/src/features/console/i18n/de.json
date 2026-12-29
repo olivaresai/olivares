@@ -179,6 +179,7 @@
     "modulesOff_one": "Ihr Plan umfasst {{names}}, auf diesem Server ausgeschaltet.",
     "modulesOff_other": "Ihr Plan umfasst {{names}}, auf diesem Server ausgeschaltet.",
     "modulesOffLink": "In Einstellungen › Module einschalten",
+    "modulesWaiting": "Eingeschaltet und ab dem nächsten Start der Engine in Betrieb: {{names}}.",
     "key": {
       "title": "Mit Ihrem Aktivierungsschlüssel aktivieren",
       "description": "Fügen Sie den Aktivierungsschlüssel aus Ihrer Lizenz-E-Mail oder dem Kundenportal ein. Ein Klick prüft die Lizenz und wechselt diesen Server auf die gebuchte Edition.",
@@ -228,6 +229,12 @@
           "failed": "Editionswechsel fehlgeschlagen."
         }
       }
+    },
+    "events": {
+      "title": "Ereignisse werden innerhalb dieses Servers zugestellt, nicht über NATS",
+      "expired": "NATS ist konfiguriert, aber die Lizenz auf diesem Server ist abgelaufen. Erneuern Sie sie und starten Sie dann den Server neu.",
+      "none": "NATS ist konfiguriert, aber auf diesem Server gibt es keine Lizenz. Installieren Sie eine und starten Sie dann den Server neu.",
+      "restart": "NATS ist konfiguriert, wird von diesem Server aber nicht verwendet. Starten Sie den Server neu, damit Ereignisse über NATS zugestellt werden."
     }
   },
   "people": {
@@ -236,7 +243,6 @@
     "pendingCaption": "Einladungen, die auf Annahme warten. Der einmalig nutzbare Link legt das Passwort fest und aktiviert das Konto.",
     "email": "E-Mail",
     "role": "Rolle",
-    "expires": "Läuft ab",
     "revoke": "Widerrufen",
     "revokeTitle": "Einladung widerrufen",
     "revokeBody": "Der Einladungslink für {{email}} funktioniert ab sofort nicht mehr.",
@@ -246,7 +252,8 @@
     "resendFailed": "Die Einladung konnte nicht zugestellt werden.",
     "newLink": "Neuer Link",
     "newLinkTitle": "Neuer Einladungslink",
-    "newLinkNote": "Der zuvor erstellte Link funktioniert nicht mehr."
+    "newLinkNote": "Der zuvor erstellte Link funktioniert nicht mehr.",
+    "until": "Link gilt bis {{date}}"
   },
   "members": {
     "title": "Aktive Mitglieder",
@@ -256,31 +263,25 @@
     "noneHint": "Personen erscheinen hier, wenn Sie sie hinzufügen, oder nach ihrer ersten Anmeldung über Ihren Identitätsanbieter.",
     "user": "Benutzer",
     "groups": "Gruppen",
-    "status": "Status",
     "action": "Aktion",
     "ssoOnly": "Single Sign-On",
     "ssoAccountPassword": "Diese Person meldet sich über das Single Sign-On der Organisation an, daher kann kein Passwort für sie festgelegt werden.",
     "ownCredentialsPassword": "Diese Person hat bereits eine eigene Anmeldung, daher kann kein Passwort für sie festgelegt werden. Laden Sie sie stattdessen ein.",
     "alreadyMemberPassword": "Diese Person ist bereits Mitglied, daher kann hier kein Passwort für sie festgelegt werden. Für ein neues Passwort setzen Sie es in ihrer Zeile unter Personen zurück.",
-    "signIn": "Anmeldung",
-    "sessions": "Sitzungen",
     "lastActive": "Zuletzt aktiv",
     "neverActive": "Nie angemeldet",
     "password": "Passwort",
-    "invited": "Ausstehende Einladung",
     "externalManagedNotice": "Vom IdP bereitgestellte Konten können nach einer lokalen Aktivierung oder Deaktivierung vom Identitätsanbieter wieder abgeglichen werden.",
     "idpManagedConfirm": "Dieses Konto wird von einem IdP bereitgestellt. Der IdP kann den aktiven Status bei der nächsten Synchronisierung wieder abgleichen.",
     "noGroups": "Keine Gruppen",
     "rolesSummary": {
       "title": "Rollen",
       "caption": "Was jede Rolle darf.",
-      "role": "Rolle",
-      "can": "Was sie darf",
       "sentences": {
         "owner": "Alles, was eine Administratorin oder ein Administrator darf, und andere Eigentümer ändern oder entfernen.",
         "admin": "Fügt Personen hinzu und entfernt sie, ändert ihre Rollen und die Einstellungen dieser Organisation.",
         "editor": "Startet Sitzungen und arbeitet mit Werkzeugen und Ordnern.",
-        "member": "Arbeitet in den Ordnern, die ihr zugewiesen sind, über Sitzungen und den Dateibrowser. Kein Terminal, kein Git, keine organisationsweiten Lesezugriffe.",
+        "member": "Arbeitet in den Ordnern, die ihr zugewiesen sind, über Sitzungen und den Dateibrowser. Kein Terminal, kein Git, keine organisationsweiten Lesezugriffe. Hinterlegt eigene API-Schlüssel für bekannte Anbieter.",
         "viewer": "Liest nur. Ändert nichts."
       }
     },
@@ -336,13 +337,13 @@
     "passwordReset": "Passwort zurücksetzen",
     "passwordResetLabel": "Passwort von {{email}} zurücksetzen",
     "passwordResetTitle": "Passwort dieses Mitglieds zurücksetzen?",
-    "passwordResetBody": "{{email}} meldet sich mit dem vorläufigen Passwort an, das Sie weitergeben, und wählt sofort ein eigenes. Alle Sitzungen dieser Person enden jetzt.",
+    "passwordResetBody": "{{email}} meldet sich mit dem vorläufigen Passwort an, das Sie weitergeben, und wählt sofort ein eigenes. Das Zurücksetzen entfernt auch die Passkeys, Authenticator-Apps und Wiederherstellungscodes dieser Person, die sie neu einrichtet, und beendet alle ihre Sitzungen.",
     "passwordResetField": "Vorläufiges Passwort",
     "passwordResetHint": "Mindestens {{n}} Zeichen. Geben Sie es der Person selbst.",
     "passwordResetShownOnce": "Nur jetzt sichtbar: Kopieren Sie es und geben Sie es der Person.",
     "passwordResetGenerate": "Erzeugen",
     "passwordResetCopy": "Kopieren",
-    "passwordResetDone": "Passwort zurückgesetzt. {{email}} wählt bei der nächsten Anmeldung ein eigenes.",
+    "passwordResetDone": "Passwort zurückgesetzt; Passkeys, Authenticator-Apps und Wiederherstellungscodes entfernt. {{email}} wählt bei der nächsten Anmeldung ein eigenes Passwort.",
     "passwordResetSso": "Diese Person meldet sich über das Single Sign-on der Organisation an; ihr Passwort wird dort zurückgesetzt, nicht hier.",
     "passwordResetOwnCredentials": "Die Anmeldung dieser Person gehört ihr selbst, nicht dieser Organisation; ihr Passwort kann hier nicht zurückgesetzt werden.",
     "passwordResetOwn": "Ihr eigenes Passwort ändern Sie im Menü Konto mit „Passwort ändern“.",
@@ -368,13 +369,13 @@
     "reactivatedToast": "Entsperrt: {{n}}",
     "footTotal": "Mitglieder: {{n}}",
     "footState": "{{state}}: {{n}}",
-    "footShown": "Angezeigt: {{n}}"
+    "footShown": "Angezeigt: {{n}}",
+    "signIns_one": "jetzt {{count}} Anmeldung",
+    "signIns_other": "jetzt {{count}} Anmeldungen"
   },
   "superadmins": {
     "title": "Administratoren der Installation",
     "caption": "Konten, die die gesamte Installation verwalten. Das Deaktivieren meldet das Konto ab und widerruft seine Tokens; nichts wird gelöscht, und das letzte kann nicht deaktiviert werden.",
-    "statusHeader": "Status",
-    "active": "Aktiv",
     "inactive": "Deaktiviert",
     "enable": "Aktivieren",
     "disable": "Deaktivieren",
@@ -1077,7 +1078,8 @@
       "write": "Schreiben",
       "admin": "Verwalten",
       "notDeclared": "Von keinem eingebundenen Modul deklariert: {{perm}}",
-      "excludeAria": "{{perm}} ausschließen"
+      "excludeAria": "{{perm}} ausschließen",
+      "ownVendorKey": "Eigene API-Schlüssel für bekannte Anbieter"
     }
   },
   "granular": {

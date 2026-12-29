@@ -176,7 +176,7 @@ func TestProviderSessionNoPresetUsesLivePolicy(t *testing.T) {
 
 // Each permission's one-sentence summary (modules/sessions/permission_modes.go) is what
 // every tool gets. Claude Code answers through its hook; Codex, OpenCode, Grok Build and
-// Gemini CLI through their native approvals. Codex never asks before a read.
+// Antigravity through their native approvals. Codex never asks before a read.
 func TestPermissionSummariesHoldForEveryTool(t *testing.T) {
 	const allow, ask, refuse = "allow", "ask", "deny"
 	words := []struct{ name, read, edit, command, other string }{
@@ -208,7 +208,7 @@ func TestPermissionSummariesHoldForEveryTool(t *testing.T) {
 		}
 		return intent
 	}
-	for _, driver := range []string{"claude", "codex", "opencode", "grok", "gemini"} {
+	for _, driver := range []string{"claude", "codex", "opencode", "grok", "antigravity"} {
 		t.Run(driver, func(t *testing.T) {
 			h := newHarness(t)
 			tenant := model.TenantID(h.tenantA)

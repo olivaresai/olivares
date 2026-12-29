@@ -48,11 +48,22 @@ vi.mock('@/features/identity/inventory-roster', () => ({
     <p>The identity inventory, with its filters and detail</p>
   ),
 }))
-const build = vi.hoisted(() => ({ community: false as boolean | undefined }))
-vi.mock('@/lib/hooks/use-server-info', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/hooks/use-server-info')>()),
-  useCommunityBuild: () => build.community,
+const build = vi.hoisted(() => ({
+  community: false as boolean | undefined,
+  roles: undefined as string[] | undefined,
 }))
+vi.mock('@/lib/hooks/use-server-info', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/hooks/use-server-info')>()
+  return {
+    ...actual,
+    useCommunityBuild: () => build.community,
+    useServerInfo: () => {
+      const info = actual.useServerInfo()
+      return build.roles ? { ...info, data: { roles: build.roles } } : info
+    },
+  }
+})
 // Exercise the Community composition even when the tests are assembled into a paid tree.
 vi.mock('@/features/extensions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/extensions')>()
@@ -111,11 +122,14 @@ vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
 )
 
-/** The queue's rows (each one a button that opens the request beside the queue). */
+/** The queue's rows (each one a button that opens the request under it). */
 const queueRows = () =>
   screen
     .getAllByRole('button')
     .filter((b) => b.hasAttribute('data-approval-row'))
+/** The item a row is in: the row and, while it is open, the request under it. */
+const itemOf = (row: HTMLElement) =>
+  row.closest('[role="listitem"]') as HTMLElement
 
 const pendingApproval: ApprovalDTO = {
   id: 'a1',
@@ -148,6 +162,7 @@ const escalatedApproval: ApprovalDTO = {
 beforeEach(() => {
   authState.can = () => true
   build.community = false
+  build.roles = undefined
   authState.principal = null
   for (const fn of Object.values(api)) fn.mockReset()
   toast.success.mockReset()
@@ -208,7 +223,7 @@ describe('GovernanceView — approval queue (HITL)', () => {
     await waitFor(() => expect(queueRows()).toHaveLength(2))
     const [first, second] = queueRows()
     for (const row of [first, second]) {
-      expect(within(row).getByText(ROW_REASON)).toBeInTheDocument()
+      expect(within(itemOf(row)).getAllByText(ROW_REASON)[0]).toBeVisible()
       // The engine's action names stay behind Details, never in the row.
       expect(within(row).queryByText('deploy.release')).toBeNull()
       expect(within(row).queryByText('data.purge')).toBeNull()
@@ -221,7 +236,7 @@ describe('GovernanceView — approval queue (HITL)', () => {
     const details = within(panel).getByText('user:u-7').closest('details')!
     expect(details).not.toHaveAttribute('open')
     // escalated request carries the warning badge.
-    expect(within(second).getByText('Escalated')).toBeInTheDocument()
+    expect(within(itemOf(second)).getByText('Escalated')).toBeInTheDocument()
   })
 
   it('an approval that expired says so with its stored time, never "—"', async () => {
@@ -461,6 +476,59 @@ describe('PolicyEditorDialog — typed spec, no secret value, audited', () => {
     })
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  // An enabled rule applies from its save: the form first says what it would match.
+  it('tests a deny rule before it is saved, and saves nothing', async () => {
+    const catalog = vi.spyOn(consoleApi, 'rbacCatalog').mockResolvedValue({
+      permissions: ['governance:policy:admin', 'governance:policy:read'],
+    } as never)
+    renderWithProviders(<PolicyEditorDialog open onOpenChange={() => {}} />)
+    await userEvent.type(screen.getByLabelText(/^name/i), 'no-rule-changes')
+    await userEvent.click(screen.getByRole('button', { name: /add rule/i }))
+    await userEvent.type(
+      screen.getByLabelText(/^permission$/i),
+      'governance:policy:admin',
+    )
+    expect(catalog).not.toHaveBeenCalled()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Test this rule' }),
+    )
+    const result = await screen.findByRole('region', {
+      name: 'What this rule would do',
+    })
+    expect(
+      await within(result).findByText(/takes 1 permission from everyone/),
+    ).toBeInTheDocument()
+    expect(
+      within(result).getByText(/takes away the permission to change rules/),
+    ).toBeInTheDocument()
+    expect(api.createPolicy).not.toHaveBeenCalled()
+    catalog.mockRestore()
+  })
+
+  it('tests an approval rule on the requests this server already has', async () => {
+    api.listApprovals.mockResolvedValue({
+      items: [pendingApproval, { ...escalatedApproval }],
+      has_more: false,
+    })
+    renderWithProviders(<PolicyEditorDialog open onOpenChange={() => {}} />)
+    await userEvent.click(screen.getByRole('combobox'))
+    await userEvent.click(
+      await screen.findByRole('option', { name: /approval/i }),
+    )
+    await userEvent.type(screen.getByLabelText(/^name/i), 'releases')
+    await userEvent.type(
+      screen.getByLabelText(/^match action/i),
+      'deploy.release',
+    )
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Test this rule' }),
+    )
+    expect(
+      await screen.findByText(/It matches 1 of the 2 requests read/),
+    ).toBeInTheDocument()
+    expect(api.createPolicy).not.toHaveBeenCalled()
   })
 
   // AR on 09b: a name-only save dropped min_aal, so a conditional deny became
@@ -928,11 +996,17 @@ describe('Permissions: the roles table', () => {
   const roleRows = (grid: HTMLElement) =>
     within(grid).getAllByRole('row').slice(1).map(cellsOf)
   const BUILT_IN = [
-    ['Viewer', 'Read operational data and the audit trail', '1', 'Built-in'],
+    ['Viewer', 'Read operational data', '1', 'Built-in'],
+    [
+      expect.stringMatching(/^Member.*Olivares AI Business/),
+      'Start sessions and work with the files of the folders given to them',
+      '0',
+      'Built-in',
+    ],
     ['Developer', 'The above, plus write operational data', '0', 'Built-in'],
     [
       'Admin',
-      'The above, plus tenant IAM — users, memberships, tokens, settings',
+      'The above, plus tenant IAM (users, memberships, tokens, settings), the audit trail, rules, security findings and spend',
       '2',
       'Built-in',
     ],
@@ -943,7 +1017,7 @@ describe('Permissions: the roles table', () => {
     fakeRouter.reset('/permissions?tab=policies')
     spies.push(
       vi.spyOn(consoleApi, 'rbacCatalog').mockResolvedValue({
-        builtin_roles: ['viewer', 'editor', 'admin', 'owner'],
+        builtin_roles: ['viewer', 'member', 'editor', 'admin', 'owner'],
       } as never),
       vi.spyOn(consoleApi, 'listMembers').mockResolvedValue({
         items: [
@@ -979,6 +1053,15 @@ describe('Permissions: the roles table', () => {
       ...BUILT_IN,
       ['Billing reviewer', 'Starts from Viewer', '—', 'Custom'],
     ])
+  })
+
+  it('names no edition beside Member on a server that gives the role', async () => {
+    build.roles = ['viewer', 'member', 'editor', 'admin', 'owner']
+    renderWithProviders(<GovernanceView />)
+    const grid = await screen.findByRole('grid', { name: 'Roles' })
+    await within(grid).findByText('Billing reviewer')
+    expect(within(grid).getByText('Member')).toBeVisible()
+    expect(within(grid).queryByText('Olivares AI Business')).toBeNull()
   })
 
   it('counts people only for a person who may read them', async () => {
@@ -1023,11 +1106,16 @@ describe('Permissions: the roles table', () => {
     ).toBeInTheDocument()
     const grid = within(roles).getByRole('grid', { name: 'Roles' })
     expect(roleRows(grid).map((cells) => cells.slice(0, 3))).toEqual([
-      ['Viewer', 'Read operational data and the audit trail', '—'],
+      ['Viewer', 'Read operational data', '—'],
+      [
+        expect.stringMatching(/^Member.*Olivares AI Business/),
+        'Start sessions and work with the files of the folders given to them',
+        '—',
+      ],
       ['Developer', 'The above, plus write operational data', '—'],
       [
         'Admin',
-        'The above, plus tenant IAM — users, memberships, tokens, settings',
+        'The above, plus tenant IAM (users, memberships, tokens, settings), the audit trail, rules, security findings and spend',
         '—',
       ],
       ['Owner', 'All permissions within the tenant', '—'],

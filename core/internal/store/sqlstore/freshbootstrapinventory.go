@@ -503,6 +503,7 @@ func buildManagedObjectSet(
 		{"core v19 finops custody control", dia.FinOpsCustodyControlStmts()},
 		{"core v36 audit_action_occurred_index", coreAuditActionTimeIndexMigration(dia).Stmts},
 		{"core v37 recording frame release", dia.RecordingFrameReleaseStmts()},
+		{"core v40 agents_external_id_index", coreAgentExternalIDIndexMigration(dia).Stmts},
 		{"guard metadata ACL", dia.GuardMetadataACLStmts()},
 		{"append-only ACL", dia.AppendOnlyACLStmts(reg.appendOnlyTables())},
 	} {

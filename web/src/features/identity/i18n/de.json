@@ -92,7 +92,7 @@
       "aal2": "Single Sign-on mit zweitem Faktor",
       "aal3": "Passkey oder Sicherheitsschlüssel"
     },
-    "unenrolled": "Für Ihr Konto ist noch kein Passkey registriert. Registrieren Sie im Tab „Privilegierte Anmeldung“ einen Passkey auf Ihrem Gerät oder einen Sicherheitsschlüssel und authentifizieren Sie sich danach.",
+    "unenrolled": "Für Ihr Konto ist noch kein Passkey registriert. Registrieren Sie unter „Einstellungen › Anmeldung“ einen Passkey auf Ihrem Gerät oder einen Sicherheitsschlüssel und authentifizieren Sie sich danach.",
     "unenrolledInline": "Für Ihr Konto ist noch kein Passkey registriert. Registrieren Sie unten einen.",
     "enrollHint": "Registrieren Sie Ihren ersten Passkey auf diesem Gerät oder einem Sicherheitsschlüssel. Die Registrierung allein authentifiziert die Sitzung nicht und schließt die ausstehende Aktion nicht ab.",
     "passkeyName": "Passkey-Name",
@@ -203,7 +203,13 @@
     "baseUrl": "SCIM-Basis-URL",
     "issue": "Token für Ihren Identitätsanbieter ausstellen",
     "issueHint": "Ein Token, das an diese Organisation gebunden ist und die Rolle Administrator hat, die SCIM für Benutzer- und Gruppenänderungen braucht. Es wird einmal angezeigt: Fügen Sie es mit der Basis-URL in die SCIM-Einstellungen Ihres Identitätsanbieters ein.",
-    "issueFailed": "Das Token konnte nicht ausgestellt werden."
+    "issueFailed": "Das Token konnte nicht ausgestellt werden.",
+    "copyUrl": "SCIM-Basis-URL kopieren",
+    "tokensTitle": "Tokens, mit denen sich Ihr Identitätsanbieter verbindet",
+    "noTokens": "Kein aktives SCIM-Token: Ihr Identitätsanbieter kann sich noch nicht verbinden.",
+    "neverUsed": "Nie verwendet",
+    "revokeTitle": "Dieses SCIM-Token widerrufen?",
+    "revokeBody": "Der Identitätsanbieter, der {{name}} verwendet, kann ab sofort keine Personen und Gruppen mehr anlegen, ändern oder entfernen. Wer schon hier ist, bleibt."
   },
   "roster": {
     "label": "Nicht-menschliche und menschliche Identitäten",
@@ -413,7 +419,7 @@
     "loadFailed": "Diese Einstellung konnte nicht gelesen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
     "note": "Um einen Passkey zu verlangen, melden Sie sich hier zuerst mit Ihrem Passkey an. Um einen Authenticator-Code zu verlangen, melden Sie sich zuerst mit Ihrem Code an. Um die Prüfung auszuschalten oder abzuschwächen, bestehen Sie zuerst die aktuelle Prüfung. Eine Änderung gilt innerhalb weniger Sekunden auf jedem Server.",
     "refused": {
-      "passkey_not_enrolled": "Fügen Sie Ihrem Konto zuerst einen Passkey hinzu (Identität & Zugriff > Passkeys) und schalten Sie die Prüfung dann ein.",
+      "passkey_not_enrolled": "Fügen Sie Ihrem Konto zuerst einen Passkey hinzu (Einstellungen › Anmeldung) und schalten Sie die Prüfung dann ein.",
       "totp_sign_in_required": "Richten Sie zuerst eine Authenticator-App ein und melden Sie sich mit ihrem Code an; schalten Sie die Prüfung dann ein."
     }
   },

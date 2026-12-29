@@ -286,10 +286,14 @@ func TestAServerThatMayNotRunAToolSaysSoOnEveryRouteThatReadsItsHome(t *testing.
 			refused("the handoff's preview", r.code, r.header, r.raw)
 			var words []string
 			if tc.retryAfter != "" {
-				words = []string{busy, "the session was stopped and can be resumed"}
+				words = []string{busy}
 			}
 			r = f.post(t, "handoff", map[string]any{"provider_profile_ref": f.b})
 			refused("the handoff", r.code, r.header, r.raw, words...)
+			// This server may not start the new session, so it does not stop the source for it.
+			if state := f.stateOf(t); state != stateRunning || strings.Contains(r.raw, "was stopped") {
+				t.Errorf("the refused handoff left the session %s and answered %s, want it running", state, r.raw)
+			}
 
 			f.m.rt.dropLive(f.tenant, f.runRef)
 			if rec, err = f.m.loadRun(t.Context(), f.tenant, f.runRef); err != nil {

@@ -33,6 +33,12 @@ func AccountLogin(driver, home, configDir string) (present, known bool) {
 		return false, true
 	}
 	file := credentialFile(driver, home, []string{facts.ConfigHomeEnv + "=" + configDir})
+	switch driver {
+	case "kimi-code":
+		return kimiLogin(configDir)
+	case "grok":
+		file = filepath.Join(configDir, "auth.json")
+	}
 	if present, known = fileIn(file, configDir, home); !known || present {
 		return present, known
 	}
@@ -41,6 +47,29 @@ func AccountLogin(driver, home, configDir string) (present, known bool) {
 		return antigravityCloudLogin(configDir, home)
 	case driver == "claude" && runtime.GOOS == "darwin":
 		return false, false // Claude Code keeps its login in the macOS keychain.
+	}
+	return false, true
+}
+
+// kimiLogin is AccountLogin for Kimi Code: as its sign-in status, a token file of any name under
+// credentials/. A credentials directory that is a link out of configDir is not followed.
+func kimiLogin(configDir string) (present, known bool) {
+	root, err := os.OpenRoot(configDir)
+	if err != nil {
+		return false, errors.Is(err, fs.ErrNotExist)
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), "credentials")
+	if err != nil {
+		return false, errors.Is(err, fs.ErrNotExist)
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Size() > 0 {
+			return true, true
+		}
 	}
 	return false, true
 }

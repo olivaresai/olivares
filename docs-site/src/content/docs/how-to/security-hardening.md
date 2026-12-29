@@ -38,7 +38,7 @@ guarantees of the audit ledger are in the [security model](/explanation/security
 
 ### Sign-in and security settings
 
-Open **Settings → Sign-in and security** to see sign-in methods, the engine's
+Open **Settings → Sign-in** to see sign-in methods, the engine's
 session lifetime, the administrative step-up policy and your registered passkeys.
 The session lifetime is read-only; refreshing a session renews its expiry.
 Register or rename your passkeys and enroll an authenticator app on this page.
@@ -75,6 +75,8 @@ Collectors run on **your** infrastructure with **no inbound listener** (a pure p
 model), so they add no open ports to your production hosts. Protect and back up the
 data directory (restrictive permissions). It holds the audit signing key and TLS
 material. Keep an off-box copy of the audit public key.
+If somebody may have read this directory,
+[replace its keys](/how-to/replace-the-keys-of-a-server/).
 
 ## 2. Govern destructive actions with human-in-the-loop approvals
 

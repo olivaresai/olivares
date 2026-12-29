@@ -1,16 +1,82 @@
 ---
 title: "Начало работы в air-gapped площадке"
 description: >-
-  Разверните Olivares AI в отключённой от сети среде: перенесите проверенный
-  артефакт через разрыв (статический бинарник или подписанный bundle для кластера),
-  проверьте его офлайн, установите и достигните первой ценности с нулевым исходящим
-  трафиком.
+  Разверните Olivares AI в сети без подключения: перенесите проверенный комплект
+  Air-Gap через разрыв, проверьте его офлайн, импортируйте пакеты и инструменты и
+  получите первый результат без единого исходящего соединения.
 sidebar:
   order: 4
 ---
 
-По договору Olivares AI Enterprise компания получает сценарии развёртывания и руководство по установке для своей изолированной площадки. Olivares AI Community и Olivares AI Business могут проверить пакет автономного обновления без установки:
+Установка в изолированной сети, офлайн-пакеты обновлений, зеркало локального реестра и офлайн-аренды с внешней привязкой требуют договора Olivares AI Enterprise.
+
+Olivares AI Community и Olivares AI Business могут проверить пакет офлайн и только на чтение, показать состояние изоляции и включить через `OLIVARES_AIRGAP=1` запрет всех исходящих соединений:
 
 ```bash
+olivares airgap verify --bundle /mnt/courier/olivares-airgap-<version>-ent.tar.gz -o json
+olivares airgap status -o json
 olivares upgrade --bundle ./release-bundle --check
 ```
+
+Команды, которые есть только в Enterprise (`olivares airgap bundle`, `import`, `mirror` и `lease`), в сборках Community и Business завершаются с кодом `9` до чтения пакета и до изменения состояния.
+
+## Прежде чем отключить сеть
+
+Если ваша лицензия Olivares AI Enterprise использует политику `instance-lease-v1`, один раз выполните `olivares license connect start`, пока у сервера ещё есть доступ к сети, чтобы в `<data-dir>/connect/state.json` появилась активная привязка развёртывания. Офлайн-команды для создания привязки нет; без неё `olivares airgap lease request` завершается ошибкой `no active deployment binding in this data directory`. Без первого подключения к сети работают только договорные лицензии Enterprise, выданные без `instance-lease-v1`.
+
+## Весь путь с Enterprise
+
+1. **Соберите комплект Air-Gap на подключённом подготовительном хосте (один раз):**
+   ```bash
+   olivares airgap bundle \
+     --version <version> \
+     --set ent \
+     --ota-dir ./dist/ota \
+     --rpm-dir ./dist/packages/rpm \
+     --rpm-gpg ./dist/trust/rpm-gpg.asc \
+     --tools-dir ./dist/tools \
+     --sign-key @/secure/ota-priv.b64 \
+     --out ./olivares-airgap-<version>-ent.tar.gz
+   ```
+2. **Перенесите архив через разрыв** на носителе только для чтения или через утверждённое монтирование (например, `/mnt/courier/olivares-airgap-<version>-ent.tar.gz`; `.tar.zst` тоже подходит, если вы переносите бинарный файл Enterprise отдельно или на целевом хосте установлен `zstd`).
+3. **Скопируйте комплект в каталог с режимом `0700`, принадлежащий root, и проверьте эту копию офлайн** (ни одного сетевого вызова, ни одного изменения состояния; подходит установленный бинарный файл Community, Business или Enterprise; на сервере уже должна работать версия новее Olivares AI Server 1.0.0{/* release-fixed */}):
+   ```bash
+   sudo install -d -m 0700 /root/olivares-ent-bootstrap
+   sudo cp /mnt/courier/olivares-airgap-<version>-ent.tar.gz /root/olivares-ent-bootstrap/
+   sudo olivares airgap verify --bundle /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz
+   ```
+4. **Закрепите изолированный режим, установите лицензию Enterprise и переведите Olivares AI Server с Community на Enterprise:** извлеките бинарный файл `olivares` Enterprise из архива `ota/` этой проверенной копии `.tar.gz`, сначала запишите простую строку `OLIVARES_AIRGAP=1` в `/etc/olivares/olivares.env` (без префикса `export` и до `license install`, чтобы `olivares-entitled-repo.path` никогда не пытался обновиться по сети), установите лицензию Enterprise, затем выполните `airgap import --switch-edition --yes` от имени root:
+   ```bash
+   sudo tar --no-same-owner -xzf /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz \
+     -C /root/olivares-ent-bootstrap --wildcards '*/ota/olivares_*_linux_<arch>.tar.gz'
+   sudo sh -c 'tar --no-same-owner -xzf /root/olivares-ent-bootstrap/*/ota/olivares_*_linux_<arch>.tar.gz -C /root/olivares-ent-bootstrap olivares'
+
+   sudo grep -Eq '^[[:space:]]*OLIVARES_AIRGAP=' /etc/olivares/olivares.env \
+     || echo 'OLIVARES_AIRGAP=1' | sudo tee -a /etc/olivares/olivares.env >/dev/null
+   sudo olivares license install /mnt/courier/license.key --data-dir /var/lib/olivares
+
+   sudo /root/olivares-ent-bootstrap/olivares airgap import \
+     --bundle /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz \
+     --data-dir /var/lib/olivares \
+     --switch-edition \
+     --yes
+   sudo rm -rf /root/olivares-ent-bootstrap
+   ```
+   *(На хосте, где уже есть отдельная установка бинарного файла Enterprise, вместо этого выполните `sudo -E olivares airgap import --bundle <kit> --data-dir /var/lib/olivares --apply --yes` из этого установленного файла. Офлайн-переход отдельной установки бинарного файла Community на Enterprise не предусмотрен.)*
+5. **Убедитесь, что у работающей службы есть `OLIVARES_AIRGAP=1`, и активируйте офлайн-аренду (если она нужна):**
+   ```bash
+   olivares version
+   sudo sh -c 'tr "\0" "\n" < "/proc/$(systemctl show -p MainPID --value olivares.service)/environ"' | grep '^OLIVARES_AIRGAP='
+   sudo olivares airgap lease request --data-dir /var/lib/olivares --out - > ./lease-request.json
+   # Sign lease-request.json on your connected Enterprise portal, then return offline-lease.json:
+   sudo olivares airgap lease install --data-dir /var/lib/olivares --lease /mnt/courier/offline-lease.json
+   sudo systemctl restart olivares.service
+   sudo olivares airgap lease status --data-dir /var/lib/olivares -o json
+   sudo env OLIVARES_AIRGAP=1 olivares airgap status -o json
+   sudo journalctl --no-pager -u olivares.service _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value olivares.service)" | grep -Ei 'offline lease|instance lease changed'
+   ```
+   После `lease install` перезапустите `olivares.service`, чтобы запустились платные модули, которые были выключены при старте службы. В установках из пакета выполняйте `airgap status` через `sudo` (без него подготовленные инструменты и список отзыва показываются как отсутствующие). `lease status` проверяет аренду с доступом учётной записи, которая его запускает, а не службы; последней строкой вывода `journalctl` должна быть `instance lease changed` с `active=true`.
+
+   *(На хостах Linux с установкой из пакета и на Olivares AI Server с офлайн-арендой на TPM 2.0 добавьте drop-in для systemd, а на хостах с SELinux в режиме enforcing включите переключатель `olivares_airgap_tpm`, как описано в разделе [Установка в изолированной среде](/ru/how-to/air-gap-install/#3-external-anchored-offline-lease), чтобы `olivares.service` мог открыть `/dev/tpmrm0`.)*
+
+Полная структура пакета, зеркалирование OCI/Helm по digest (`olivares airgap mirror`), варианты FIPS/STIG и настройка `OLIVARES_TOOL_MIRROR_DIR` описаны на странице [Установка в изолированной среде](/ru/how-to/air-gap-install/). Для подключённой установки Olivares AI Community см. [руководство по одному узлу](/ru/tutorials/getting-started/single-node/).

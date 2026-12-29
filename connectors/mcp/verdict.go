@@ -356,12 +356,12 @@ func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon cano
 	// tools/list from upstream first; on failure refuse fail-closed with its own
 	// reason without calling the verifier (so no drift is stored and nothing is
 	// pinned).
-	fp, f := rs.definitionNow(ctx, c, false)
+	obs, f := rs.definitionNow(ctx, c, false)
 	if f != nil {
 		return pinBinding{}, f
 	}
-	if tv, ok := rs.pinVerifier.(ToolPinTypedVerifier); ok && tv != nil {
-		dec, verr := tv.VerifyToolPin(ctx, rs.tenant, pinTool, legacyTool, fp)
+	fp := obs.pinFP
+	applyTypedDecision := func(dec ToolPinDecision, verr error) (pinBinding, *refusal) {
 		if verr != nil {
 			return pinBinding{}, unavailable()
 		}
@@ -375,6 +375,14 @@ func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon cano
 			return pinBinding{}, rs.deny(c, "pin attestation incomplete (fail-closed)", "MCP04", http.StatusForbidden, rpcAccessDenied, "tool pin attestation unavailable")
 		}
 		return pinBinding{State: "attested", Fingerprint: dec.Pin.Fingerprint, Version: dec.Pin.Version}, nil
+	}
+	if defVerifier, ok := rs.pinVerifier.(ToolPinDefinitionVerifier); ok && defVerifier != nil && len(obs.raw) > 0 && !isStoredOnlyPinVerifier(rs.pinVerifier) {
+		dec, verr := defVerifier.VerifyToolDefinition(ctx, rs.tenant, pinTool, legacyTool, obs.raw)
+		return applyTypedDecision(dec, verr)
+	}
+	if tv, ok := rs.pinVerifier.(ToolPinTypedVerifier); ok && tv != nil {
+		dec, verr := tv.VerifyToolPin(ctx, rs.tenant, pinTool, legacyTool, fp)
+		return applyTypedDecision(dec, verr)
 	}
 	if attestor, ok := rs.pinVerifier.(ToolPinVerifyAttestor); ok && attestor != nil {
 		// Round-3: the ATOMIC decision+attestation — both produced under
@@ -445,27 +453,27 @@ func (rs *ResourceServer) pinRefused(c gatedCall, verifier any, reason string, k
 	return rs.deny(c, auditReason, "MCP04", http.StatusForbidden, rpcAccessDenied, message)
 }
 
-// definitionNow returns the fingerprint of the definition the upstream lists for the tool of
-// the call: the one remembered, unless there is none, its pages differed, or fresh asks for
+// definitionNow returns the definition the upstream lists for the tool of the call, with its
+// fingerprint: the one remembered, unless there is none, its pages differed, or fresh asks for
 // the upstream's answer.
-func (rs *ResourceServer) definitionNow(ctx context.Context, c gatedCall, fresh bool) (string, *refusal) {
+func (rs *ResourceServer) definitionNow(ctx context.Context, c gatedCall, fresh bool) (observedTool, *refusal) {
 	obs, rejReason, observed := rs.lookupObservedTool(c.tool)
 	if fresh || !observed && (rejReason == "" || rejReason == reasonPagesDiffer) {
 		if err := rs.fetchToolsListForPin(ctx, c); err != nil {
-			return "", rs.deny(c, "tool definition unavailable: "+err.Error(), "MCP04",
+			return observedTool{}, rs.deny(c, "tool definition unavailable: "+err.Error(), "MCP04",
 				http.StatusForbidden, rpcAccessDenied, "tool definition unavailable (could not read tools/list from upstream)")
 		}
 		obs, rejReason, observed = rs.lookupObservedTool(c.tool)
 	}
 	if rejReason != "" {
-		return "", rs.deny(c, "ambiguous tool definition: "+rejReason, "MCP04",
+		return observedTool{}, rs.deny(c, "ambiguous tool definition: "+rejReason, "MCP04",
 			http.StatusForbidden, rpcAccessDenied, "tool definition rejected ("+rejReason+")")
 	}
 	if !observed {
-		return "", rs.deny(c, "tool definition not advertised by upstream tools/list", "MCP04",
+		return observedTool{}, rs.deny(c, "tool definition not advertised by upstream tools/list", "MCP04",
 			http.StatusForbidden, rpcAccessDenied, "tool definition not advertised by upstream tools/list")
 	}
-	return obs.pinFP, nil
+	return obs, nil
 }
 
 // verifyKeptPin is the pin gate of a session's own server. The administrator tested its
@@ -480,16 +488,16 @@ func (rs *ResourceServer) verifyKeptPin(ctx context.Context, c gatedCall) (pinBi
 	if !held {
 		return pinBinding{State: "unwired"}, nil
 	}
-	fp, f := rs.definitionNow(ctx, c, true)
+	obs, f := rs.definitionNow(ctx, c, true)
 	if f != nil {
 		return pinBinding{}, f
 	}
-	dec, err := rs.keptPins.VerifyKeptPin(ctx, rs.tenant, tool, fp)
+	dec, err := rs.keptPins.VerifyKeptPin(ctx, rs.tenant, tool, obs.pinFP)
 	if err != nil {
 		return pinBinding{}, rs.pinUnavailable(c)
 	}
 	if !dec.Allowed {
-		return pinBinding{}, rs.pinRefused(c, rs.keptPins, dec.Reason, dec.RefusalKind, fp)
+		return pinBinding{}, rs.pinRefused(c, rs.keptPins, dec.Reason, dec.RefusalKind, obs.pinFP)
 	}
 	return pinBinding{State: "verified"}, nil
 }

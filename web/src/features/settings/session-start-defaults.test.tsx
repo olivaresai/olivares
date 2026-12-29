@@ -52,7 +52,9 @@ describe('Settings › New sessions: how a session starts', () => {
     ).toBeVisible()
     // Back to the usual one: no choice is stored, as Settings › Permissions does.
     await user.click(
-      screen.getByRole('button', { name: 'Reset Default permission' }),
+      screen.getByRole('button', {
+        name: 'Changed · reset: Default permission',
+      }),
     )
     expect(useClientSettings.getState().defaultPermission).toBe('')
   })

@@ -812,6 +812,14 @@ func (m *Module) CreateProviderRecord(ctx context.Context, tenant model.TenantID
 	if err != nil {
 		return ProviderRecord{}, err
 	}
+	if in.ownerPerson != "" {
+		if err := m.enforceOwnVendorKeyPolicy(ctx, tenant, in.Actor, in.ownerPerson); err != nil {
+			return ProviderRecord{}, err
+		}
+		if isCustomOrLocalTarget(kind, service, baseURL) && m.requiresCustomProviderPermission(ctx, tenant, in.Actor, in.ownerPerson) {
+			return ProviderRecord{}, errCustomEndpointForbidden()
+		}
+	}
 	defaultModel, err := validProviderDefaultModel(in.DefaultModel)
 	if err != nil {
 		return ProviderRecord{}, err
@@ -997,12 +1005,31 @@ func (m *Module) PatchProviderRecord(ctx context.Context, tenant model.TenantID,
 	if p.State != nil && *p.State != ProviderRecordActive && *p.State != ProviderRecordDisabled {
 		return ProviderRecord{}, badRequest("state must be active or disabled")
 	}
-	if p.APIKey != nil {
-		rec, err := m.GetProviderRecord(ctx, tenant, ref)
-		if err != nil {
+	existingRec, err := m.GetProviderRecord(ctx, tenant, ref)
+	if err != nil {
+		return ProviderRecord{}, err
+	}
+	pureDisable := p.State != nil && *p.State == ProviderRecordDisabled &&
+		p.DisplayName == nil && p.BaseURL == nil && p.APIKey == nil && p.DefaultModel == nil && p.Shared == nil
+	if existingRec.OwnerRef != "" && !pureDisable {
+		if err := m.enforceOwnVendorKeyPolicy(ctx, tenant, p.Actor, existingRec.OwnerRef); err != nil {
 			return ProviderRecord{}, err
 		}
-		if rec.Kind == ProviderKindOllama {
+		targetBase := existingRec.BaseURL
+		if p.BaseURL != nil {
+			if b, berr := providerServiceBaseURL(existingRec.Kind, existingRec.Service, *p.BaseURL); berr == nil {
+				targetBase = b
+			} else {
+				targetBase = strings.TrimSpace(*p.BaseURL)
+			}
+		}
+		if (isCustomOrLocalProviderRecord(existingRec) || isCustomOrLocalTarget(existingRec.Kind, existingRec.Service, targetBase)) &&
+			m.requiresCustomProviderPermission(ctx, tenant, p.Actor, existingRec.OwnerRef) {
+			return ProviderRecord{}, errCustomEndpointForbidden()
+		}
+	}
+	if p.APIKey != nil {
+		if existingRec.Kind == ProviderKindOllama {
 			return ProviderRecord{}, badRequest("Ollama endpoints do not accept a stored API key")
 		}
 	}
@@ -1276,6 +1303,14 @@ func (m *Module) testProviderRecordWithReach(ctx context.Context, tenant model.T
 	}
 	if rec.State != ProviderRecordActive {
 		return ProviderRecord{}, providerRecordUnusable(rec.State)
+	}
+	if rec.OwnerRef != "" {
+		if err := m.enforceOwnVendorKeyPolicy(ctx, tenant, auth.Principal{}, rec.OwnerRef); err != nil {
+			return ProviderRecord{}, err
+		}
+		if isCustomOrLocalProviderRecord(rec) && m.requiresCustomProviderPermission(ctx, tenant, auth.Principal{}, rec.OwnerRef) {
+			return ProviderRecord{}, errCustomEndpointForbidden()
+		}
 	}
 	reach := ProviderReachOf(rec)
 	if reachFor != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/governance"
+	"github.com/olivaresai/olivares/modules/sessions/hookpep"
 )
 
 // Leave room for execution and the terminal reply within the MCP request's 60s
@@ -81,11 +82,8 @@ func (g managedSessionApprovalGate) Authorize(ctx context.Context, req mcpc.Tool
 	return decision(a.Ref, mcpc.StatusRejected)
 }
 
-// managedMCPLauncher is the launched_by of a session's MCP ask: the launching person's
-// user, the form the session's other requests carry, else the principal's actor.
+// managedMCPLauncher is the launched_by of a session's MCP ask: the person behind the
+// session, as its launch and its hook calls name them, else the principal's actor.
 func managedMCPLauncher(p auth.Principal) string {
-	if !p.UserID.IsZero() {
-		return "user:" + p.UserID.String()
-	}
-	return p.Actor()
+	return firstNonEmptyStr(hookpep.ApprovalPerson(p), p.Actor())
 }

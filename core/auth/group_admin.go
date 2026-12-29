@@ -7,6 +7,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -80,13 +81,14 @@ var ErrGroupHasNestedGroups = errors.New("auth: other groups are nested under th
 // their accounts and memberships and lose at once only what the group gave
 // them; when that is a role above the actor's, it is not the actor's to take
 // (checkGroupCeiling). A group another group is nested under is refused
-// (ErrGroupHasNestedGroups).
+// (ErrGroupHasNestedGroups). An owner also removes a group that the directory
+// sync filled (removableGroup).
 func (a *Authenticator) DeleteLocalGroup(ctx context.Context, actor Principal, tenant model.TenantID, id model.ID) error {
 	if err := localGroupAdmin(actor, tenant); err != nil {
 		return err
 	}
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		g, err := localGroupInTenant(ctx, as, tenant, id, true)
+		g, err := removableGroup(ctx, as, actor, tenant, id)
 		if err != nil {
 			return err
 		}
@@ -132,85 +134,117 @@ func (a *Authenticator) DeleteLocalGroup(ctx context.Context, actor Principal, t
 // with no unlifted offboard joins; anyone else is store.ErrNotFound, the answer
 // a missing account gets, so the route probes no foreign ids. Joining a group
 // that maps a role confers that role, and leaving it takes the role away, so
-// the actor must hold one as high for either (checkGroupCeiling).
+// the actor must hold one as high for either (checkGroupCeiling), and an API
+// token gives its own person no role above theirs (ErrSelfRoleChange).
 // Every write needs admin authority. Joining also makes the person a subject of
-// the group and of every group it is nested under, and so a holder of every
-// scoped grant whose subject is one of them, delegation included: adminGrant
-// reports whether one of those groups is the subject of an admin-capable scoped
-// grant (the governance module answers it; core/auth cannot read those grants).
-// When it says yes, or is nil, the join needs owner authority (ErrRoleCeiling).
+// the group, of every group it is nested under and of the departments those are
+// filed in (groupChain), and so a holder of every scoped grant whose subject is
+// one of them, delegation included: adminGrant reports whether one of them is the
+// subject of an admin-capable scoped grant (the governance module answers it;
+// core/auth cannot read those grants).
+// When it says yes, or is nil, the join needs owner authority (ErrRoleCeiling). When
+// it says yes, and says no of the groups the person is in, the join raises them as the
+// owner's role does (endGivenWaysIn, refuseSelfRaise).
 func (a *Authenticator) SetLocalGroupMember(ctx context.Context, actor Principal, tenant model.TenantID, group, user model.ID, member bool, adminGrant func(context.Context, model.TenantID, []string) (bool, error)) error {
 	if err := localGroupAdmin(actor, tenant); err != nil {
 		return err
 	}
+	var join groupJoin
 	if member {
-		if err := a.localGroupJoinAuthority(ctx, actor, tenant, group, adminGrant); err != nil {
+		var err error
+		if join, err = a.localGroupJoinAuthority(ctx, actor, tenant, group, user, adminGrant); err != nil {
 			return err
 		}
 		defer a.forgetPasskeys(user)
 	}
 	return a.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		if member {
-			// The directory writer is reserved before any tenant fact is read.
-			if err := prepareUserAuthorityWrite(ctx, as); err != nil {
-				return err
-			}
-		}
-		g, err := localGroupInTenant(ctx, as, tenant, group, false)
-		if err != nil {
+		return join.SetLocalGroupMember(ctx, as, actor, tenant, group, user, member)
+	})
+}
+
+// SetLocalGroupMember is Authenticator.SetLocalGroupMember in the caller's transaction. j is
+// what localGroupJoinAuthority answered before it, and is not used to take user out.
+func (j groupJoin) SetLocalGroupMember(ctx context.Context, as store.AuthScope, actor Principal, tenant model.TenantID, group, user model.ID, member bool) error {
+	if member {
+		// The directory writer is reserved before any tenant fact is read.
+		if err := prepareUserAuthorityWrite(ctx, as); err != nil {
 			return err
 		}
-		rows, _, err := as.GroupMembers().List(ctx, model.Query{Filters: []model.Filter{
-			{Column: "group_id", Op: model.OpEq, Value: g.ID.String()},
-			{Column: "user_id", Op: model.OpEq, Value: user.String()},
-		}, Limit: 1})
-		if err != nil {
+	}
+	g, err := localGroupInTenant(ctx, as, tenant, group, false)
+	if err != nil {
+		return err
+	}
+	if member {
+		if err := j.checkChain(ctx, as, actor, g); err != nil {
 			return err
 		}
-		if !member {
-			if len(rows) == 0 {
-				return nil
-			}
-			if err := checkGroupCeiling(actor, g, actTakeOut); err != nil {
-				return err
-			}
-			if err := as.GroupMembers().Delete(ctx, rows[0].ID); err != nil && !errors.Is(err, store.ErrNotFound) {
-				return err
-			}
-			return metaAudit(ctx, as, actor, "group.member.remove", "core.user_group", g.ID,
-				map[string]any{"user_id": user.String()})
-		}
-		if _, ok, err := membershipOf(ctx, as, user, tenant); err != nil {
-			return err
-		} else if !ok {
-			return store.ErrNotFound
-		}
-		if err := prepareUserAuthorityWrite(ctx, as, user); err != nil {
-			return err
-		}
-		if excluded, err := subjectExcluded(ctx, as, tenant, user); err != nil {
-			return err
-		} else if excluded {
-			return store.ErrNotFound
-		}
-		if len(rows) > 0 {
+	}
+	rows, _, err := as.GroupMembers().List(ctx, model.Query{Filters: []model.Filter{
+		{Column: "group_id", Op: model.OpEq, Value: g.ID.String()},
+		{Column: "user_id", Op: model.OpEq, Value: user.String()},
+	}, Limit: 1})
+	if err != nil {
+		return err
+	}
+	if !member {
+		if len(rows) == 0 {
 			return nil
 		}
-		if g.MappedRole != "" {
-			if err := checkRoleCeiling(actor, g.TargetTenantID, g.MappedRole); err != nil {
-				return err
-			}
-			// A new owner keeps nothing they were given to sign in with and have not made their own.
-			if err := endGivenWaysIn(ctx, as, actor, user, g.TargetTenantID, g.MappedRole); err != nil {
-				return err
-			}
-		}
-		if _, err := as.GroupMembers().Create(ctx, model.UserGroupMember{GroupID: g.ID, UserID: user}); err != nil {
+		if err := checkGroupCeiling(actor, g, actTakeOut); err != nil {
 			return err
 		}
-		return metaAudit(ctx, as, actor, "group.member.add", "core.user_group", g.ID,
+		if err := as.GroupMembers().Delete(ctx, rows[0].ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		return metaAudit(ctx, as, actor, "group.member.remove", "core.user_group", g.ID,
 			map[string]any{"user_id": user.String()})
-	})
+	}
+	if _, ok, err := membershipOf(ctx, as, user, tenant); err != nil {
+		return err
+	} else if !ok {
+		return store.ErrNotFound
+	}
+	if err := prepareUserAuthorityWrite(ctx, as, user); err != nil {
+		return err
+	}
+	if excluded, err := subjectExcluded(ctx, as, tenant, user); err != nil {
+		return err
+	} else if excluded {
+		return store.ErrNotFound
+	}
+	if len(rows) > 0 {
+		return nil
+	}
+	gives := g.MappedRole
+	if gives != "" {
+		if err := checkRoleCeiling(actor, g.TargetTenantID, gives); err != nil {
+			return err
+		}
+	}
+	selfGives := gives
+	if j.granted {
+		selfGives = RoleOwner
+	}
+	if selfGives != "" {
+		if err := refuseSelfRaise(ctx, as, actor, g.TargetTenantID, user, selfGives); err != nil {
+			return err
+		}
+	}
+	if j.raises {
+		gives = RoleOwner
+	}
+	if gives != "" {
+		// A new owner keeps nothing they were given to sign in with and have not made their own.
+		if err := endGivenWaysIn(ctx, as, actor, user, g.TargetTenantID, gives); err != nil {
+			return err
+		}
+	}
+	if _, err := as.GroupMembers().Create(ctx, model.UserGroupMember{GroupID: g.ID, UserID: user}); err != nil {
+		return err
+	}
+	return metaAudit(ctx, as, actor, "group.member.add", "core.user_group", g.ID,
+		map[string]any{"user_id": user.String()})
 }
 
 // maxGroupExternalIDLen bounds the provider's group id a group is matched by.
@@ -229,7 +263,9 @@ var ErrBadGroupExternalID = errors.New("auth: a group's external id is at most 2
 // sets none of its members: the provider owns the roster. SCIM, which writes the provider's
 // groups (NULL origin), meets it as a group of that external id or name and is refused a
 // second one (its own dedupe); it does not take it over, and an administrator removes the
-// group (DeleteLocalGroup) to hand it to SCIM. Only an administrator of the tenant makes one (ErrRoleCeiling otherwise). A group of
+// group (DeleteLocalGroup) to hand it to SCIM. An external id that starts with
+// directorySyncIDPrefix is the directory sync's to give, so a group with one is refused
+// (ErrGroupOriginReadOnly). Only an administrator of the tenant makes one (ErrRoleCeiling otherwise). A group of
 // the tenant with that name, or with that external id, is store.ErrConflict.
 func (a *Authenticator) CreateIdentityProviderGroup(ctx context.Context, actor Principal, tenant model.TenantID, displayName, externalID string) (model.UserGroup, error) {
 	if err := localGroupWriteAllowed(actor, tenant); err != nil {
@@ -242,6 +278,9 @@ func (a *Authenticator) CreateIdentityProviderGroup(ctx context.Context, actor P
 	}
 	if len(externalID) > maxGroupExternalIDLen {
 		return model.UserGroup{}, ErrBadGroupExternalID
+	}
+	if strings.HasPrefix(externalID, directorySyncIDPrefix) {
+		return model.UserGroup{}, fmt.Errorf("%w: an external id that starts with %s is the directory sync's", ErrGroupOriginReadOnly, directorySyncIDPrefix)
 	}
 	var out model.UserGroup
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
@@ -295,36 +334,77 @@ func localGroupAdmin(actor Principal, tenant model.TenantID) error {
 	return checkRoleCeiling(actor, tenant, RoleAdmin)
 }
 
-// localGroupJoinAuthority refuses a join to group by a caller below owner when the
-// group, or a group it is nested under, is the subject of an admin-capable scoped
-// grant, or when adminGrant cannot say (nil).
+// localGroupJoinAuthority refuses a join of user to group by a caller below owner when what
+// a member of group is a subject of (groupChain) is the subject of an admin-capable scoped
+// grant, or when adminGrant cannot say (nil), and returns what it was answered.
 //
 // The chain and the grants are read before the roster is written, not in one
 // transaction (the grants live in the tenant's partition). What could change in
-// between is owner-only (nesting) or the grantor's own act (a new grant).
-func (a *Authenticator) localGroupJoinAuthority(ctx context.Context, actor Principal, tenant model.TenantID, group model.ID, adminGrant func(context.Context, model.TenantID, []string) (bool, error)) error {
-	var chain map[model.TenantID][]string
+// between is asked about again (nesting the group and filing it in a department:
+// groupJoin.checkChain) or is the grantor's own act (a new grant).
+func (a *Authenticator) localGroupJoinAuthority(ctx context.Context, actor Principal, tenant model.TenantID, group, user model.ID, adminGrant func(context.Context, model.TenantID, []string) (bool, error)) (groupJoin, error) {
+	var chain, now []string
 	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 		g, err := localGroupInTenant(ctx, as, tenant, group, false)
 		if err != nil {
 			return err
 		}
-		_, err = loadGroupClosure(ctx, as, map[model.ID]*model.UserGroup{}, &g, map[model.ID]bool{}, &chain)
-		return err
-	}); err != nil {
-		return err
-	}
-	held := true
-	if adminGrant != nil {
-		var err error
-		if held, err = adminGrant(ctx, tenant, chain[tenant]); err != nil {
+		if chain, err = groupChain(ctx, as, g); err != nil {
 			return err
 		}
+		now, err = subjectGroupsIn(ctx, as, user, tenant)
+		return err
+	}); err != nil {
+		return groupJoin{}, err
 	}
-	if held {
-		return checkRoleCeiling(actor, tenant, RoleOwner)
+	if adminGrant == nil {
+		if err := checkRoleCeiling(actor, tenant, RoleOwner); err != nil {
+			return groupJoin{}, err
+		}
+		return groupJoin{granted: true}, nil
 	}
-	return nil
+	held, err := adminGrant(ctx, tenant, chain)
+	if err != nil {
+		return groupJoin{}, err
+	}
+	if !held {
+		ungranted := make(map[string]bool, len(chain))
+		for _, id := range chain {
+			ungranted[id] = true
+		}
+		return groupJoin{ungranted: ungranted}, nil
+	}
+	if err := checkRoleCeiling(actor, tenant, RoleOwner); err != nil {
+		return groupJoin{}, err
+	}
+	had := false
+	if len(now) > 0 {
+		if had, err = adminGrant(ctx, tenant, now); err != nil {
+			return groupJoin{}, err
+		}
+	}
+	return groupJoin{granted: true, raises: !had}, nil
+}
+
+// removableGroup loads a group of tenant that actor may remove by hand: one of the
+// operator's own, one made for the sign-in or, for an owner, one that the directory sync
+// filled (directorySyncIDPrefix). A running sync removes its own groups. One that was stopped,
+// or that moved to another provider, leaves them with their people, their role and their
+// grants, and nothing else may take them away. To anybody below an owner such a group is
+// another provisioner's (ErrGroupOriginReadOnly). A group that a sync still fills comes back
+// with its next pass, without the role and the grants it had.
+func removableGroup(ctx context.Context, as store.AuthScope, actor Principal, tenant model.TenantID, id model.ID) (model.UserGroup, error) {
+	g, err := groupInTenant(ctx, as, tenant, id)
+	if err != nil {
+		return model.UserGroup{}, err
+	}
+	if g.ProvisionedBy != "" || !strings.HasPrefix(g.ExternalID, directorySyncIDPrefix) || checkRoleCeiling(actor, tenant, RoleOwner) != nil {
+		return localGroupInTenant(ctx, as, tenant, id, true)
+	}
+	if err := refuseClaimedAncestry(ctx, as, tenant, g); err != nil {
+		return model.UserGroup{}, err
+	}
+	return g, nil
 }
 
 // localGroupInTenant loads a group of tenant the operator may change: one of
@@ -339,12 +419,21 @@ func localGroupInTenant(ctx context.Context, as store.AuthScope, tenant model.Te
 	if g.ProvisionedBy != GroupProvisionerOperator && (!signIn || g.ProvisionedBy != GroupProvisionerSignIn) {
 		return model.UserGroup{}, ErrGroupOriginReadOnly
 	}
-	claims, err := readOnlyGroupAncestors(ctx, as, tenant, g.ParentGroupID, GroupProvisionerOperator)
-	if err != nil {
+	if err := refuseClaimedAncestry(ctx, as, tenant, g); err != nil {
 		return model.UserGroup{}, err
 	}
-	if len(claims) > 0 {
-		return model.UserGroup{}, ErrGroupOriginReadOnly
-	}
 	return g, nil
+}
+
+// refuseClaimedAncestry refuses the operator a change of who is in g while it is nested
+// under a group another provisioner owns (ErrGroupOriginReadOnly).
+func refuseClaimedAncestry(ctx context.Context, as store.AuthScope, tenant model.TenantID, g model.UserGroup) error {
+	claims, err := readOnlyGroupAncestors(ctx, as, tenant, g.ParentGroupID, GroupProvisionerOperator)
+	if err != nil {
+		return err
+	}
+	if len(claims) > 0 {
+		return ErrGroupOriginReadOnly
+	}
+	return nil
 }

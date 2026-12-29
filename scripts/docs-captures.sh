@@ -8,7 +8,7 @@
 # Requires Go, pnpm and Chromium (pnpm --dir web exec playwright install chromium).
 # This rebuilds core/internal/webui/dist; run only in an owned disposable worktree.
 # PUBLICAR=1 copies verified output to docs-site/public/console: the manifest and only the captures
-# that a docs page, a README or a launch post names. The other takes stay in web/playwright-report/docs.
+# that a docs page or a README names. The other takes stay in web/playwright-report/docs.
 # It also copies the README and docs-home gallery images (WebP pairs the run writes under
 # web/playwright-report/docs/publish) to the paths of scripts/docs-captures-publications.txt.
 set -euo pipefail
@@ -49,6 +49,8 @@ require_cjk_fonts || exit 2
 check_review_output "$ROOT" || exit 2
 . "$ROOT/scripts/lib/redact-log.sh"
 . "$ROOT/scripts/lib/capture-publications.sh"
+# shellcheck source=lib/capture-refs.sh
+. "$ROOT/scripts/lib/capture-refs.sh"
 hold_decisions="$(capture_hold_decisions "$ROOT/scripts/docs-captures-held.txt")" || exit 2
 if [ -z "${DOCS_CAPTURE_RECEIPT:-}" ]; then
   if [ -n "$hold_decisions" ]; then
@@ -71,17 +73,44 @@ if [ -n "${DOCS_CAPTURE_SKIP:-}" ]; then
 fi
 PORT="${E2E_PORT:-8466}"
 GRPC_PORT="$((PORT + 1))"
+# The demo administrator is a person of the demo company: a page that lists the people shows its address as it shows
+# everyone's. The seeder and the capture spec read the same variable.
+export DEMO_EMAIL=admin@larkspur.example
+# A page that shows a folder shows its whole path, and the shutter check refuses one that names the host: a TMPDIR
+# under a home, a checkout or a mount is left for a system directory that runs programs, as the demo tools need.
+demo_base() {
+  local base="${TMPDIR:-/tmp}" d probe
+  case "$base/" in
+    /home/* | /root/* | /Users/* | /workspace/* | /mnt/* | /media/*) ;;
+    *) printf '%s\n' "$base"; return 0 ;;
+  esac
+  for d in /tmp /var/tmp; do
+    probe="$(mktemp -p "$d" 2>/dev/null)" || continue
+    printf '#!/bin/sh\nexit 0\n' >"$probe"
+    if chmod 700 "$probe" && "$probe" 2>/dev/null; then rm -f "$probe"; printf '%s\n' "$d"; return 0; fi
+    rm -f "$probe"
+  done
+  printf '%s\n' "$base"
+}
+DEMO_BASE="$(demo_base)"
 # A folder the capture shows is named demo- and six lowercase letters: a mktemp suffix carries digits and capitals,
 # which the shutter check reads as a name only this harness knows.
 demo_dir() {
   local d
   for _ in $(seq 1 20); do
     # head closes the pipe once it has six letters; under pipefail tr's SIGPIPE must not end the script.
-    d="${TMPDIR:-/tmp}/demo-$(LC_ALL=C tr -dc 'a-z' </dev/urandom | head -c 6 || true)"
+    d="$DEMO_BASE/demo-$(LC_ALL=C tr -dc 'a-z' </dev/urandom | head -c 6 || true)"
     mkdir -m 700 "$d" 2>/dev/null && { printf '%s\n' "$d"; return 0; }
   done
-  echo "docs-captures: cannot create a demo directory under ${TMPDIR:-/tmp}" >&2
+  echo "docs-captures: cannot create a demo directory under $DEMO_BASE" >&2
   return 1
+}
+# An engine's data directory. The harness's own files (the engine's log and HOME, the keyrings, the answers it
+# reads) go beside it in <dir>-run, never in it: a backup reports content it does not know there, and the
+# estate's backup must be clean.
+engine_dir() {
+  local d
+  d="$(demo_dir)" && mkdir -m 700 "$d-run" && printf '%s\n' "$d"
 }
 # The trap is installed before the first directory exists: a later demo_dir that fails must not leak the earlier ones.
 DATA="" WS_PARENT="" DATASET_ROOT=""
@@ -96,17 +125,17 @@ cleanup() {
     [ -z "$p" ] || wait "$p" 2>/dev/null || true
   done
   for d in "$DATA" "$WS_PARENT" "$DATASET_ROOT" "${FRESH_DIRS[@]}" ${EXEC_TMP:+"$EXEC_TMP"}; do
-    [ -z "$d" ] || rm -rf "$d"
+    [ -z "$d" ] || rm -rf "$d" "$d-run"
   done
 }
 trap cleanup EXIT
-DATA="$(demo_dir)"
+DATA="$(engine_dir)"
 BIN="${OLIVARES_BIN:-$ROOT/bin/olivares}"
 # Disposable host tree for the governed sessions.workspace shown by video scene 10. The harness
 # owns both its creation and cleanup; the API seeder only registers it. Session cards show the folder's
 # own name, and the workspace sheet its whole path, so neither is a bare mktemp name.
 WS_PARENT="$(demo_dir)"
-WS_ROOT="$WS_PARENT/acme-platform"
+WS_ROOT="$WS_PARENT/freight-platform"
 
 # The demo dataset's repositories and tool homes live outside the engine's data directory.
 DATASET_ROOT="$(demo_dir)"
@@ -133,8 +162,8 @@ fi
 # A browsable workspace needs a real tree. These are synthetic service files in the disposable
 # scratch directory, not paths or content borrowed from the repository being photographed.
 mkdir -p "$WS_ROOT/src" "$WS_ROOT/deploy"
-printf 'module acme-platform\n\ngo 1.26\n' >"$WS_ROOT/go.mod"
-printf '# acme-platform\n\nBilling and entitlement services.\n' >"$WS_ROOT/README.md"
+printf 'module larkspur.example/freight-platform\n\ngo 1.26\n' >"$WS_ROOT/go.mod"
+printf '# freight-platform\n\nBilling and entitlement services.\n' >"$WS_ROOT/README.md"
 printf 'package main\n\nfunc main() {}\n' >"$WS_ROOT/src/main.go"
 printf 'package billing\n' >"$WS_ROOT/src/billing.go"
 printf 'replicas: 3\n' >"$WS_ROOT/deploy/values.yaml"
@@ -158,15 +187,15 @@ fi
 # This synthetic token is valid only with the demo tools, which make no provider calls.
 # A real runtime needs a real credential; this fixture cannot qualify vendor
 # authentication.
-printf 'demo-harness-inference-token-not-a-real-credential\n' >"$DATA/demo-inference-token"
-chmod 0600 "$DATA/demo-inference-token"
+printf 'demo-harness-inference-token-not-a-real-credential\n' >"$DATA-run/demo-inference-token"
+chmod 0600 "$DATA-run/demo-inference-token"
 
 # Activate the directory writer on the stopped store, then reopen the same data.
 # Both boots use the same custody files and activation settings.
 # Disposable keyrings are mode 0600 inside a mode 0700 directory and never printed.
 # A routing probe cannot prove readiness: each handoffs capture needs an authorized
 # HTTP 200 collection read for its selected workspace.
-K3_CUSTODY="$DATA/custody"
+K3_CUSTODY="$DATA-run/custody"
 mkdir -p "$K3_CUSTODY"
 chmod 0700 "$K3_CUSTODY"
 python3 -I - "$K3_CUSTODY" <<'PYCUSTODIA'
@@ -206,7 +235,7 @@ PYCUSTODIA
 # so the engine finds their stand-ins (kimi, qwen, vibe-acp) where it finds an install outside its managed tools:
 # on its PATH, ahead of the system directories.
 # Built where connector plugins already run: a temporary directory may be mounted noexec.
-DEMO_TOOLS="${EXEC_TMP:-$DATA}/demo-tools"
+DEMO_TOOLS="${EXEC_TMP:-$DATA-run}/demo-tools"
 python3 -I "$ROOT/scripts/demo-tools/build-demo-tools.py" "$DEMO_TOOLS"
 
 # Disable WIF for this engine so inherited configuration cannot replace the synthetic token issuer.
@@ -214,16 +243,16 @@ python3 -I "$ROOT/scripts/demo-tools/build-demo-tools.py" "$DEMO_TOOLS"
 # Keep & on the engine command so $! identifies the engine.
 # The engine runs with a minimal PATH and an empty HOME: a capture must not show the tools or the paths of the
 # machine that took it, and a clean install is what the guides describe.
-mkdir -p "$DATA/home"
+mkdir -p "$DATA-run/home"
 start_engine() {
   PATH="$DEMO_TOOLS:/usr/local/bin:/usr/bin:/bin" \
-  HOME="$DATA/home" \
+  HOME="$DATA-run/home" \
   OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$DEMO_TOOLS/claude" \
   OLIVARES_SESSION_RUNTIME_CODEX_BIN="$DEMO_TOOLS/codex" \
   OLIVARES_SESSION_RUNTIME_ANTIGRAVITY_BIN="$DEMO_TOOLS/antigravity" \
   OLIVARES_SESSION_RUNTIME_OPENCODE_BIN="$DEMO_TOOLS/opencode" \
   OLIVARES_SESSION_RUNTIME_GROK_BIN="$DEMO_TOOLS/grok" \
-  OLIVARES_SESSION_RUNTIME_TOKEN_FILE="$DATA/demo-inference-token" \
+  OLIVARES_SESSION_RUNTIME_TOKEN_FILE="$DATA-run/demo-inference-token" \
   OLIVARES_SESSION_RUNTIME_WIF=0 \
   OLIVARES_COMMUNICATION_ACTIVATION=on \
   OLIVARES_COMMUNICATION_CONTENT_KEYRING_FILE="$K3_CUSTODY/content-keyring.json" \
@@ -232,7 +261,7 @@ start_engine() {
   DEMO_SESSION_LIVE=1 \
   TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
   "$BIN" serve --insecure "$@" --listen "127.0.0.1:$PORT" \
-    --grpc-listen "127.0.0.1:$GRPC_PORT" --data-dir "$DATA" >>"$DATA/engine.log" 2>&1 &
+    --grpc-listen "127.0.0.1:$GRPC_PORT" --data-dir "$DATA" >>"$DATA-run/engine.log" 2>&1 &
   PID=$!
 }
 
@@ -265,7 +294,7 @@ done
 if [ "$ENGINE_UP" -ne 1 ]; then
   echo "docs-captures: ⛔ THE ENGINE DID NOT ACCEPT CONNECTIONS within 240 s (load1 $(cut -d' ' -f1 /proc/loadavg))." >&2
   echo "  Captures are unverified because no engine is available. Tail of its log:" >&2
-  log_tail "$DATA/engine.log" 20
+  log_tail "$DATA-run/engine.log" 20
   exit 2
 fi
 
@@ -276,17 +305,17 @@ fi
 # organization, with no secret in it. PORT and DATA name the engine (the review set's fresh installs set them).
 first_start() {
 SETUP_TOKEN="$(awk '/^=== FIRST-BOOT SETUP ===$/ { inside = 1; next }
-                    inside && /^  Token: / { print $2; exit }' "$DATA/engine.log")"
+                    inside && /^  Token: / { print $2; exit }' "$DATA-run/engine.log")"
 if [ -z "$SETUP_TOKEN" ]; then
   echo "docs-captures: ⛔ the fresh engine printed no first-boot token; its store was not empty." >&2
-  log_tail "$DATA/engine.log" 20
+  log_tail "$DATA-run/engine.log" 20
   exit 2
 fi
 SETUP_BODY="$(DEMO_SETUP_TOKEN="$SETUP_TOKEN" python3 -I -c '
 import json, os
-print(json.dumps({"token": os.environ["DEMO_SETUP_TOKEN"], "email": "demo@olivares.local",
+print(json.dumps({"token": os.environ["DEMO_SETUP_TOKEN"], "email": os.environ["DEMO_EMAIL"],
                   "password": "olivares-demo-estate", "organization": "Larkspur Freight"}))')"
-SETUP_HTTP="$(printf '%s' "$SETUP_BODY" | curl -sS --noproxy '*' -o "$DATA/setup.json" -w '%{http_code}' \
+SETUP_HTTP="$(printf '%s' "$SETUP_BODY" | curl -sS --noproxy '*' -o "$DATA-run/setup.json" -w '%{http_code}' \
   -X POST "http://127.0.0.1:$PORT/v1/setup" -H 'Content-Type: application/json' --data-binary @-)" || SETUP_HTTP=000
 case "$SETUP_HTTP" in
 2??) ;;
@@ -304,7 +333,7 @@ first_start
 # that serves the captures starts with them selected. A module switched on in a running engine is not wired to
 # the sessions module: a skills import answers 503 (measured on the released 0.1 image) and
 # the communications evidence is unavailable until a restart. This order needs no restart of its own.
-TOKEN="$(printf '%s' '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' | curl --noproxy '*' -sf -X POST "http://127.0.0.1:$PORT/v1/auth/login" \
+TOKEN="$(printf '{"email":"%s","password":"olivares-demo-estate"}' "$DEMO_EMAIL" | curl --noproxy '*' -sf -X POST "http://127.0.0.1:$PORT/v1/auth/login" \
   -H 'Content-Type: application/json' --data-binary @- \
   | python3 -I -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
 TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --noproxy '*' -sf "http://127.0.0.1:$PORT/v1/auth/whoami" -H @- \
@@ -342,13 +371,13 @@ if ! OLIVARES_COMMUNICATION_ACTIVATION=on \
   OLIVARES_COMMUNICATION_CURSOR_KEYRING_FILE="$K3_CUSTODY/cursor-keyring.json" \
   OLIVARES_KEY_WRAP= \
   PATH=/usr/local/bin:/usr/bin:/bin \
-  HOME="$DATA/home" \
+  HOME="$DATA-run/home" \
   TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
   "$BIN" db activate-directory-writer --data-dir "$DATA" --expected-generation 1 \
   --writers-upgraded --writers-drained --actor docs-captures \
-  --reason "disposable documentation-capture estate, serve stopped" >"$DATA/activation.txt" 2>&1; then
+  --reason "disposable documentation-capture estate, serve stopped" >"$DATA-run/activation.txt" 2>&1; then
   echo "docs-captures: ⛔ the K3 activation ceremony failed; without it every communications door answers 503:" >&2
-  tail -20 "$DATA/activation.txt" >&2 || true
+  tail -20 "$DATA-run/activation.txt" >&2 || true
   exit 2
 fi
 
@@ -366,7 +395,7 @@ for _ in $(seq 1 480); do
 done
 if [ "$ENGINE_UP" -ne 1 ]; then
   echo "docs-captures: ⛔ the engine on 127.0.0.1:$PORT did not accept connections in 240 s, or it died. Tail of its log:" >&2
-  log_tail "$DATA/engine.log" 20
+  log_tail "$DATA-run/engine.log" 20
   exit 2
 fi
 }
@@ -378,7 +407,7 @@ export DOCS_CAPTURE_BINARY_SHA256
 echo "==> Engine executable sha256 $DOCS_CAPTURE_BINARY_SHA256"
 
 enter_demo() {
-TOKEN="$(printf '%s' '{"email":"demo@olivares.local","password":"olivares-demo-estate"}' | curl --noproxy '*' -sf -X POST "http://127.0.0.1:$PORT/v1/auth/login" \
+TOKEN="$(printf '{"email":"%s","password":"olivares-demo-estate"}' "$DEMO_EMAIL" | curl --noproxy '*' -sf -X POST "http://127.0.0.1:$PORT/v1/auth/login" \
   -H 'Content-Type: application/json' \
   --data-binary @- \
   | python3 -I -c 'import sys,json;print(json.load(sys.stdin)["token"])')"
@@ -386,7 +415,7 @@ TENANT="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --noproxy '*' -sf 
   | python3 -I -c 'import sys,json;print(json.load(sys.stdin)["grants"][0]["tenant"])')"
 if [ -z "$TENANT" ]; then
   echo "ERROR: could not resolve the demo tenant" >&2
-  redact_log "$DATA/engine.log" <"$DATA/engine.log" >&2
+  redact_log "$DATA-run/engine.log" <"$DATA-run/engine.log" >&2
   exit 1
 fi
 }
@@ -402,7 +431,7 @@ case "$K3_PROBE" in
 2?? | 4??) echo "==> K3 preliminary routing probe HTTP $K3_PROBE; authorized collection proof remains required" ;;
 *)
   echo "docs-captures: ⛔ K3 preliminary routing probe failed after the ceremony (HTTP ${K3_PROBE:-none}). Tail of the engine log:" >&2
-  log_tail "$DATA/engine.log" 20
+  log_tail "$DATA-run/engine.log" 20
   exit 2
   ;;
 esac
@@ -424,12 +453,12 @@ echo "==> Demo tenant: $TENANT"
 # 403 is not an answer about the capability.
 capability_status() {
   local status
-  status="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --noproxy '*' -sS -o "$DATA/capability.json" -w '%{http_code}' \
+  status="$(printf 'Authorization: Bearer %s\n' "$TOKEN" | curl --noproxy '*' -sS -o "$DATA-run/capability.json" -w '%{http_code}' \
     "http://127.0.0.1:$PORT$1" -H @- -H "X-Olivares-Tenant: $TENANT")" || return 1
   case "$status" in
   200|501) ;;
   403)
-    case "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["error"]["code"])' "$DATA/capability.json" 2>/dev/null)" in
+    case "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["error"]["code"])' "$DATA-run/capability.json" 2>/dev/null)" in
     edition_required) ;;
     license_not_activated) echo "ERROR: $1 returned HTTP 403 license_not_activated — activate the Business license on this data dir before capturing" >&2; return 1 ;;
     *) echo "ERROR: $1 returned HTTP 403 without edition_required" >&2; return 1 ;;
@@ -487,10 +516,10 @@ printf '%s\n' '// Places an order and expects the confirmation page with the car
 # The gallery shows the real sign-in dialog before the account is connected. The
 # estate's accounts drive live sessions, so use a fresh store with the same binary.
 # Only the external CLI is a stand-in. Its login waits for a code it never receives.
-gallery_data="$(demo_dir)"
+gallery_data="$(engine_dir)"
 FRESH_DIRS+=("$gallery_data")
-gallery_bin="${EXEC_TMP:-$gallery_data}/gallery-tools"
-mkdir -p "$gallery_bin" "$gallery_data/home"
+gallery_bin="${EXEC_TMP:-$gallery_data-run}/gallery-tools"
+mkdir -p "$gallery_bin" "$gallery_data-run/home"
 trust_capture_license "$gallery_data"
 cat >"$gallery_bin/claude" <<'CLAUDE'
 #!/bin/sh
@@ -507,10 +536,10 @@ esac
 CLAUDE
 chmod 0755 "$gallery_bin/claude"
 gallery_port=$((PORT + 70))
-PATH="$gallery_bin:/usr/local/bin:/usr/bin:/bin" HOME="$gallery_data/home" \
+PATH="$gallery_bin:/usr/local/bin:/usr/bin:/bin" HOME="$gallery_data-run/home" \
   OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$gallery_bin/claude" TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
   "$BIN" serve --insecure --listen "127.0.0.1:$gallery_port" --grpc-listen "127.0.0.1:$((gallery_port + 1))" \
-    --data-dir "$gallery_data" >"$gallery_data/engine.log" 2>&1 &
+    --data-dir "$gallery_data" >"$gallery_data-run/engine.log" 2>&1 &
 gallery_pid=$!
 FRESH_PIDS+=("$gallery_pid")
 PID=$gallery_pid PORT=$gallery_port DATA=$gallery_data wait_engine
@@ -528,6 +557,9 @@ export DOCS_CONNECT_TENANT DOCS_CONNECT_ORIGIN="http://localhost:$gallery_port"
 # to what this one writes.
 clear_capture_outputs "$ROOT" || exit 2
 mkdir -p "$ROOT/web/playwright-report/docs"
+# The spec checks every image a page shows for retired names (NEVER_PUBLISHED in web/e2e/docs-capture-helpers.ts).
+DOCS_REFERENCED_IDS="$(referenced_captures "$ROOT" | sed -E 's/-(light|dark)\.png$//' | sort -u)" || exit 2
+export DOCS_REFERENCED_IDS
 SKIP_IDS="${DOCS_CAPTURE_SKIP:-}"
 export DOCS_CAPTURE_SKIP_IDS="$SKIP_IDS" DOCS_CAPTURE_EDITION="$BUILD_EDITION"
 SKIP_ARGS=()
@@ -551,9 +583,11 @@ echo "==> Taking the README and gallery images on the canonical estate, before i
 #
 echo "==> Filling the estate to the per-surface target"
 # --prefijo: the rows are on screen in the lists; a name only this harness knows would date and mark the image.
+# --objetivo: every page counts the stopped agents in its status line, and an estate with half of its agents
+# stopped is an incident, not a sample; the kill switch page needs one.
 VOLUME_RC=0
 OLIVARES_TOKEN="$TOKEN" python3 -I "$ROOT/scripts/seed-estate-volume.py" \
-  "http://127.0.0.1:$PORT" - "$TENANT" --prefijo acme || VOLUME_RC=$?
+  "http://127.0.0.1:$PORT" - "$TENANT" --prefijo larkspur --objetivo killswitch=1 || VOLUME_RC=$?
 case "$VOLUME_RC" in
 0) ;;
 1) echo "    (some surfaces remain below their targets; the distribution above identifies them)" ;;
@@ -615,7 +649,7 @@ OTLP_PORT="$((PORT + 30))"
 echo "==> Registering the claude connector for the OTLP plane on 127.0.0.1:$OTLP_PORT"
 # Use the guide's claude-code-prod row for OTLP too; only one source may own
 # olivares.claude.
-if PATH=/usr/local/bin:/usr/bin:/bin HOME="$DATA/home" "$BIN" sources set --name claude-code-prod --kind claude --tenant "$TENANT" \
+if PATH=/usr/local/bin:/usr/bin:/bin HOME="$DATA-run/home" "$BIN" sources set --name claude-code-prod --kind claude --tenant "$TENANT" \
   --actor "docs-captures" --reason "seed the adoption plane for documentation captures" \
   --data-dir "$DATA" \
   --config "http_addr=127.0.0.1:$OTLP_PORT" --config enable_grpc=false \
@@ -633,9 +667,9 @@ if PATH=/usr/local/bin:/usr/bin:/bin HOME="$DATA/home" "$BIN" sources set --name
     sleep 0.5
   done
   # Report the engine's rejection reason when the receiver fails to start.
-  if [ "$OTLP_UP" != "1" ] && command grep -q 'source rejected on reload' "$DATA/engine.log" 2>/dev/null; then
+  if [ "$OTLP_UP" != "1" ] && command grep -q 'source rejected on reload' "$DATA-run/engine.log" 2>/dev/null; then
     echo "    ⛔ reload REJECTED the source; the engine explains why:"
-    command grep 'source rejected on reload' "$DATA/engine.log" | tail -1 | sed 's/^/       /'
+    command grep 'source rejected on reload' "$DATA-run/engine.log" | tail -1 | sed 's/^/       /'
   fi
   if [ "$OTLP_UP" = "1" ]; then
     echo "==> Seeding the adoption plane through the connector receiver"
@@ -648,6 +682,12 @@ if PATH=/usr/local/bin:/usr/bin:/bin HOME="$DATA/home" "$BIN" sources set --name
       "http://127.0.0.1:$PORT" - "$TENANT" \
       --otlp "http://127.0.0.1:$OTLP_PORT/v1/metrics" --equipos 4 --por-equipo 2 || {
       echo "    (adoption seeding failed; captures will show zero adoption)"
+    }
+    # The subagents those sessions delegated to: the Orchestration page draws them.
+    OLIVARES_TOKEN="$TOKEN" python3 -I "$ROOT/scripts/seed-adoption-otlp.py" \
+      "http://127.0.0.1:$PORT" - "$TENANT" --delegations \
+      --otlp "http://127.0.0.1:$OTLP_PORT/v1/metrics" --equipos 4 --por-equipo 2 || {
+      echo "    (the delegations were not taken; the Orchestration page will be empty)"
     }
   else
     # Warn about missing adoption data and continue capturing the other views.
@@ -670,19 +710,19 @@ fi
 # Capture /setup on a separate unseeded engine; the seeded engine redirects to login.
 # Only setup_required=true makes this route eligible for capture.
 SETUP_PORT="$((PORT + 20))"
-SETUP_DATA="$(mktemp -d)"
+SETUP_DATA="$(engine_dir)"
 cleanup_setup() {
   [ -n "${SETUP_PID:-}" ] && kill "$SETUP_PID" 2>/dev/null || true
-  rm -rf "$SETUP_DATA"
+  rm -rf "$SETUP_DATA" "$SETUP_DATA-run"
 }
 trap 'cleanup; cleanup_setup' EXIT
 
 echo "==> Booting a SECOND engine, UNSEEDED, on 127.0.0.1:$SETUP_PORT (first-boot wizard)"
-mkdir -p "$SETUP_DATA/home"
+mkdir -p "$SETUP_DATA-run/home"
 trust_capture_license "$SETUP_DATA"
-PATH=/usr/local/bin:/usr/bin:/bin HOME="$SETUP_DATA/home" \
+PATH=/usr/local/bin:/usr/bin:/bin HOME="$SETUP_DATA-run/home" \
   "$BIN" serve --insecure --listen "127.0.0.1:$SETUP_PORT" \
-  --grpc-listen "127.0.0.1:$((SETUP_PORT + 1))" --data-dir "$SETUP_DATA" >"$SETUP_DATA/engine.log" 2>&1 &
+  --grpc-listen "127.0.0.1:$((SETUP_PORT + 1))" --data-dir "$SETUP_DATA" >"$SETUP_DATA-run/engine.log" 2>&1 &
 SETUP_PID=$!
 # Check that the owned engine remains alive so another service cannot satisfy readiness.
 SETUP_UP=0
@@ -710,7 +750,7 @@ if [ "$SETUP_REQUIRED" = "true" ]; then
   export SETUP_BASE_URL="http://127.0.0.1:$SETUP_PORT"
 else
   echo "==> ⚠ Second engine reports setup_required=$SETUP_REQUIRED — skipping /setup capture (could not look)" >&2
-  redact_log "$SETUP_DATA/engine.log" <"$SETUP_DATA/engine.log" >&2 || true
+  redact_log "$SETUP_DATA-run/engine.log" <"$SETUP_DATA-run/engine.log" >&2 || true
 fi
 
 
@@ -722,20 +762,20 @@ case " $* " in
 *" @review "*)
   MAIN_PID="$PID" MAIN_TOKEN="$TOKEN" MAIN_TENANT="$TENANT"
   for fresh in empty ready idle; do
-    fd="$(demo_dir)"
+    fd="$(engine_dir)"
     FRESH_DIRS+=("$fd")
-    mkdir -p "$fd/home"
+    mkdir "$fd-run/home"
     trust_capture_license "$fd"
     case "$fresh" in empty) fp=$((PORT + 40)) ;; ready) fp=$((PORT + 50)) ;; idle) fp=$((PORT + 60)) ;; esac
     echo "==> Booting a fresh engine ($fresh) on 127.0.0.1:$fp for the review set"
     if [ "$fresh" = empty ]; then
       # As a person installs it: no AI tool on the engine's path and no inference token, so nothing is ready.
-      PATH=/usr/local/bin:/usr/bin:/bin HOME="$fd/home" TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
+      PATH=/usr/local/bin:/usr/bin:/bin HOME="$fd-run/home" TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
         "$BIN" serve --insecure --listen "127.0.0.1:$fp" --grpc-listen "127.0.0.1:$((fp + 1))" \
-        --data-dir "$fd" >>"$fd/engine.log" 2>&1 &
+        --data-dir "$fd" >>"$fd-run/engine.log" 2>&1 &
       PID=$!
     else
-      cp "$DATA/demo-inference-token" "$fd/demo-inference-token"
+      cp "$DATA-run/demo-inference-token" "$fd-run/demo-inference-token"
       PORT=$fp GRPC_PORT=$((fp + 1)) DATA=$fd start_engine
     fi
     FRESH_PIDS+=("$PID")
@@ -962,10 +1002,8 @@ if [ "${PUBLICAR:-0}" = "1" ]; then
   n=0
   withheld=0
   unreferenced=0
-  # The site serves only captures that a docs page, a README or a launch post names. Every take stays in $SRC and
+  # The site serves only captures that a docs page or a README names. Every take stays in $SRC and
   # in the manifest, which is what the route coverage check counts.
-  # shellcheck source=lib/capture-refs.sh
-  . "$ROOT/scripts/lib/capture-refs.sh"
   # Verify the whole staged set before replacing the first published image.
   complete=0
   check_referenced_takes "$ROOT" "$SRC" "$SRC/manifest.json" staged || complete=1
@@ -992,12 +1030,17 @@ if [ "${PUBLICAR:-0}" = "1" ]; then
       continue
       ;;
     esac
-    cp -f "$art" "$DEST/$base"
+    if [ "$base" = manifest.json ]; then
+      # The site names the binary and each image. The commit stays in the run's own manifest, in $SRC.
+      jq '.commit = null' "$art" >"$DEST/$base"
+    else
+      cp -f "$art" "$DEST/$base"
+    fi
     n=$((n + 1))
   done
   echo "==> PUBLISHED $n artifact(s) in docs-site/public/console/ (including the manifest)"
   [ "$withheld" -gt 0 ] && echo "==> WITHHELD $withheld capture(s) because their declared state is not representative: $withheld_ids" >&2
-  [ "$unreferenced" -gt 0 ] && echo "==> NOT PUBLISHED $unreferenced capture(s) that no docs page, README or launch post names; they stay in $SRC and in the manifest" >&2
+  [ "$unreferenced" -gt 0 ] && echo "==> NOT PUBLISHED $unreferenced capture(s) that no docs page or README names; they stay in $SRC and in the manifest" >&2
 
   # The README and docs-home images: each pair the run wrote under publish/ goes to the repository path that
   # scripts/docs-captures-publications.txt names. Both themes passed the staged check above.

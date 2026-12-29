@@ -631,11 +631,17 @@ func pushSSRFClient() *http.Client {
 	}
 	return &http.Client{Timeout: 15 * time.Second, Transport: keyguard.Transport(netbind.WrapOutboundTransport(&http.Transport{DialContext: dialer.DialContext}))}
 }
+
+// pushReservedIP reports whether ip is an address that the fetch of a key set must never reach:
+// private, link-local, unspecified or a cloud's metadata service, also as the IPv4 address
+// inside an IPv6 one. Loopback is allowed, but not inside another address.
 func pushReservedIP(ip net.IP) bool {
 	if ip.IsLoopback() {
 		return false
 	}
-	return ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+	ip = netbind.InnerIPv4(ip)
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() ||
+		netbind.MetadataAddress(ip)
 }
 func requireHTTPS(rawURL string) error {
 	u := strings.TrimSpace(rawURL)

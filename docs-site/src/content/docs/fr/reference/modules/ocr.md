@@ -1,5 +1,5 @@
 ---
-title: Scanned documents (OCR)
+title: Documents numérisés (OCR)
 description: "Moteur local et facultatif Unlimited-OCR 2 pour le module Documents : il lit les documents numérisés sur votre propre serveur."
 ---
 

@@ -155,11 +155,14 @@ const width = (s, size) => s.length * size * ADV
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 class Canvas {
-  constructor(theme, id, w, h) {
+  // `type` is the size of a title and of the line below it, and the space at the sides of a box. A diagram that is as
+  // wide as the column it is read in is drawn at its real size, so it states a size that a person can read there.
+  constructor(theme, id, w, h, type = { title: 14, sub: 11, pad: 18 }) {
     this.t = theme
     this.id = id
     this.w = w
     this.h = h
+    this.type = type
     this.parts = []
     this.accents = 0
     this.checks = [] // [label, fg, bg, threshold, where]
@@ -190,7 +193,12 @@ class Canvas {
     )
     // A panel may group without captioning: the editions columns are titled by the box inside
     // them, and an empty <text> node would be a label that says nothing and still ships.
-    if (label) this.text(x + 18, y + 26, 11, this.t.dim, label, { tracking: 1.5, on: this.t.panel })
+    if (label) {
+      const { pad } = this.type
+      const wide = width(label, 11) + (label.length - 1) * 1.5
+      if (wide > w - pad * 2) cannotLook(`the panel label "${label}" is ${Math.ceil(wide)}px wide and its panel gives it ${w - pad * 2}px.`)
+      this.text(x + pad, y + 26, 11, this.t.dim, label, { tracking: 1.5, on: this.t.panel })
+    }
     return this.t.panel
   }
 
@@ -212,9 +220,9 @@ class Canvas {
       `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="${accent ? 2 : 1.5}"${dash}/>`,
     )
     const cy = y + h / 2
-    const pad = 18
+    const { title: big, sub: small, pad } = this.type
     const room = w - pad * 2
-    for (const [s, size] of [[title, 14], [sub, 11]]) {
+    for (const [s, size] of [[title, big], [sub, small]]) {
       if (s && width(s, size) > room) {
         cannotLook(
           `"${s}" is ${Math.ceil(width(s, size))}px wide and its node gives it ${room}px — ` +
@@ -222,8 +230,8 @@ class Canvas {
         )
       }
     }
-    this.text(x + pad, sub ? cy - 4 : cy + 5, 14, accent ? t.accentText : t.ink, title, { weight: 500, on })
-    if (sub) this.text(x + pad, cy + 16, 11, t.dim, sub, { on })
+    this.text(x + pad, sub ? cy - 4 : cy + 5, big, accent ? t.accentText : t.ink, title, { weight: 500, on })
+    if (sub) this.text(x + pad, cy + 16, small, t.dim, sub, { on })
     this.parts.push(extra)
     return this
   }
@@ -243,15 +251,21 @@ class Canvas {
     return this
   }
 
-  // The Ledger O in miniature, as it appears on the engine node. Its orange row belongs to the
-  // mark and is not a second finding, so it never touches the accent budget.
-  mark(x, y) {
-    const rows = [[26, this.t.ink], [38, this.t.accent], [32, this.t.ink], [22, this.t.ink]]
+  // The mark of Olivares AI on the engine node, with the geometry of docs-site/src/assets/olivares-mark-*.svg.
+  // Its orange row belongs to the mark and is not a second finding, so it never touches the accent budget.
+  mark(x, y, size) {
+    const { ink, accent } = this.t
+    const rows = [
+      ['M16 5.5A10.5 10.5 0 0 1 16 26.5', ink, 3],
+      ['M8.4 10.5H13.2', ink, 2.6],
+      ['M8.4 14.5H15.4', accent, 3.1],
+      ['M8.4 18.5H15', ink, 2.6],
+      ['M8.4 22.5H13.4', ink, 2.6],
+    ]
     this.parts.push(
-      rows
-        .map(([w, c], i) =>
-          `<rect x="${x}" y="${y + i * 9}" width="${w}" height="5" rx="2.5" fill="${c}" opacity="${c === this.t.accent ? 1 : 0.55}"/>`)
-        .join(''),
+      `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="3.5 2 28 28" fill="none" stroke-linecap="round">` +
+      rows.map(([d, stroke, width]) => `<path d="${d}" stroke="${stroke}" stroke-width="${width}"/>`).join('') +
+      '</svg>',
     )
     return this
   }
@@ -271,8 +285,8 @@ class Canvas {
       } else {
         this.parts.push(`<rect x="${cx}" y="${y - 9}" width="14" height="12" rx="3" fill="none" stroke="${t.accentText}" stroke-width="2"/>`)
       }
-      this.text(cx + 22, y + 1, 11, this.t.dim, text, { on: this.t.bg })
-      cx += 22 + width(text, 11) + 30
+      this.text(cx + 22, y + 1, this.type.sub, this.t.dim, text, { on: this.t.bg })
+      cx += 22 + width(text, this.type.sub) + 30
     }
     if (cx - 30 > this.w - x) {
       cannotLook(`the legend is ${Math.ceil(cx - 30)}px wide and the canvas gives it ${this.w - x}px.`)
@@ -346,67 +360,66 @@ const ARCHITECTURE_KEY = [
 //   optional, your network     connectors/siemsink; commercial/license-worker
 //                              (licenses.olivares.ai) or an offline license file
 
+//
+// The picture is as wide as the text column of the page that shows it. The first version was 1160 units wide: the page
+// drew it at two thirds of that, and its 11 px captions arrived at 7 px. One arrow joins two panels, because each box of
+// a panel has the same relation to the server.
+
 function architecture(t, counts) {
-  const c = new Canvas(t, 'd2' + t.name, 1160, 660)
-
-  const left = c.zone({ x: 36, y: 56, w: 292, h: 468, label: 'YOUR TOOLS & SYSTEMS' })
-  const sources = [
-    ['official AI tools', 'claude · antigravity · +7 more', 104],
-    ['host & local models', 'ollama · vllm · llama.cpp · ssh', 196],
-    ['mcp, skills & memory', 'servers · tools · knowledge', 288],
-    ['identity & connectors', `sso · ldap · ${counts.integrations} integrations`, 380],
-  ]
-  for (const [title, sub, y] of sources) {
-    c.node({ x: 58, y, w: 248, h: 76, title, sub, variant: 'outline', behind: left })
+  const c = new Canvas(t, 'd2' + t.name, 760, 552, { title: 14, sub: 12, pad: 12 })
+  const top = 16
+  const tall = 484
+  const wide = 224
+  const box = wide - 24
+  const column = (label, x, y, h, rows, { size, gap, first = y + 40 }) => {
+    const behind = c.zone({ x, y, w: wide, h, label })
+    rows.forEach((row, i) => c.node({ x: x + 12, y: first + i * (size + gap), w: box, h: size, behind, ...row }))
+    return behind
   }
-  const inY = [150, 250, 350, 450]
-  sources.forEach(([, , y], i) => c.edge({ d: bez(328, y + 38, 368, inY[i]) }))
-  c.text(58, 498, 11, t.dim, 'configured once, on the server:', { on: left })
-  c.text(58, 516, 11, t.dim, 'shared or per department', { on: left })
 
-  const mid = c.zone({ x: 370, y: 56, w: 376, h: 468, label: 'ONE SELF-HOSTED LINUX SERVER' })
-  c.node({
-    x: 392, y: 92, w: 332, h: 92, behind: mid,
-    title: 'olivares', sub: 'one Go binary · embedded web console',
-  })
-  c.mark(658, 116)
-  c.node({ x: 392, y: 208, w: 332, h: 76, behind: mid, title: `${counts.modules} modules · confined`, sub: 'landlock · seccomp · sealed secrets' })
-  c.node({
-    x: 392, y: 308, w: 332, h: 76, accent: true, behind: mid,
-    title: 'policy & enforcement', sub: `cedar · ${counts.enforcement} deny-closed points`,
-  })
-  c.node({ x: 392, y: 408, w: 332, h: 76, behind: mid, title: 'signed audit ledger', sub: 'hash-chained · ed25519 · verifiable' })
-  c.edge({ d: 'M 558 484 L 558 540' })
-  c.node({
-    x: 392, y: 546, w: 332, h: 58, variant: 'outline',
+  const left = column('YOUR TOOLS & SYSTEMS', 16, top, tall, [
+    { variant: 'outline', title: 'official AI tools', sub: `claude, codex, +${counts.tools - 2} more` },
+    { variant: 'outline', title: 'host & local models', sub: 'ollama · vllm · ssh' },
+    { variant: 'outline', title: 'mcp, skills & memory', sub: 'servers and knowledge' },
+    { variant: 'outline', title: 'identity, connectors', sub: `sso · ${counts.integrations} integrations` },
+  ], { size: 76, gap: 11 })
+  c.text(28, 426, 12, t.dim, 'configured once, on the', { on: left })
+  c.text(28, 444, 12, t.dim, 'server: shared or for', { on: left })
+  c.text(28, 462, 12, t.dim, 'each department', { on: left })
+
+  column('ONE LINUX SERVER', 268, top, tall, [
+    { title: 'olivares', sub: 'one go binary' },
+    { title: `${counts.modules} modules, confined`, sub: 'landlock and seccomp' },
+    { accent: true, title: 'policy & enforcement', sub: `${counts.enforcement} deny-closed points` },
+    { title: 'signed audit ledger', sub: 'hash-chained · ed25519' },
     // ⛔ NOT "sqlite / postgres — forced row-level security". RLS is a POSTGRES control:
     // core/store/config.go names EnginePostgres "the multi-tenant-at-scale engine with RLS" and
     // SQLite gets tenant scoping in the store API instead. One caption spanning both engines
     // hands SQLite a database guarantee it does not have.
-    title: 'sqlite / postgres', sub: 'tenant-scoped · postgres adds forced rls',
-  })
+    { variant: 'outline', title: 'sqlite / postgres', sub: 'forced rls on postgres' },
+  ], { size: 76, gap: 11 })
+  c.mark(430, 76, 36)
 
-  const right = c.zone({ x: 790, y: 56, w: 334, h: 300, label: 'BROWSER & API SURFACES' })
-  const surfaces = [
-    ['web console (:8443)', 'zero desktop installs · any browser', 94],
-    ['rest api & grpc', 'primary api · frozen core subset', 158],
-    ['host terminals & git', 'split panes · diffs · pull requests', 222],
-    ['cli & terraform', 'olivares · provider · audit verify', 286],
-  ]
-  for (const [title, sub, y] of surfaces) c.node({ x: 812, y, w: 290, h: 54, title, sub, behind: right })
-  const outY = [121, 185, 249, 313]
-  surfaces.forEach((_, i) => c.edge({ d: bez(746, 150 + i * 44, 788, outY[i]) }))
+  column('HOW PEOPLE USE IT', 520, top, 304, [
+    { title: 'web console (:8443)', sub: 'any browser, no install' },
+    { title: 'rest api & grpc', sub: 'openapi · grpc subset' },
+    { title: 'host terminals & git', sub: 'diffs · pull requests' },
+    { title: 'cli & terraform', sub: 'olivares · provider' },
+  ], { size: 54, gap: 9 })
 
-  const opt = c.zone({ x: 790, y: 388, w: 334, h: 216, label: 'OPTIONAL · YOUR NETWORK' })
   // What the server reaches only when it is configured to: audit forwarding to the
   // organization's SIEM (connectors/siemsink), and a license, which a file activates offline or
   // the license service renews online. No hosted service is drawn: none serves in this release.
-  c.node({ x: 812, y: 426, w: 290, h: 60, behind: opt, variant: 'outline', title: 'your siem & monitoring', sub: 'splunk · sentinel · datadog · https' })
-  c.node({ x: 812, y: 506, w: 290, h: 60, behind: opt, variant: 'outline', title: 'licensing (optional)', sub: 'offline file or licenses.olivares.ai' })
-  c.edge({ d: bez(746, 420, 788, 456) })
-  c.edge({ d: bez(746, 452, 788, 536) })
+  column('OPTIONAL · YOUR NETWORK', 520, 332, 168, [
+    { variant: 'outline', title: 'siem & monitoring', sub: 'splunk · datadog · https' },
+    { variant: 'outline', title: 'licensing (optional)', sub: 'offline file or online' },
+  ], { size: 54, gap: 9 })
 
-  c.legend(38, 636, ARCHITECTURE_KEY)
+  c.edge({ d: `M 242 ${top + tall / 2} L 264 ${top + tall / 2}` })
+  c.edge({ d: 'M 494 168 L 516 168' })
+  c.edge({ d: 'M 494 416 L 516 416' })
+
+  c.legend(17, 532, ARCHITECTURE_KEY)
   return c
 }
 
@@ -507,6 +520,8 @@ function selftest() {
     fs.copyFileSync(path.join(ROOT, 'scripts/lib/connector_census.py'), path.join(dir, 'scripts/lib/connector_census.py'))
     fs.symlinkSync(path.join(ROOT, 'connectors'), path.join(dir, 'connectors'))
     fs.copyFileSync(path.join(ROOT, 'core/modulespec/modules.json'), path.join(dir, 'core/modulespec/modules.json'))
+    fs.mkdirSync(path.join(dir, 'core', 'driverfacts'), { recursive: true })
+    fs.copyFileSync(path.join(ROOT, 'core/driverfacts/facts.go'), path.join(dir, 'core/driverfacts/facts.go'))
     for (const t of ['light', 'dark']) {
       fs.copyFileSync(path.join(ROOT, `web/tokens/theme.${t}.tokens.json`), path.join(dir, `web/tokens/theme.${t}.tokens.json`))
     }
@@ -581,6 +596,10 @@ function selftest() {
     fs.writeFileSync(f, JSON.stringify(specs))
   })
 
+  check('one more tool that a session can run changes the rendered count', 1, (d) => {
+    fs.appendFileSync(path.join(d, 'core/driverfacts/facts.go'), '\n\t\tKey: "test-new", Session: true,\n')
+  })
+
   check('a missing module spec CANNOT BE LOOKED AT', 2, (d) => {
     fs.rmSync(path.join(d, 'core/modulespec/modules.json'))
   })
@@ -622,7 +641,7 @@ function selftest() {
   check('a label too wide for its node CANNOT BE LOOKED AT', 2, (d) => {
     const f = path.join(d, 'scripts/gen-release-diagrams.mjs')
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(
-      "title: 'signed audit ledger', sub: 'hash-chained · ed25519 · verifiable'",
+      "title: 'signed audit ledger', sub: 'hash-chained · ed25519'",
       "title: 'signed audit ledger', sub: 'hash-chained and ed25519 signed, with a caption far too long for the box it sits in'",
     ))
   })
@@ -653,6 +672,10 @@ function derivedCounts() {
   } catch (e) {
     cannotLook(`core/modulespec/modules.json is invalid (${e.message}).`)
   }
+
+  // The tools a session can run and the console offers, from the table the server reads them from.
+  const tools = read('core/driverfacts/facts.go').split(/^\s*Key: "/m).slice(1)
+    .filter((row) => /\bSession: true\b/.test(row) && !/^\s*NotOffered: "/m.test(row)).length
 
   let integrations
   try {
@@ -709,7 +732,7 @@ function derivedCounts() {
   // my own choosing; it came back one short of the repository's own census because it swept in
   // connectors/contentsource, which is the shared contract library and not an integration. The
   // number was wrong in the direction that looked plausible, which is the direction that ships.
-  const counts = { modules, integrations, enforcement: seams }
+  const counts = { modules, tools, integrations, enforcement: seams }
   for (const [k, v] of Object.entries(counts)) {
     // A count that comes back zero is a predicate that stopped matching, not a product that
     // shrank to nothing. Refusing to draw it is the only honest answer.

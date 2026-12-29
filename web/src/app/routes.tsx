@@ -12,6 +12,7 @@ import {
   type ErrorComponentProps,
 } from '@tanstack/react-router'
 import { createElement, lazy, Suspense, type ReactNode } from 'react'
+import { LookContext } from '@/components/layout/console-look'
 import { useDocumentTitle } from '@/components/layout/document-title'
 import { Spinner } from '@/components/ui/spinner'
 import { ViewLoading } from '@/features/lazy-view'
@@ -22,6 +23,7 @@ import {
   type FeatureView,
 } from '@/features/registry'
 import { ANONYMOUS_VIEWS } from '@/features/anonymous-registry'
+import { CONSOLE_LOOK } from '@/features/extensions'
 import { useStandIn } from '@/features/navigation/places'
 import { MOVED_SECTIONS } from '@/features/settings/moved-sections'
 import { rememberComponentStack } from '@/lib/errors/report-boundary-error'
@@ -36,11 +38,6 @@ import { RouteErrorPage } from './pages/route-error'
 // bundles) must not load on first paint: code-split it like the feature views.
 const SettingsPage = lazy(() =>
   import('./pages/settings').then((m) => ({ default: m.SettingsPage })),
-)
-
-const AppLayout = lazyRouteComponent(
-  () => import('@/components/layout/app-layout'),
-  'AppLayout',
 )
 
 type RequirePermissionComponent =
@@ -68,6 +65,18 @@ function loadRequirePermission() {
 }
 
 const LazyRequirePermission = lazy(loadRequirePermission)
+
+/** The shell, with the gate of its pages: the two load at once, and the page's own code
+ * beside them (`preload`, in its route's beforeLoad). None waits for another: a wait for the
+ * gate in the shell's beforeLoad held back the other two, on every cold load. The shell opens
+ * without the gate if only that failed, and RequirePermissionGate asks for it again. */
+const AppLayout = lazyRouteComponent(async () => {
+  const [shell] = await Promise.all([
+    import('@/components/layout/app-layout'),
+    loadRequirePermission().catch(() => {}),
+  ])
+  return shell
+}, 'AppLayout')
 
 function RequirePermissionGate({
   view,
@@ -148,10 +157,18 @@ function ViewError({ error, reset }: ErrorComponentProps) {
   return <RouteErrorPage error={error} reset={retry} embedded />
 }
 
-/** The root of every route, public or shell: it names the page in the document title. */
+/** The look an administrator gave the console, where the edition has one to give. */
+const useLook = CONSOLE_LOOK?.useLook ?? (() => undefined)
+
+/** The root of every route, public or shell: it names the page in the document title, and gives
+ * the look's brand to the places that show one. */
 function RootLayout() {
-  useDocumentTitle()
-  return <Outlet />
+  useDocumentTitle(useLook())
+  return (
+    <LookContext value={CONSOLE_LOOK}>
+      <Outlet />
+    </LookContext>
+  )
 }
 
 export const rootRoute = createRootRoute({
@@ -230,11 +247,6 @@ const statusPageRoute = createRoute({
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'app',
-  beforeLoad: async () => {
-    if (!resolvedRequirePermission) {
-      await loadRequirePermission().catch(() => {})
-    }
-  },
   component: AppLayout,
   pendingComponent: ViewLoading,
   errorComponent: ShellError,

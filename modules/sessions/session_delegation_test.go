@@ -87,6 +87,21 @@ func agentAudit(t *testing.T, st store.Store, tenant model.TenantID, action stri
 	return out
 }
 
+// agentAuditText is agentAudit's stored metadata: what an event that is read back leaves out.
+func agentAuditText(t *testing.T, st store.Store, tenant model.TenantID, action string) []string {
+	t.Helper()
+	var out []string
+	if err := st.View(t.Context(), tenant, func(sc store.Scope) error {
+		return sc.Audit().(store.ActionWalker).WalkAction(t.Context(), action, func(_ model.AuditEvent, meta string) error {
+			out = append(out, meta)
+			return nil
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
 func TestASessionListsItsLaunchersOwnSessionsAndNoOneElses(t *testing.T) {
 	x := newPeerOwnerFixture(t, false)
 	luis, ana := x.people(t)

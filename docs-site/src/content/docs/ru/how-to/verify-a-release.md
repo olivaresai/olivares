@@ -144,14 +144,15 @@ slsa-verifier verify-image "$REF" \
 Скачайте ISO и `SHA256SUMS-server` **одного и того же релиза** с [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/)
 и сохраните оба файла в одном каталоге. Файл релиза на GitHub не может превышать 2 ГиБ, поэтому
 образы раздаются оттуда. На странице релиза в
-[релизах Olivares AI Server](https://github.com/olivaresai/olivares-server/releases) размещены тот же файл контрольных сумм,
-примечания к релизу и ссылка на каждый образ. Проверьте скачанный образ по `SHA256SUMS-server`:
+[релизах Olivares AI Server](https://github.com/olivaresai/olivares-server/releases) размещены примечания
+к релизу и ссылка на каждый образ. Берите `SHA256SUMS-server` с downloads.olivares.ai: начиная с Server 1.0.5<!-- release-fixed --> в
+одноимённом файле релиза на GitHub перечислены только два пакета Server (`.rpm`), а образов там нет. Проверьте скачанный образ по `SHA256SUMS-server`:
 
 ```bash
 set -euo pipefail
 # Проверить именно скачанный ISO и потребовать его наличия в таблице контрольных сумм.
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

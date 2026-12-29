@@ -128,26 +128,18 @@
     }
   },
   "overview": {
-    "running": "実行中",
     "greetingMorning": "おはようございます、{{name}}さん",
     "greetingAfternoon": "こんにちは、{{name}}さん",
     "greetingEvening": "こんばんは、{{name}}さん",
     "greetingMorningAlone": "おはようございます",
     "greetingAfternoonAlone": "こんにちは",
     "greetingEveningAlone": "こんばんは",
-    "sentence": "対応が必要なものと、自動で進んでいるもの。",
     "recent": "最近",
     "wantsToRun": "{{session}} が次を実行しようとしています:",
     "approvals": "承認: {{required}} 件中 {{approved}} 件",
     "finishedToday": "今日終了",
-    "today": "今日"
-  },
-  "today": {
-    "sessions": "セッション",
-    "cost": "コスト",
-    "approvals": "承認待ち",
-    "blocks": "ブロックした呼び出し",
-    "failed": "失敗"
+    "today": "今日",
+    "atWork": "作業中"
   },
   "limits": {
     "title": "アカウントの上限"
@@ -155,7 +147,9 @@
   "needs": {
     "reply": "返信",
     "replyTo": "{{title}} に返信",
-    "send": "送信"
+    "send": "送信",
+    "more_other": "ほか {{count}} 件",
+    "fewer": "表示を減らす"
   },
   "admin": {
     "title": "あなたの組織",
@@ -168,24 +162,38 @@
       "expiring": "{{date}} に期限切れ",
       "grace": "{{date}} まで猶予期間中",
       "expired": "{{date}} に期限切れになりました",
-      "invalid": "無効です: 理由は 設定 › エディション に表示されます。"
+      "invalid": "無効です: 理由は 設定 › エディション に表示されます。",
+      "licensedTo": "ライセンス名義: {{name}}",
+      "open": "エディション"
     },
     "people": {
       "label": "ユーザー",
       "caption": "この組織のメンバー",
       "none": "まだ誰もいません: ユーザー から招待してください。",
       "error": "メンバー一覧を読み込めませんでした。"
-    },
-    "sessions": {
-      "label": "セッション",
-      "caption": "現在実行中",
-      "error": "セッションを読み込めませんでした。"
-    },
-    "spend": {
-      "label": "支出",
-      "caption": "今日のセッションの支出",
-      "unknown": "今日のコストはまだ分かりません。",
-      "error": "支出を読み込めませんでした。"
     }
+  },
+  "day": {
+    "waiting_other": "対応を待っている項目が {{count}} 件あります。",
+    "nothingWaits": "待っているものはありません。",
+    "working_other": "{{count}} 件のセッションが作業中です。",
+    "noneWorks": "作業中のセッションはありません。",
+    "cost": "今日のセッションのコストは {{amount}} です。",
+    "failed_other": "今日は {{count}} 件のセッションが失敗しました。",
+    "refused_other": "今日はルールが {{count}} 件のツール呼び出しを拒否しました。"
+  },
+  "atWork": {
+    "reaches": "アクセス先",
+    "more_other": "ほかに {{count}} 件が作業中"
+  },
+  "protection": {
+    "title": "このサーバーを守るもの",
+    "open": "セキュリティ",
+    "unread": "このサーバーの保護状態を読み取れませんでした。"
+  },
+  "record": {
+    "title": "署名付き記録",
+    "open": "監査台帳",
+    "unread": "署名付き記録を読み取れませんでした。"
   }
 }

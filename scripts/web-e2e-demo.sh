@@ -35,6 +35,8 @@ fi
 # A spec that walks /setup needs an engine nobody has set up: it runs on one of its own (boot_engine_at).
 # shellcheck source=lib/engine-boot.sh
 . "$ROOT/scripts/lib/engine-boot.sh"
+# shellcheck source=lib/redact-log.sh
+. "$ROOT/scripts/lib/redact-log.sh"
 # E2E_PORT=0 lets the engine take a port the kernel gives it and reads it back from its console.json
 # (engine_console_port), so no other process can take the port between a check and the bind. The
 # gRPC listener, which nothing here uses, always takes one that way.
@@ -45,6 +47,15 @@ PORT="${E2E_PORT:-8466}"
 #    variables not existing yet (all are read with `${VAR:-}`), so arming it early
 #    costs nothing and closes the whole window.
 cleanup() {
+  local rc=$?
+  # A failed run leaves the engine's own log beside Playwright's traces, where the workflow uploads it: a trace
+  # shows what the page saw, the log says why. Playwright empties that folder when it starts, not when it ends.
+  if [ "$rc" -ne 0 ] && [ -n "${DATA:-}" ] && [ -f "$DATA/engine.log" ]; then
+    if mkdir -p "$ROOT/web/test-results" &&
+      redact_log "$DATA/engine.log" <"$DATA/engine.log" >"$ROOT/web/test-results/demo-engine.log"; then
+      echo "web-e2e-demo: failed (exit $rc); the engine log is kept as web/test-results/demo-engine.log" >&2
+    fi
+  fi
   [ -n "${PID:-}" ] && kill "$PID" 2>/dev/null || true
   [ -n "${PID:-}" ] && wait "$PID" 2>/dev/null || true
   # The first-boot engines, by `<pid> <starttime>` as boot_engine_at recorded them: a pid that

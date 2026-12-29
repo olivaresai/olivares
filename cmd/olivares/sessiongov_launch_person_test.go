@@ -170,17 +170,19 @@ func TestALauncherCannotApproveTheirLaunchWhereSomeoneElseMust(t *testing.T) {
 // Whatever credential carries a launch, its approval names the person behind it. One that no
 // person is behind keeps the actor that names it.
 func TestALaunchApprovalNamesThePersonBehindTheLaunch(t *testing.T) {
-	person, credential := model.NewID(), model.NewID()
+	person, credential, subject := model.NewID(), model.NewID(), model.NewID()
 	for name, tc := range map[string]struct {
 		launcher auth.Principal
 		actor    string
 		want     string
 	}{
-		"a signed-in person":           {auth.Principal{Kind: auth.KindUser, UserID: person, CredID: credential}, "user:" + person.String(), "user:" + person.String()},
-		"a person's API token":         {auth.Principal{Kind: auth.KindToken, UserID: person, CredID: credential}, "token:" + credential.String(), "user:" + person.String()},
-		"a session of a person":        {auth.Principal{Kind: auth.KindToken, UserID: person, CredID: credential, SessionIdentity: "osn_parent"}, "token:" + credential.String(), "user:" + person.String()},
-		"an API token of nobody":       {auth.Principal{Kind: auth.KindToken, CredID: credential}, "token:" + credential.String(), "token:" + credential.String()},
-		"a launch without a principal": {auth.Principal{}, "agent:nightly", "agent:nightly"},
+		"a signed-in person":                         {auth.Principal{Kind: auth.KindUser, UserID: person, CredID: credential}, "user:" + person.String(), "user:" + person.String()},
+		"a person's API token":                       {auth.Principal{Kind: auth.KindToken, UserID: person, CredID: credential}, "token:" + credential.String(), "user:" + person.String()},
+		"a session of a person":                      {auth.Principal{Kind: auth.KindToken, UserID: person, CredID: credential, SessionIdentity: "osn_parent"}, "token:" + credential.String(), "user:" + person.String()},
+		"a token that acts for another person":       {auth.Principal{Kind: auth.KindToken, UserID: person, CredID: credential}.WithActAs(subject), "token:" + credential.String(), "user:" + subject.String()},
+		"a session of a token that acts for another": {auth.Principal{Kind: auth.KindToken, UserID: person, CredID: credential, SessionIdentity: "osn_parent"}.WithActAs(subject), "token:" + credential.String(), "user:" + subject.String()},
+		"an API token of nobody":                     {auth.Principal{Kind: auth.KindToken, CredID: credential}, "token:" + credential.String(), "token:" + credential.String()},
+		"a launch without a principal":               {auth.Principal{}, "agent:nightly", "agent:nightly"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			bridge := &pinBridge{ref: "appr-1", status: nbPending}
@@ -191,6 +193,10 @@ func TestALaunchApprovalNamesThePersonBehindTheLaunch(t *testing.T) {
 			}
 			if !slices.Equal(bridge.requesters, []string{tc.want}) {
 				t.Errorf("the approval names %q, want %q", bridge.requesters, tc.want)
+			}
+			// The session's tool calls and secret requests name the same person as its launch.
+			if !tc.launcher.UserID.IsZero() && managedMCPLauncher(tc.launcher) != tc.want {
+				t.Errorf("a tool call of the session names %q, its launch %q", managedMCPLauncher(tc.launcher), tc.want)
 			}
 		})
 	}

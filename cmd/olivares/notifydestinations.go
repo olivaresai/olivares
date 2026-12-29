@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"github.com/olivaresai/olivares/connectors/email"
+	"github.com/olivaresai/olivares/connectors/shared/delivery"
 	"github.com/olivaresai/olivares/connectors/slack"
 	"github.com/olivaresai/olivares/connectors/teams"
 	"github.com/olivaresai/olivares/connectors/webhook"
@@ -110,10 +111,10 @@ func consoleKind(kindName string) (notifyConsoleKind, error) {
 // call. The destination is the vendor's public TLS endpoint, so the operator's --ca-cert,
 // --pin-sha256 and client context, which cliTransport applies to the control plane, must
 // not reach it.
-var consoleHTTPClient = &http.Client{
+var consoleHTTPClient = delivery.GuardClient(&http.Client{
 	Timeout:       30 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
+})
 
 // buildConsoleConnector builds the connector for a destination added here: Slack and
 // Teams use consoleHTTPClient; a webhook and an SMTP server are reached through the
@@ -130,7 +131,7 @@ func buildConsoleConnector(kind string) (sdk.OutputConnector, error) {
 	case "teams":
 		return teams.New().WithHTTPClient(consoleHTTPClient), nil
 	case "webhook":
-		return webhook.New().WithHTTPClient(egress.GuardedClient(eventingAllowLoopback(envconfig.Get), guardedClientTimeout)), nil
+		return webhook.New().WithHTTPClient(delivery.GuardClient(egress.GuardedClient(eventingAllowLoopback(envconfig.Get), guardedClientTimeout))), nil
 	case "email":
 		guarded, ok := egress.GuardedClient(eventingAllowLoopback(envconfig.Get), guardedClientTimeout).Transport.(*http.Transport)
 		if !ok {

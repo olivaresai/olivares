@@ -202,10 +202,10 @@ func (mc ModuleContext) RequireDispositionStepUp(w http.ResponseWriter, r *http.
 }
 
 // AdminChangeStepUp is what the administrative step-up of a role change answers the caller of
-// this route: nil for a person who meets it, and for an API token, which acts with the role it
-// was issued with; else the refusal, which WriteStepUpRefusal answers. A module asks it where
-// its own write gives authority, and before it opens a transaction: the policy and the person's
-// passkeys are read in views of their own.
+// this route: nil for a person who meets it, and for an API token, which is not asked; else the
+// refusal, which WriteStepUpRefusal answers. A module asks it where its own write gives
+// authority, and before it opens a transaction: the policy and the person's passkeys are read in
+// views of their own.
 func (mc ModuleContext) AdminChangeStepUp(r *http.Request) error {
 	if op := mc.operation; op != nil && op.server != nil {
 		if op.principal.Kind == auth.KindToken {
@@ -219,4 +219,23 @@ func (mc ModuleContext) AdminChangeStepUp(r *http.Request) error {
 		return nil
 	}
 	return auth.StepUpRefusal(r.Context(), mc.Principal)
+}
+
+// RefuseRetainedTokenGrant refuses a retained API token, whose request carries a tenant role
+// above its own person's current stored role because it began before that was lowered
+// (auth.ErrSelfRoleChange). Human sessions, standalone system tokens, and active-standing
+// tokens pass unchanged.
+func (mc ModuleContext) RefuseRetainedTokenGrant(ctx context.Context) error {
+	if mc.Principal.Kind != auth.KindToken {
+		return nil
+	}
+	if op := mc.operation; op != nil && op.server != nil && op.server.authr != nil {
+		return op.server.authr.RefuseRetainedTokenGrant(ctx, op.principal, mc.Tenant)
+	}
+	if checker, ok := mc.Standing.(interface {
+		RefuseRetainedTokenGrant(context.Context, auth.Principal, model.TenantID) error
+	}); ok {
+		return checker.RefuseRetainedTokenGrant(ctx, mc.Principal, mc.Tenant)
+	}
+	return errors.New("api: nothing here can say whether the token's person still has its role")
 }

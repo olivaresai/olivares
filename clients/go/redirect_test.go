@@ -4,6 +4,7 @@
 package olivares
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -138,6 +139,29 @@ func TestClientTruncatedResponseBody(t *testing.T) {
 				t.Fatalf("short body was retried: %d calls", calls.Load())
 			}
 		})
+	}
+}
+
+func TestClientAnswerOverTheLimitIsAnError(t *testing.T) {
+	var over atomic.Int64
+	block := bytes.Repeat([]byte("x"), 64<<10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for range bodyLimit / len(block) {
+			_, _ = w.Write(block)
+		}
+		_, _ = w.Write(block[:over.Load()])
+	}))
+	t.Cleanup(server.Close)
+	client, err := New(server.URL, "synthetic-client-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := client.GetMetrics(context.Background()); err != nil || len(raw) != bodyLimit {
+		t.Fatalf("an answer of the limit = %d bytes, %v; want %d", len(raw), err, bodyLimit)
+	}
+	over.Store(1)
+	if raw, err := client.GetMetrics(context.Background()); !errors.Is(err, errBodyTooLarge) || raw != nil {
+		t.Fatalf("an answer over the limit = %d bytes, %v; want an error and no bytes", len(raw), err)
 	}
 }
 

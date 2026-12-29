@@ -32,6 +32,7 @@ import (
 	"github.com/olivaresai/olivares/modules/governance"
 	ctxpolicy "github.com/olivaresai/olivares/modules/schema/knowledge"
 	"github.com/olivaresai/olivares/modules/sessions"
+	"github.com/olivaresai/olivares/modules/sessions/hookpep"
 )
 
 // sessiongov.go is the composition-root wiring that turns an OPERATED Claude
@@ -280,8 +281,11 @@ type sessionLaunchGate struct {
 	// recorded for, so its turns are asked for them; not ok ⇒ the person its run row names
 	// (nil ⇒ always).
 	personOf func(tenant model.TenantID, runRef string) (person auth.PersonRef, ok bool)
-	clock    func() time.Time
-	log      *slog.Logger
+	// departmentOf names the department that the spend of a session in no registered folder
+	// counts for, as the ledger records it; "" for none (nil ⇒ none).
+	departmentOf func(ctx context.Context, tenant model.TenantID, sid string) (string, error)
+	clock        func() time.Time
+	log          *slog.Logger
 }
 
 // runs reports whether module runs on this node now.
@@ -364,9 +368,24 @@ func (g *sessionLaunchGate) budgetUnavailable(admitted string, cause error) (ses
 	return sessions.LaunchDecision{}, true
 }
 
+// spendOf is intent as its budgets are asked: a session in no registered folder names its
+// department, whose budgets its spend counts for. An approval keeps the intent as it was asked.
+func (g *sessionLaunchGate) spendOf(ctx context.Context, tenant model.TenantID, intent sessions.LaunchIntent) (sessions.LaunchIntent, error) {
+	if intent.WorkspaceRef != "" || g.departmentOf == nil {
+		return intent, nil
+	}
+	var err error
+	intent.WorkspaceRef, err = g.departmentOf(ctx, tenant, intent.ClaimSID)
+	return intent, err
+}
+
 // admitBudget asks budget admission for intent. ok is false when it refuses, with the
 // refusal; admitted is what the record of an unreachable ledger says a fail-open posture did.
 func (g *sessionLaunchGate) admitBudget(ctx context.Context, tenant model.TenantID, intent sessions.LaunchIntent, admitted string) (sessions.LaunchDecision, bool) {
+	intent, err := g.spendOf(ctx, tenant, intent)
+	if err != nil {
+		return g.budgetUnavailable(admitted, err)
+	}
 	chk, err := g.fin.Reserve(ctx, tenant, launchAdmission(intent))
 	switch {
 	case admissionUnreachable(chk, err):
@@ -566,7 +585,41 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	//    budgets) and wherever the edition holds the limits per person, whether FinOps
 	//    runs or not (admissionInForce).
 	if g.fin != nil && admissionInForce(g.runs) && g.budgetAdmissionEngaged(ctx, tenant) {
-		if dec, ok := g.admitBudget(ctx, tenant, intent, "launched"); !ok {
+		if intent.DryRun {
+			spend, err := g.spendOf(ctx, tenant, intent)
+			adm := launchAdmission(spend)
+			var chk coreadmission.BudgetCheck
+			if err == nil {
+				chk, err = g.fin.CheckBudget(ctx, tenant, adm.Dims)
+			}
+			if err != nil {
+				if dec, ok := g.budgetUnavailable("dry-run", err); !ok {
+					return dec, nil
+				}
+			} else if !chk.Allowed {
+				return sessions.LaunchDecision{
+					Allowed: false,
+					Reason: launchBudgetRefusal(coreadmission.Reservation{
+						Allowed: false, Action: chk.Action, BudgetID: chk.BudgetID, BudgetName: chk.BudgetName, Reason: chk.Reason,
+					}),
+					DeniedStatus: budgetStatus(chk.Action),
+				}, nil
+			}
+			if strings.TrimSpace(adm.ActorRef) != "" {
+				sl, err := g.fin.CheckSpendLimit(ctx, tenant, adm.ActorRef, adm.Groups)
+				if err != nil {
+					if dec, ok := g.budgetUnavailable("dry-run", err); !ok {
+						return dec, nil
+					}
+				} else if !sl.Allowed {
+					return sessions.LaunchDecision{
+						Allowed:      false,
+						Reason:       launchBudgetRefusal(coreadmission.Reservation{Allowed: false, Action: "block", SpendLimit: true}),
+						DeniedStatus: http.StatusPaymentRequired,
+					}, nil
+				}
+			}
+		} else if dec, ok := g.admitBudget(ctx, tenant, intent, "launched"); !ok {
 			return dec, nil
 		}
 	}
@@ -587,6 +640,19 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	// and, for a privileged launch, the deployment's shared administrative step-up policy.
 	var approvalRef string
 	if why != "" {
+		if intent.DryRun {
+			_, _, launch, privileged := launchApproval(intent)
+			if g.bridge == nil {
+				return denyLaunch(launch + " requires human approval but the HITL bridge is not wired (deny-closed)"), nil
+			}
+			return sessions.LaunchDecision{
+				Allowed:      false,
+				DeniedStatus: http.StatusAccepted,
+				Reason:       "waiting for human approval",
+				Critical:     privileged,
+				RecordIO:     privileged,
+			}, nil
+		}
 		ref, dec, ok := g.gateCriticalLaunch(ctx, tenant, intent, why)
 		if !ok {
 			return dec, nil
@@ -597,8 +663,10 @@ func (g *sessionLaunchGate) Authorize(ctx context.Context, tenant model.TenantID
 	// 4. Provision the shared bearer. Mint reads the stop history after admission,
 	// budget and approval, so a stop committed during them refuses the launch here.
 	// A stop engaged after that read leaves a bearer whose first use refuses it.
+	// KeepLiveBearer (live_hot switch) and DryRun skip Mint so an already-running
+	// session's active bearer is never revoked.
 	var injectEnv []sessions.EnvVar
-	if g.pep != nil {
+	if g.pep != nil && !intent.KeepLiveBearer && !intent.DryRun {
 		env, err := g.pep.provisionLaunch(ctx, tenant, intent)
 		if errors.Is(err, governance.ErrSessionStopActive) {
 			return g.stopEngagedDuringLaunch(ctx, tenant, intent, err), nil
@@ -736,13 +804,11 @@ func startReview(ctx context.Context, intent sessions.LaunchIntent) *governance.
 
 // launchRequester is who a launch's approval names. Governance selects the approval policy
 // of that person and tells them from an approver by «user:<id>» alone, so a launch made with
-// a person's API token, or by a session of theirs, names the person, not the credential
-// (managedMCPLauncher does the same for a tool call). A launch no person is behind keeps its actor.
+// a person's API token, or by a session of theirs, names the person, not the credential, and
+// one made with a token that acts for someone else names that person (hookpep.ApprovalPerson,
+// as managedMCPLauncher does for a tool call). A launch no person is behind keeps its actor.
 func launchRequester(intent sessions.LaunchIntent) string {
-	if person := intent.LauncherPrincipal.UserID; !person.IsZero() {
-		return "user:" + person.String()
-	}
-	return intent.Actor
+	return firstNonEmptyStr(hookpep.ApprovalPerson(intent.LauncherPrincipal), intent.Actor)
 }
 
 // denyLaunch is a 403 launch denial (DeniedStatus 0 ⇒ the module maps it to Forbidden).
@@ -1268,6 +1334,9 @@ func wireSessionGovernance(set moduleSet, st store.Store, stopDeny *stopDenyReco
 		personOf:       set.personOf,
 		clock:          time.Now,
 		log:            log,
+	}
+	if set.sessions != nil {
+		gate.departmentOf = set.sessions.DepartmentOfSession
 	}
 	set.sessionDependencies.LaunchGate = buildSessionLaunchGate(set, gate)
 	set.sessionDependencies.Suspended = gate.suspended

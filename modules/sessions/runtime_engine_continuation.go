@@ -26,6 +26,18 @@ const engineContinuationMessage = "[Engine restart] Your previous turn was cut w
 // while it waited (cutWaitingApprovals): the request is closed, not granted.
 const approvalCutDetail = "a tool call was waiting for human approval: the request was cut and closed, not approved"
 
+// approvalCutRecoveredDetail is appended once the cut-approval continuation instruction
+// has actually been accepted by the resumed run so the historical approvalCutDetail stays
+// readable on Reason while restart_cut_approval clears and 1-click recovery will not
+// double-send the instruction.
+const approvalCutRecoveredDetail = "continuation sent for cut approval"
+
+// restartCutApprovalPending reports whether a run still awaits 1-click recovery for a
+// restart-interrupted approval.
+func restartCutApprovalPending(reason string) bool {
+	return strings.Contains(reason, approvalCutDetail) && !strings.Contains(reason, approvalCutRecoveredDetail)
+}
+
 // engineApprovalCutContinuationMessage is the continuation of a turn whose tool call was
 // waiting on a person's approval when the engine stopped: the request was cut, so the
 // call did not run, and the agent must not take it as granted.
@@ -120,6 +132,23 @@ func (m *Module) continueCutTurn(ctx, wctx context.Context, tenant model.TenantI
 	if err != nil {
 		return m.endUncontinuedRun(wctx, tenant, runRef, actor, actorKind, rec, attempted, err)
 	}
+	if _, cutApproval := ctx.Value(approvalCutKey{}).(struct{}); cutApproval {
+		if _, err := m.transition(wctx, tenant, runRef, transitionInput{
+			event:      "approval_cut_continued",
+			actor:      actor,
+			actorKind:  actorKind,
+			detail:     approvalCutRecoveredDetail,
+			keepReason: true,
+			mutate: func(r model.Record) {
+				cur := r.String(colReason)
+				if strings.Contains(cur, approvalCutDetail) && !strings.Contains(cur, approvalCutRecoveredDetail) {
+					r[colReason] = joinDetail(cur, approvalCutRecoveredDetail)
+				}
+			},
+		}); err != nil {
+			m.warnf("sessions: the cut-approval continuation completion could not be recorded", "run_ref", runRef, "err", redactErr(err))
+		}
+	}
 	return nil
 }
 
@@ -139,7 +168,7 @@ func (m *Module) endUncontinuedRun(wctx context.Context, tenant model.TenantID, 
 	}
 	_, _, stopErr := m.stopRunLoaded(wctx, tenant, runRef, actor, actorKind, reason, rec)
 	if stopErr != nil {
-		stopErr = errors.Join(stopErr, m.reapUnstoppedChild(wctx, tenant, runRef, actor, reason))
+		stopErr = errors.Join(stopErr, m.reapUnstoppedChild(wctx, tenant, runRef, actor, actorKind, reason))
 		m.warnf("sessions: the run whose cut turn could not be continued was not stopped cleanly", "run_ref", runRef, "err", redactErr(stopErr))
 		return errors.Join(cause, stopErr)
 	}
@@ -150,7 +179,7 @@ func (m *Module) endUncontinuedRun(wctx context.Context, tenant model.TenantID, 
 // runtime reaping its own child is not an act of a holder, needs no ledger write, and
 // leaves the bridge to record what it can. It does nothing when the run has no live
 // child here or its handle has already finalized.
-func (m *Module) reapUnstoppedChild(wctx context.Context, tenant model.TenantID, runRef, actor, reason string) error {
+func (m *Module) reapUnstoppedChild(wctx context.Context, tenant model.TenantID, runRef, actor, actorKind, reason string) error {
 	lr, ok := m.rt.getLive(tenant, runRef)
 	if !ok {
 		return nil
@@ -160,7 +189,7 @@ func (m *Module) reapUnstoppedChild(wctx context.Context, tenant model.TenantID,
 		return nil
 	default:
 	}
-	outcome, stopErr, revokeErr := m.stopLiveEffect(wctx, lr, reason, actor, legacyRevocationPhase(wctx))
+	outcome, stopErr, revokeErr := m.stopLiveEffect(wctx, lr, reason, actor, actorKind, legacyRevocationPhase(wctx))
 	err := errors.Join(stopErr, revokeErr)
 	if outcome != stopEffectFinalized {
 		err = errors.Join(err, errors.New("sessions: the child was signaled but its run did not settle"))

@@ -54,6 +54,7 @@ func (s *Server) NewGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
 		s.grpcAuthorizationRecordingInterceptor,
 	}
 	stream := []grpc.StreamServerInterceptor{
+		s.grpcIngestTakenInterceptor,
 		s.grpcMetricsStreamInterceptor,
 		s.grpcRecovererStreamInterceptor,
 		s.grpcAbandonedStreamInterceptor,
@@ -299,7 +300,7 @@ func (s *Server) grpcAuthenticate(ctx context.Context) (context.Context, func(),
 	}
 	// The call is watched while it is served, as a REST request is (standing_watch.go); the
 	// organizations it acts in are noted as its messages name them (grpcAuthorizeResource).
-	ctx, stop := s.watchStanding(ctx, p, strings.TrimSpace(token), "")
+	ctx, stop := s.watchStanding(ctx, p, strings.TrimSpace(token), "", false)
 	return s.withStepUpPolicy(withPrincipal(ctx, p)), stop, nil
 }
 
@@ -551,6 +552,9 @@ func (g *grpcService) CreateAgent(ctx context.Context, req *apiv1.CreateAgentReq
 	p, tenant, resource, err := g.s.grpcAuthorizeScopedCollection(ctx, "agent:write", req.GetTenant(), req.GetWorkspaceId())
 	if err != nil {
 		return nil, grpcErrorFor(ctx, err)
+	}
+	if !model.ID(req.GetWorkspaceId()).IsZero() && resource.WorkspaceID.IsZero() && !g.s.mayFillDepartment(ctx, p, tenant, model.ID(req.GetWorkspaceId())) {
+		return nil, grpcErrorFor(ctx, errAgentPlacement)
 	}
 	var out *apiv1.Agent
 	err = g.s.st.Mutate(ctx, tenant, func(sc store.Scope) error {

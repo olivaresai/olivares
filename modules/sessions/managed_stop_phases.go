@@ -426,6 +426,7 @@ func (m *Module) admitManagedStop(
 	var (
 		outcome        ManagedStopOutcome
 		detail         string
+		late           bool // refuseLateManagedStop
 		epoch          uint64
 		bound          bool
 		hadCredentials bool
@@ -453,7 +454,7 @@ func (m *Module) admitManagedStop(
 		}
 		bundle, berr := m.managedStopBundle(now1.Time(), authority)
 		if berr != nil {
-			outcome, detail = ManagedStopAuthorityUnavailable, "the retained authority is no longer fresh"
+			outcome, detail, late = ManagedStopAuthorityUnavailable, "the retained authority is no longer fresh", true
 			return errManagedStopRollback
 		}
 		// D2: the FIRST lock-bearing call of the callback, as the capability's
@@ -476,7 +477,7 @@ func (m *Module) admitManagedStop(
 			return terr
 		}
 		if _, berr := m.managedStopBundle(now2.Time(), authority); berr != nil {
-			outcome, detail = ManagedStopAuthorityUnavailable, "the retained authority expired under the locks"
+			outcome, detail, late = ManagedStopAuthorityUnavailable, "the retained authority expired under the locks", true
 			return errManagedStopRollback
 		}
 		// D3: the target, re-read IN THIS TRANSACTION and under confinement.
@@ -588,6 +589,7 @@ func (m *Module) admitManagedStop(
 		return nil
 	})
 	res := refuseManagedStop(outcome, detail)
+	res.late = late
 	if bound {
 		res.OperationRef = operationRef
 	}
@@ -596,8 +598,10 @@ func (m *Module) admitManagedStop(
 		// A deliberate rollback whose verdict is already recorded: the refusal is
 		// the answer, and the transaction carrying NOTHING is the point.
 		return managedStopAdmission{result: res}, nil
-	case err != nil && outcome != "":
-		return managedStopAdmission{result: res}, nil
+	case err != nil && outcome != "" && outcome != ManagedStopStopped:
+		// The transaction failed after it had refused. The refusal holds whatever became of
+		// what it would have written, and the error says that it failed.
+		return managedStopAdmission{result: res}, err
 	case err != nil:
 		return managedStopAdmission{result: refuseManagedStop(
 			ManagedStopAuthorityUnavailable, "the admission transaction refused")}, err
@@ -769,13 +773,13 @@ func (m *Module) managedStopPreEffect(
 	}
 	// F4: NO I/O at all. Everything below is already in memory.
 	if err := ctx.Err(); err != nil {
-		return refuseManagedStop(ManagedStopCanceled, "the admission window ended before the effect"), true
+		return refuseLateManagedStop(ManagedStopCanceled, "the admission window ended before the effect"), true
 	}
 	// Wall clock, for the same reason managedStopAdmissionContext uses it: the
 	// witness window this re-verifies was minted against the authorizer's clock.
 	// There is no transaction here to ask, which is the whole point of F4.
 	if _, aerr := m.managedStopBundle(time.Now(), authority); aerr != nil {
-		return refuseManagedStop(ManagedStopAuthorityUnavailable,
+		return refuseLateManagedStop(ManagedStopAuthorityUnavailable,
 			"the retained authority expired before the effect"), true
 	}
 	if current, ok := m.rt.getLive(tenant, req.RunRef); !ok || current != lr {
@@ -787,8 +791,12 @@ func (m *Module) managedStopPreEffect(
 	}
 	select {
 	case <-lr.finalizedCh:
-		return refuseManagedStop(ManagedStopNotLocallySupervised,
-			"the run finalized before the effect"), true
+		// A launch that the engine ended by itself would be continued by it, so a stop of one whose
+		// row still says that it runs goes on, to be what the row says.
+		if !lr.engineEndedLaunch(req.ExpectedLaunch) {
+			return refuseManagedStop(ManagedStopNotLocallySupervised,
+				"the run finalized before the effect"), true
+		}
 	default:
 	}
 	return ManagedStopResult{}, false

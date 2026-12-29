@@ -49,7 +49,7 @@ export function ConsoleExposure() {
   )
   return (
     <section
-      className="flex max-w-xl flex-col gap-3"
+      className="flex max-w-form flex-col gap-3"
       aria-labelledby="console-exposure-title"
     >
       <h2

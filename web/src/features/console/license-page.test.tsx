@@ -37,6 +37,8 @@ const { api, authState, restart } = vi.hoisted(() => ({
     uninstallLicense: vi.fn(),
     previewActivation: vi.fn(),
     applyActivation: vi.fn(),
+    effectiveConfig: vi.fn(),
+    busSnapshot: vi.fn(),
   },
   restart: { resolve: (_ok: boolean) => {}, calls: 0 },
   authState: {
@@ -161,6 +163,8 @@ beforeEach(() => {
   vi.spyOn(attestationApi, 'components').mockRejectedValue(
     new ApiError(503, 'unavailable', 'installed evidence is not wired'),
   )
+  // No NATS on this installation unless a test configures it.
+  api.effectiveConfig.mockResolvedValue({ entries: [], strict_violations: [] })
   // Labelled Community 501 — this file is not an Enterprise activation suite.
   api.getActivation.mockRejectedValue(
     new ApiError(
@@ -1871,6 +1875,31 @@ describe('Settings › Edition and the plan modules that are off', () => {
     expect(notice()).toHaveTextContent('Cost')
   })
 
+  it('names a module turned on that waits for the next start as that, never as turned off', async () => {
+    vi.spyOn(modulesApi, 'get').mockResolvedValue({
+      running_sessions: 1,
+      modules: [
+        mod('knowledge', false),
+        {
+          name: 'eventing',
+          selected: true,
+          running: false,
+          applies_live: false,
+        },
+      ],
+    })
+    api.getLicense.mockResolvedValue(businessLicense)
+    wrap(<LicenseTab />)
+    await waitFor(() => expect(notice()).not.toBeNull())
+    expect(notice()).toHaveTextContent('Knowledge')
+    expect(notice()).not.toHaveTextContent('Eventing')
+    expect(
+      screen.getByText(
+        'Turned on, and running from the next start of the engine: Eventing.',
+      ),
+    ).toBeVisible()
+  })
+
   it('says nothing when every module of the plan is on', async () => {
     const read = vi.spyOn(modulesApi, 'get').mockResolvedValue({
       running_sessions: 0,
@@ -1931,4 +1960,63 @@ describe('Settings › Edition and the plan modules that are off', () => {
       ).toBeInTheDocument()
     },
   )
+})
+
+// NATS configured and a server that delivers inside itself: said on the license page, which is
+// blamed only when its own status says so.
+describe('Settings › Edition and events outside NATS', () => {
+  const title = 'Events are delivered inside this server, not through NATS'
+  const natsConfigured = (key: string) =>
+    api.effectiveConfig.mockResolvedValue({
+      entries: [{ key, source: 'env', redacted: true, value: '' }],
+      strict_violations: [],
+    })
+  const inProcess = { dropped: 0, enqueued: 0, handled: 0, subscribers: [] }
+
+  it.each([
+    ['expired', 'the license on this server has expired'],
+    ['none', 'there is no license on this server'],
+    ['valid', 'Restart the server to deliver events through NATS'],
+    ['grace', 'Restart the server to deliver events through NATS'],
+  ])('under a license %s it says what to do', async (status, says) => {
+    natsConfigured('OLIVARES_DURABLE_BUS_CONFIG')
+    api.busSnapshot.mockResolvedValue(inProcess)
+    api.getLicense.mockResolvedValue({ ...validLicense, status })
+    wrap(<LicenseTab />)
+    const notice = (await screen.findByText(title)).closest(
+      '[data-slot="license-events"]',
+    )!
+    expect(notice).toHaveTextContent(says)
+    if (status !== 'expired' && status !== 'none')
+      expect(notice).not.toHaveTextContent(/license/i)
+  })
+
+  it('says nothing while the server holds a bridge, connected or not', async () => {
+    natsConfigured('OLIVARES_BUS_CONFIG')
+    api.busSnapshot.mockResolvedValue({
+      ...inProcess,
+      bridge: { connected: false },
+    })
+    api.getLicense.mockResolvedValue({ ...validLicense, status: 'expired' })
+    wrap(<LicenseTab />)
+    await waitFor(() => expect(api.busSnapshot).toHaveBeenCalled())
+    expect(screen.queryByText(title)).toBeNull()
+  })
+
+  it('asks for no bus where NATS is not configured', async () => {
+    api.getLicense.mockResolvedValue(validLicense)
+    wrap(<LicenseTab />)
+    expect(await screen.findByText('Acme Corp')).toBeInTheDocument()
+    await waitFor(() => expect(api.effectiveConfig).toHaveBeenCalled())
+    expect(api.busSnapshot).not.toHaveBeenCalled()
+    expect(screen.queryByText(title)).toBeNull()
+  })
+
+  it('makes neither read for a person who does not administer the installation', async () => {
+    authState.can = (p) => p !== 'system:admin'
+    api.getLicense.mockResolvedValue(validLicense)
+    wrap(<LicenseTab />)
+    expect(await screen.findByText('Acme Corp')).toBeInTheDocument()
+    expect(api.effectiveConfig).not.toHaveBeenCalled()
+  })
 })

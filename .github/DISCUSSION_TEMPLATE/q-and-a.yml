@@ -16,4 +16,4 @@ body:
     attributes:
       label: Version and system
       description: Optional. What `olivares version` prints, and how you installed it.
-      placeholder: "1.0.5, Ubuntu 26.04, apt repository"
+      placeholder: "The version, Ubuntu 26.04, apt repository"

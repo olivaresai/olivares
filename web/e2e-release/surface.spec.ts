@@ -643,6 +643,29 @@ test('first-hour guard detects fallback keys in visible text attributes only', a
   )
 })
 
+test('first-hour guard takes an action for a name in the record of a request only', async ({
+  page,
+}) => {
+  const findings: string[] = []
+  await page.exposeFunction('__firstHourFinding', (message: string) =>
+    findings.push(message),
+  )
+  await page.setContent(`
+    <details open data-slot="approval-details"><summary>Details</summary><dl>
+      <dt>sessions.missing.label</dt><dd class="font-mono">sessions.provider.approval</dd>
+    </dl></details><h2></h2>`)
+  await page.evaluate(watchSurface, surfaceOptions('0.1'))
+  await expect
+    .poll(() => findings)
+    .toEqual(['blank: unresolved translation key: sessions.missing.label'])
+  await page.locator('h2').evaluate((title) => {
+    title.textContent = 'sessions.provider.approval'
+  })
+  await expect
+    .poll(() => findings.slice(1))
+    .toEqual(['blank: unresolved translation key: sessions.provider.approval'])
+})
+
 test('first-hour guard detects the recorded defects, including replaced loaders', async ({
   page,
 }) => {

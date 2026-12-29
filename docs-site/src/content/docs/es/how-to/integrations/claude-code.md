@@ -167,6 +167,9 @@ las sesiones registradas. Olivares AI Engineer añade el **Mapa de acceso**, los
 **Seguridad** y el estado del conector en **Salud**. Olivares AI Business añade presupuestos e informes
 de coste en **Coste y FinOps**.
 
+<img class="light:sl-hidden" src="/overview/09-budgets-finops-dark.webp" alt="Coste y FinOps en Olivares AI Business: el gasto del mes, su evolución y en qué se ha ido.">
+<img class="dark:sl-hidden" src="/overview/09-budgets-finops-light.webp" alt="Coste y FinOps en Olivares AI Business: el gasto del mes, su evolución y en qué se ha ido.">
+
 ## Límites
 
 - El hook ve las llamadas a herramientas de Claude Code, no lo que hace un programa después de que

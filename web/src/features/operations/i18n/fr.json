@@ -15,6 +15,7 @@
     "attention": "À vérifier : {{list}}.",
     "dataDirectory": {
       "apart": "Les serveurs de cette installation ne partagent pas un même répertoire de données. Les fichiers, les connexions des outils et les clés enregistrés sur l’un d’eux manquent sur les autres.",
+      "silent": "Le stockage du répertoire de données ne répond pas. Les sessions démarrent ici dès qu’il répond.",
       "inUse": "Un autre serveur utilise encore le répertoire de données. Les sessions démarrent ici dès qu’il le libère.",
       "unlocked": "Ce serveur ne peut pas verrouiller le répertoire de données. Les sessions démarrent ici dès qu’il le peut. Le journal du serveur en donne la cause.",
       "guide": "Comment le partager"
@@ -165,6 +166,16 @@
     "requestsCaption": "5 dernières minutes",
     "jobQueue": "File d'attente",
     "jobQueueCaption": "Événements en attente de traitement"
+  },
+  "automaticUpdates": {
+    "title": "Mises à jour automatiques",
+    "answer": {
+      "yes": "Ce serveur installe de lui-même les versions d’Olivares AI.",
+      "no": "Ce serveur n’installe pas de lui-même les versions d’Olivares AI.",
+      "unknown": "On ne sait pas si ce serveur installe de lui-même les versions d’Olivares AI."
+    },
+    "nextRun": "Prochaine exécution : {{time}}",
+    "command": "Exécuter sur le serveur"
   },
   "chartEmpty": {
     "title": "Rien à afficher pour l'instant",

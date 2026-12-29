@@ -69,7 +69,9 @@ for (const theme of ['light', 'dark']) {
       const note = page.locator('[data-slot="edition-note"]')
       await expect(note).toContainText('Olivares AI Business')
       const banner = page.locator('[data-slot="license-expiry-notice"]')
-      await expect(banner).toContainText('security protections')
+      await expect(banner).toContainText(
+        'The inference proxy stops too, with its guardrails and data rules.',
+      )
       await expect(banner).not.toContainText(/control/i)
 
       for (const name of ['Settings > Edition', 'olivares.ai/pricing']) {

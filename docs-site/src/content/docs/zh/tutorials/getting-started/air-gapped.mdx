@@ -1,14 +1,81 @@
 ---
 title: "在隔离网络（air-gapped）站点中上手"
 description: >-
-  在一个断网的网络上搭建 Olivares AI：将一个经过验证的产物带过隔离边界（静态二进制，或用于集群的已签名 bundle），
-  离线验证它、安装，并在零出站的情况下到达首个价值。
+  在断网的网络上搭建 Olivares AI：把经过验证的 Air-Gap 套件带过隔离边界，离线验证它，
+  导入软件包和工具，并在没有任何出站连接的情况下得到第一个结果。
 sidebar:
   order: 4
 ---
 
-根据 Olivares AI Enterprise 合同，企业可获得隔离站点的部署脚本和安装指南。Olivares AI Community 和 Olivares AI Business 可以验证离线更新包，但不能安装：
+隔离网络安装、离线更新包、本地镜像仓库以及外部锚定的离线租约需要 Olivares AI Enterprise 合同。
+
+Olivares AI Community 和 Olivares AI Business 可以离线、只读地验证捆绑包，查看隔离状态，并用 `OLIVARES_AIRGAP=1` 阻断所有出站连接：
 
 ```bash
+olivares airgap verify --bundle /mnt/courier/olivares-airgap-<version>-ent.tar.gz -o json
+olivares airgap status -o json
 olivares upgrade --bundle ./release-bundle --check
 ```
+
+仅 Enterprise 拥有的命令（`olivares airgap bundle`、`import`、`mirror` 和 `lease`）在 Community 和 Business 构建中会以退出码 `9` 结束，不会读取捆绑包，也不会更改状态。
+
+## 断开网络之前
+
+如果你的 Olivares AI Enterprise 许可证使用 `instance-lease-v1` 策略，请在服务器仍能访问网络时运行一次 `olivares license connect start`，使 `<data-dir>/connect/state.json` 中存在有效的部署绑定。没有可以创建部署绑定的离线命令；没有它，`olivares airgap lease request` 会以 `no active deployment binding in this data directory` 失败。只有签发时不含 `instance-lease-v1` 的 Enterprise 合同许可证才能完全不需要首次联网。
+
+## Enterprise 的完整流程
+
+1. **在联网的准备主机上构建 Air-Gap 套件（一次）：**
+   ```bash
+   olivares airgap bundle \
+     --version <version> \
+     --set ent \
+     --ota-dir ./dist/ota \
+     --rpm-dir ./dist/packages/rpm \
+     --rpm-gpg ./dist/trust/rpm-gpg.asc \
+     --tools-dir ./dist/tools \
+     --sign-key @/secure/ota-priv.b64 \
+     --out ./olivares-airgap-<version>-ent.tar.gz
+   ```
+2. **把归档带过隔离边界**，使用只读介质或经批准的传递挂载点（例如 `/mnt/courier/olivares-airgap-<version>-ent.tar.gz`；如果你单独携带 Enterprise 二进制，或目标主机已安装 `zstd`，也可以使用 `.tar.zst`）。
+3. **把套件复制到由 root 拥有、权限为 `0700` 的目录，并离线验证该副本**（没有网络调用，也不更改状态；已安装的 Community、Business 或 Enterprise 二进制都可以；服务器必须已在运行比 Olivares AI Server 1.0.0{/* release-fixed */} 更新的版本）：
+   ```bash
+   sudo install -d -m 0700 /root/olivares-ent-bootstrap
+   sudo cp /mnt/courier/olivares-airgap-<version>-ent.tar.gz /root/olivares-ent-bootstrap/
+   sudo olivares airgap verify --bundle /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz
+   ```
+4. **固定隔离模式，安装 Enterprise 许可证，并把 Olivares AI Server 从 Community 切换到 Enterprise**：从已验证的 `.tar.gz` 副本的 `ota/` 归档中取出 Enterprise 的 `olivares` 二进制，先在 `/etc/olivares/olivares.env` 中写入一行 `OLIVARES_AIRGAP=1`（不带 `export` 前缀，并且在 `license install` 之前，这样 `olivares-entitled-repo.path` 就不会尝试联网刷新），安装 Enterprise 许可证，然后以 root 身份运行 `airgap import --switch-edition --yes`：
+   ```bash
+   sudo tar --no-same-owner -xzf /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz \
+     -C /root/olivares-ent-bootstrap --wildcards '*/ota/olivares_*_linux_<arch>.tar.gz'
+   sudo sh -c 'tar --no-same-owner -xzf /root/olivares-ent-bootstrap/*/ota/olivares_*_linux_<arch>.tar.gz -C /root/olivares-ent-bootstrap olivares'
+
+   sudo grep -Eq '^[[:space:]]*OLIVARES_AIRGAP=' /etc/olivares/olivares.env \
+     || echo 'OLIVARES_AIRGAP=1' | sudo tee -a /etc/olivares/olivares.env >/dev/null
+   sudo olivares license install /mnt/courier/license.key --data-dir /var/lib/olivares
+
+   sudo /root/olivares-ent-bootstrap/olivares airgap import \
+     --bundle /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz \
+     --data-dir /var/lib/olivares \
+     --switch-edition \
+     --yes
+   sudo rm -rf /root/olivares-ent-bootstrap
+   ```
+   *（在已经单独安装了 Enterprise 二进制的主机上，请改为用该已安装的二进制运行 `sudo -E olivares airgap import --bundle <kit> --data-dir /var/lib/olivares --apply --yes`。不支持把单独安装的 Community 二进制离线切换到 Enterprise。）*
+5. **确认正在运行的服务带有 `OLIVARES_AIRGAP=1`，并激活你的离线租约（如需要）：**
+   ```bash
+   olivares version
+   sudo sh -c 'tr "\0" "\n" < "/proc/$(systemctl show -p MainPID --value olivares.service)/environ"' | grep '^OLIVARES_AIRGAP='
+   sudo olivares airgap lease request --data-dir /var/lib/olivares --out - > ./lease-request.json
+   # Sign lease-request.json on your connected Enterprise portal, then return offline-lease.json:
+   sudo olivares airgap lease install --data-dir /var/lib/olivares --lease /mnt/courier/offline-lease.json
+   sudo systemctl restart olivares.service
+   sudo olivares airgap lease status --data-dir /var/lib/olivares -o json
+   sudo env OLIVARES_AIRGAP=1 olivares airgap status -o json
+   sudo journalctl --no-pager -u olivares.service _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value olivares.service)" | grep -Ei 'offline lease|instance lease changed'
+   ```
+   在 `lease install` 之后重启 `olivares.service`，使服务启动时处于关闭状态的付费模块得以启动。在软件包安装上请用 `sudo` 运行 `airgap status`（否则已准备的工具和吊销列表会显示为不存在）。`lease status` 以运行该命令的账户的权限检查租约，而不是以服务的权限；`journalctl` 输出的最后一行必须是带有 `active=true` 的 `instance lease changed`。
+
+   *（在使用 TPM 2.0 离线租约的软件包安装 Linux 主机和 Olivares AI Server 上，请按照[在隔离环境中安装](/zh/how-to/air-gap-install/#3-external-anchored-offline-lease)的说明添加 systemd drop-in，并在 SELinux 处于 enforcing 模式的主机上启用布尔值 `olivares_airgap_tpm`，这样 `olivares.service` 才能打开 `/dev/tpmrm0`。）*
+
+捆绑包的完整结构、按 OCI/Helm digest 制作镜像（`olivares airgap mirror`）、FIPS/STIG 变体以及 `OLIVARES_TOOL_MIRROR_DIR` 的配置，请参阅[在隔离环境中安装](/zh/how-to/air-gap-install/)。如需联网安装 Olivares AI Community，请参阅[单节点教程](/zh/tutorials/getting-started/single-node/)。

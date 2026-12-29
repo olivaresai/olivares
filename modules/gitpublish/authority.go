@@ -83,11 +83,7 @@ func (x exactAdmission) Recheck(ctx context.Context, view View, now time.Time) e
 	if err != nil {
 		return err
 	}
-	return view(ctx, func(sc store.Scope) error {
-		reader, ok := sc.(store.AuthoritySnapshotBundleReader)
-		if !ok {
-			return errAuthorityCapability
-		}
-		return reader.ValidateAuthoritySnapshotBundle(ctx, bundle)
-	})
+	// The scope of a person placed in a department shows their department's rows only; this
+	// check reads none, so it asks through the confinement.
+	return view(ctx, func(sc store.Scope) error { return store.ValidateReadAuthorityBundle(ctx, sc, bundle) })
 }

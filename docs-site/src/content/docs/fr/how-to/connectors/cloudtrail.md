@@ -65,11 +65,15 @@ gestion relèvent du
 | `path` | oui | un fichier CloudTrail, ou un répertoire de fichiers `*.json` / `*.json.gz` |
 | `shared_accounts` | non | ARN de rôles séparés par des virgules, partagés par de nombreux appelants — leurs arêtes sont honnêtement `approximate` |
 
+La source lit tous les fichiers à chaque démarrage du serveur et, avec `poll_seconds`, de nouveau
+à chaque intervalle. Chaque lecture compte de nouveau toutes les entrées, y compris celle qui suit
+un redémarrage.
+
 (`s3-cloudtrail` est accepté comme alias du `kind`.)
 
 ## 3. Ce que vous verrez dans la console
 
-Les buckets et objets S3 rejoignent la **Access map** (Olivares AI Engineer) avec des badges de palier
+Les buckets et objets S3 rejoignent la **Carte des accès** (Olivares AI Engineer) avec des badges de palier
 propre ; les lectures et écritures sont colorées d'après le flag `readOnly`. Le
 panneau de dérive les confronte aux droits déclarés exactement comme pour toute
 autre source.

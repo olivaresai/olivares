@@ -14,7 +14,7 @@ import { PUBLISHED_LOCALES } from '../../docs-site/src/site-locales.mjs'
 const script = fileURLToPath(new URL('./console-locales.mjs', import.meta.url))
 const begin = '<!-- BEGIN GENERATED olivares-console-routes -->'
 const end = '<!-- END GENERATED olivares-console-routes -->'
-const page = `${begin}\n**2 routes**\n| Screen | Path | Description |\n|---|---|---|\n| Home | \`/\` | Home |\n| Budgets | \`/stored-budgets\` | Stored limits |\n${end}\n`
+const page = `${begin}\n**2 routes**\n| Screen | Path | Description | Requires |\n|---|---|---|---|\n| Home | \`/\` | Home | any signed-in user |\n| Budgets | \`/stored-budgets\` | Stored limits | \`finops:budget:read\` |\n${end}\n`
 
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'console-locales-'))
@@ -33,9 +33,9 @@ function fixture(t) {
   }
 }
 
-test('matching rosters allow translated labels and deep-link annotations', (t) => {
+test('matching rosters allow translated labels, a translated audience and deep-link annotations', (t) => {
   const f = fixture(t)
-  f.mutate('ja', page.replace('Home', 'ホーム \\| Home').replace('`/stored-budgets`', '`/stored-budgets` (リンクのみ)'))
+  f.mutate('ja', page.replace('Home', 'ホーム \\| Home').replace('any signed-in user', 'サインイン済みのユーザー').replace('`/stored-budgets`', '`/stored-budgets` (リンクのみ)'))
   const result = f.run()
   assert.equal(result.status, 0, result.stderr)
 })
@@ -44,8 +44,10 @@ for (const locale of PUBLISHED_LOCALES) {
   for (const [name, change, needle] of [
     ['route replacement with unchanged count', (s) => s.replace('/stored-budgets', '/finops'), 'missing /stored-budgets'],
     ['description route cannot replace Path', (s) => s.replace('| Budgets | `/stored-budgets` | Stored limits |', '| Budgets | unavailable | `/stored-budgets` |'), 'missing /stored-budgets'],
+    ['another permission', (s) => s.replace('finops:budget:read', 'finops:read'), '/stored-budgets requires `finops:budget:read`'],
+    ['permission left out', (s) => s.replace('`finops:budget:read`', '-'), '/stored-budgets requires `finops:budget:read`'],
     ['stale count', (s) => s.replace('**2 routes**', '**83 routes**'), 'claims 83 routes'],
-    ['duplicate row', (s) => s.replace(end, '| Home | `/` | Home |\n' + end), 'duplicate route rows'],
+    ['duplicate row', (s) => s.replace(end, '| Home | `/` | Home | any signed-in user |\n' + end), 'duplicate route rows'],
     ['missing markers', (s) => s.replace(begin, ''), 'CANNOT LOOK'],
     ['reversed markers', (s) => s.replace(begin, 'SWAP').replace(end, begin).replace('SWAP', end), 'CANNOT LOOK'],
   ]) {

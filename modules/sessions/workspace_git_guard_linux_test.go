@@ -235,3 +235,51 @@ func TestSessionFileRequestsInASharedFolderLeaveGitDirectoriesAlone(t *testing.T
 		t.Fatalf("a file request in a person's own My files: %v, want it written", err)
 	}
 }
+
+// A repository may keep its objects or its refs elsewhere, with a link in their place. It is a Git
+// directory wherever that link leads, also where the server cannot follow it, so its files stay out
+// of the file API and of a session tool's file requests as any Git directory's do. A folder that
+// lacks one of the three names is an ordinary folder.
+func TestSharedFolderGitRuleTakesALinkForADirectory(t *testing.T) {
+	h := newHarness(t, New())
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "git-guard-links")
+	root := t.TempDir()
+	in := func(name string) string { return filepath.Join(root, name) }
+	for _, dir := range []string{"store/objects", "store/refs", "objects.git/refs", "refs.git/objects", "away.git/hooks", "away.git/objects", "notes/objects"} {
+		if err := os.MkdirAll(in(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"objects.git/objects": "../store/objects", "refs.git/refs": "../store/refs", "away.git/refs": "../nowhere/refs"} {
+		if err := os.Symlink(target, in(link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range []string{"objects.git", "refs.git", "away.git", "notes"} {
+		if err := os.WriteFile(in(dir+"/HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	created := h.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": root}, tenantHdr(tenant))
+	if created.code != http.StatusCreated {
+		t.Fatalf("register = %d %s", created.code, created.raw)
+	}
+	raw := "/v1/m/sessions/workspaces/" + created.body["workspace_ref"].(string) + "/files/raw?path="
+	scope := newFileScope(root, false, PresetNone, &resolvedWorkspace{rootReal: root}, nil, confine.Mounts{})
+	for _, path := range []string{"objects.git/config", "refs.git/config", "away.git/config", "away.git/hooks/post-checkout"} {
+		if r := h.do(http.MethodPut, raw+url.QueryEscape(path), admin, tenantHdr(tenant)); r.code != http.StatusForbidden {
+			t.Errorf("write %s = %d %s, want 403", path, r.code, r.raw)
+		}
+		var refusal fileRefusal
+		if err := scope.writeFile(in(path), "x", nil); !errors.As(err, &refusal) {
+			t.Errorf("a file request for %s: %v, want a refusal", path, err)
+		}
+		if _, err := os.Lstat(in(path)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s exists after a refused write: %v", path, err)
+		}
+	}
+	if r := h.do(http.MethodPut, raw+"notes%2Fconfig", admin, tenantHdr(tenant)); r.code != http.StatusOK {
+		t.Errorf("write in a folder that is no repository = %d %s, want 200", r.code, r.raw)
+	}
+}

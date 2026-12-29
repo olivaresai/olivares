@@ -163,6 +163,9 @@ ein Offsite-Ziel hinzu (oder kopieren Sie ein Bundle mit `olivares dr push`) und
 bewahren Sie den Wiederherstellungsschlüssel außerhalb des Hosts auf. Um ein
 geplantes Bundle selbst zu prüfen, übergeben Sie diesen Schlüssel an
 `olivares dr verify`: `--passphrase-file /var/lib/olivares/dr-recovery.key`.
+Konnte jemand diesen
+Schlüssel oder ein Bundle lesen,
+[ersetzen Sie die Schlüssel des Servers](/de/how-to/replace-the-keys-of-a-server/).
 
 Für einen eigenen Takt oder ein eigenes Ziel liefert der Compose-Stack außerdem ein
 [Backup-Profil](/de/tutorials/getting-started/docker-compose/#3-verschlüsselte-dr-backups-das-backup-profil),
@@ -300,10 +303,19 @@ root gehörte, behält seinen Eigentümer. Mit `--force` bleiben der vorherige S
 die Schlüssel als `*.pre-restore-*` neben den wiederhergestellten; entfernen Sie sie,
 sobald Sie zufrieden sind.
 
-Für registrierte Ordner außerhalb des Datenverzeichnisses gilt das nicht: Ihre Dateien
-behalten die Eigentümer- und Gruppennummern des ersten Servers. Hat `olivares` auf
+In registrierten Ordnern außerhalb des Datenverzeichnisses gehen die Dateien, die auf dem
+ersten Server `olivares` gehörten, an `olivares` auf diesem Server, welche Nummer es hier
+auch hat, ebenso die ACL-Einträge, die es nannten. Die Wiederherstellung gibt aus, wie
+viele Dateien und Ordner sie geändert hat, mit einem Beispiel. Dateien anderer Konten
+behalten ihre Nummern. Ist eine dieser Nummern die, die `olivares` auf diesem Server hat,
+warnen die letzten Zeilen der Wiederherstellung davor und nennen bis zu fünf der Dateien:
+Prüfen Sie, wem sie gehören.
+
+Eine Wiederherstellung mit einer früheren Version tut das nicht: Die Dateien in diesen
+Ordnern behalten die Eigentümer- und Gruppennummern des ersten Servers. Hat `olivares` auf
 diesem Server eine andere Nummer, kann der Dienst einen solchen Ordner nicht öffnen und
-antwortet `workspace root is not a directory on this node`. Das passiert, wenn der erste
+antwortet, dass die Berechtigung zum Öffnen fehlt. Eine frühere Version antwortet
+`workspace root is not a directory on this node`. Das passiert, wenn der erste
 Server mit 1.0.0<!-- release-fixed --> oder 1.0.1<!-- release-fixed --> installiert wurde und
 dieser mit einer späteren Version, oder wenn das Konto aus einem anderen Grund eine
 andere Nummer bekam. Vergleichen Sie nach der Wiederherstellung die Nummern, mit dem
@@ -417,6 +429,24 @@ Der Compose-Stack hat sein eigenes
 | **Der DR-KEK** (Passphrase oder roher Schlüssel) | ohne ihn ist jedes Bundle Rauschen. Speichern Sie ihn in einem anderen System als die Bundles; beide gleichzeitig zu verlieren ist der Fehlerfall |
 | **`/etc/olivares/pki/audit-ed25519.pem`** (postgres-prod) | der Server signiert sein Ledger mit diesem Betreiberschlüssel, und ein Bundle nennt ihn, ohne ihn zu enthalten. Bewahren Sie eine Kopie bei Ihren Bundles auf, an einem anderen Ort als den DR-KEK: Eine Wiederherstellung auf einer anderen Maschine braucht denselben Schlüssel |
 | **`audit-signing.key`** (im Data-Dir) | sichern Sie ihn beim Provisioning off-box — die Engine **warnt** nur beim ersten Boot, es gibt keinen erzwungenen Escrow, und ein verlorener Schlüssel macht das Ledger dauerhaft nicht verifizierbar. Pinnen Sie auch den Public Key off-box (`GET /v1/audit/pubkey`) |
+
+## Die Versiegelungsschlüssel
+
+Vier weitere Schlüssel im Datenverzeichnis versiegeln, was der Server speichert:
+`secret-store.key` (die gespeicherten Secrets), `totp-seed.key` (Registrierungen der
+Authenticator-Apps), `sso-secret.key` (Secrets für Single Sign-on) und `eventing-secret.key`
+(Secrets der Ereignis-Abonnements). Die Engine erzeugt sie beim ersten Start, und jedes Bundle
+enthält sie versiegelt; eine Wiederherstellung bringt sie also zusammen mit dem zurück, was sie
+versiegelt haben. Ein Schlüssel, den die Umgebung liefert (`OLIVARES_SECRET_STORE_KEY` und die
+entsprechenden Variablen), gehört zum Deployment: Bewahren Sie ihn auf wie den DR-KEK.
+
+Erstellen Sie das erste Backup, sobald das Setup abgeschlossen ist. Geht die Datei verloren, ist ein
+mit dem Schlüssel erstelltes Backup der einzige Weg, das darunter Versiegelte zurückzubekommen: Bis
+1.0.5<!-- release-fixed --> konnte ein Stromausfall in den ersten Sekunden nach dem ersten Start
+diese Dateien leer zurücklassen. In den Releases danach schreibt die Engine jeden Schlüssel auf die
+Platte, bevor sie ihn verwendet, und ein Start, der eine Schlüsseldatei leer vorfindet, sagt, was
+darunter versiegelt war und wie Sie es wiederherstellen
+([nach einem Stromausfall](/de/how-to/troubleshooting/#nach-einem-stromausfall-ist-eine-versiegelungsschlüssel-datei-leer)).
 
 Für die KMS-basierte Verwahrung der Signierschlüssel selbst (BYOK-Envelopes,
 Rotationszeremonien, `olivares keys`) siehe die

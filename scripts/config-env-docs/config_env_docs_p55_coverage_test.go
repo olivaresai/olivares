@@ -252,7 +252,7 @@ const g = "OLIVARES_GATE_ONLY"
 	if got := componentOf("core/api/sub/server.go"); got != "core/api" {
 		t.Errorf("componentOf = %q, want core/api", got)
 	}
-	if exclusionFor("scripts/gate.go") == "" || exclusionFor("core/api/server.go") != "" {
+	if exclusionFor("scripts/gate.go") == "" || exclusionFor(filepath.ToSlash(filepath.Join("ee", "reader.go"))) == "" || exclusionFor("core/api/server.go") != "" {
 		t.Error("exclusionFor mismatch")
 	}
 

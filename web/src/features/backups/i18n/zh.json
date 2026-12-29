@@ -103,6 +103,7 @@
     "keep_last": "最少副本数",
     "lastBackup": "上次备份",
     "lastVerify": "上次验证",
+    "nothingToVerify": "暂无可验证的备份。首次计划备份完成后会运行验证。",
     "freeSpace": "目标可用空间",
     "notAvailable": "不可用",
     "overdue": "已超过恢复点目标",

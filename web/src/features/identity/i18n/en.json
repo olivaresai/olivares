@@ -92,7 +92,7 @@
       "aal2": "Single sign-on with a second factor",
       "aal3": "Passkey or security key"
     },
-    "unenrolled": "No passkey is registered for your account yet. Register a passkey on your device or a security key in the Privileged login tab, then authenticate.",
+    "unenrolled": "No passkey is registered for your account yet. Register a passkey on your device or a security key in Settings › Sign-in, then authenticate.",
     "unenrolledInline": "No passkey is registered for your account yet. Register one below.",
     "enrollHint": "Register your first passkey on this device or on a security key. Registration alone does not authenticate your session or complete the pending action.",
     "passkeyName": "Passkey name",
@@ -203,7 +203,13 @@
     "baseUrl": "SCIM base URL",
     "issue": "Issue a token for your identity provider",
     "issueHint": "A token bound to this organization with the Administrator role, which SCIM's user and group writes need. It is shown once: paste it, with the base URL, in your identity provider's SCIM settings.",
-    "issueFailed": "The token could not be issued."
+    "issueFailed": "The token could not be issued.",
+    "copyUrl": "Copy the SCIM base URL",
+    "tokensTitle": "Tokens your identity provider connects with",
+    "noTokens": "No active SCIM token: your identity provider cannot connect yet.",
+    "neverUsed": "Never used",
+    "revokeTitle": "Revoke this SCIM token?",
+    "revokeBody": "The identity provider that uses {{name}} stops adding, changing and removing people and groups at once. Those already here stay."
   },
   "roster": {
     "label": "Non-human and human identities",
@@ -413,7 +419,7 @@
     "loadFailed": "This setting could not be read. Refresh the page to try again.",
     "note": "To require a passkey, sign in with your passkey here first. To require an authenticator code, sign in with your code first. To turn it off or lower it, pass the current check first. A change takes effect within a few seconds on every server.",
     "refused": {
-      "passkey_not_enrolled": "Add a passkey to your account first (Identity > Passkeys), then turn this on.",
+      "passkey_not_enrolled": "Add a passkey to your account first (Settings › Sign-in), then turn this on.",
       "totp_sign_in_required": "Set up an authenticator app and sign in with its code first, then turn this on."
     }
   },

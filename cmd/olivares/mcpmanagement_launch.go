@@ -14,18 +14,11 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
-// Enabling a tested server is sufficient for session use. The separate legacy
-// native-tools flag does not add a second enable step to a managed server.
+// sessionMCPAvailable reports whether sessions may reach the session MCP edge.
+// New organizations default to on; turning sessions off stops session use of
+// every enabled server while preserving per-server on/off state.
 func sessionMCPAvailable(snapshot auth.MCPGatewaySnapshot) bool {
-	if snapshot.SessionTools {
-		return true
-	}
-	for _, row := range snapshot.Servers {
-		if row.Enabled {
-			return true
-		}
-	}
-	return false
+	return snapshot.SessionTools
 }
 
 func (m *mcpManagement) ConfigureSessionMCP(ctx context.Context, tenant model.TenantID, runRef, driver string, spec *sessions.LaunchSpec) (func(), error) {

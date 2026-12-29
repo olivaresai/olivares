@@ -13,8 +13,8 @@ cost を読み取ります。`codex-managed-config` コネクターは、配備�
 
 このページは **コネクターと PEP hook** の経路です。公式 CLI のインストールや検証、
 プローブのレシートの記録、ガバナンス対象セッションの起動や停止には
-[Codex CLI をインストールする](/how-to/install-codex-cli/) を使います。運用経路は
-[プロバイダーセッションを運用する](/how-to/operate-provider-sessions/)
+[Codex CLI をインストールする](/ja/how-to/install-codex-cli/) を使います。運用経路は
+[プロバイダーセッションを運用する](/ja/how-to/operate-provider-sessions/)
 です（`OLIVARES_SESSION_RUNTIME_CODEX_BIN` による明示的な選択、未設定なら最新の検証済み管理インストール、
 次にエンジンの `PATH` 上の `codex`、およびプロバイダープロファイル）。
 
@@ -31,7 +31,7 @@ cost を読み取ります。`codex-managed-config` コネクターは、配備�
 - Codex PEP 専用の loopback socket。既定値は `127.0.0.1:8448` です。各 agent が異なる response
   format を期待するため、Claude または Grok と共有しないでください。
 
-1. **Administration**（`/console`）を開き、**Connectors** を選択します。
+1. **管理**（`/console`）を開き、**コネクタ** を選択します。
 2. 種別 `codex`、安定した名前、tenant、batch interval を指定して source を追加します。pilot の
    初期値として `300` 秒が妥当です。API budget と freshness objective に応じて頻度を調整します。
 3. enterprise source では、secret `api_key` field に credential を入力し、`auth_mode`（`api_key`
@@ -42,8 +42,8 @@ credential なしで `codex` を追加し、ローカル catalog inventory と�
 この mode は Analytics、Compliance、Audit Logs、Costs を照会せず、`Gather` は remote observation
 を出力しません。
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="誰がアクセスでき、何を管理できるかを設定します。ユーザーのオンボーディング、SSO の接続、ワークスペースとエージェントグループの構成を行います。">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="誰がアクセスでき、何を管理できるかを設定します。ユーザーのオンボーディング、SSO の接続、ワークスペースとエージェントグループの構成を行います。">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="「コネクタ」タブ：Claude Code、Codex、Grok Build のコネクタと、それぞれのモードと状態。その下に対応コネクタの一覧があります。">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="「コネクタ」タブ：Claude Code、Codex、Grok Build のコネクタと、それぞれのモードと状態。その下に対応コネクタの一覧があります。">
 
 ## Codex を設定する
 
@@ -189,8 +189,8 @@ hook を fleet control として扱う前に `allow_managed_hooks_only=true` が
 ない場合、Codex は event も warning も生成せずに hook を省略できます。無反応なインストールは
 enforcement evidence ではありません。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="ステップアップ認証が必要です：AAL3（ハードウェア、フィッシング耐性）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="コネクタを編集するダイアログ：コネクタの変更にはパスキーまたはセキュリティキーが必要です。">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="コネクタを編集するダイアログ：コネクタの変更にはパスキーまたはセキュリティキーが必要です。">
 
 ## CLI の使用方法
 
@@ -224,7 +224,7 @@ SQLite でも PostgreSQL でも、engine を停止して roster mutation を off
 
 ### 接続テストとその限界
 
-2026 年 8 月 30 日にスクリーンショット用 host で行った再現可能な測定結果は次のとおりです。
+2026 年 8 月 30 日にテスト用サーバーで測定した command とその結果です。
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -278,21 +278,21 @@ mark された host でテストする必要があります。
 
 | 場所 | 表示内容 | 表示条件 |
 |---|---|---|
-| **Administration > Connectors**（`/console`） | source、mode、頻度、secret ではない設定、Test/Save/Reload action。 | 永続化した source はすぐ表示されますが、データは表示されません。 |
-| **Health > Connectors**（`/health`） | コネクター状態、メッセージ、傾向、最新 activity。 | roster の再読み込み後。 |
-| **Observability > Ingestion**（`/observability`） | `olivares.codex` の counter、observation type、最初と最後の受信。 | `Gather` がデータを出力した後。process 全体の counter は boot 時に開始し、再起動でリセットされます。 |
-| **Budgets**（`/stored-budgets`） | 保存済みの各予算上限に対する消費量。推定 Analytics usage と、有効時の日次請求 cost から算出。 | 有効な credential、`workspace_id`、authorized API が必要です。`costs` は明示的な opt-in が必要です。 |
-| **Security**（`/security`） | adoption finding、利用できない enterprise surface、Compliance data の opt-in 構造分析。 | collection 後。enterprise surface の 403/404 response は成功ではなく posture evidence になります。 |
-| **Sessions**（`/sessions`） | action、model、identity、cost、posture を含む session と timeline。 | ガバナンス対象の hook から得られます。batch source だけでは live session を作りません。 |
-| **Audit**（`/audit`） | import した activity evidence と ledger に anchor された PEP decision。 | 帰属可能な log または decision の受信後。 |
+| **管理 > コネクタ**（`/console`） | source、mode、頻度、secret ではない設定、Test/Save/Reload action。 | 永続化した source はすぐ表示されますが、データは表示されません。 |
+| **正常性 > コネクター**（`/health`） | コネクター状態、メッセージ、傾向、最新 activity。 | roster の再読み込み後。 |
+| **可観測性 > 取り込み健全性**（`/observability`） | `olivares.codex` の counter、observation type、最初と最後の受信。 | `Gather` がデータを出力した後。process 全体の counter は boot 時に開始し、再起動でリセットされます。 |
+| **予算**（`/stored-budgets`） | 保存済みの各予算上限に対する消費量。推定 Analytics usage と、有効時の日次請求 cost から算出。 | 有効な credential、`workspace_id`、authorized API が必要です。`costs` は明示的な opt-in が必要です。 |
+| **セキュリティ**（`/security`） | adoption finding、利用できない enterprise surface、Compliance data の opt-in 構造分析。 | collection 後。enterprise surface の 403/404 response は成功ではなく posture evidence になります。 |
+| **セッション**（`/sessions`） | action、model、identity、cost、posture を含む session と timeline。 | ガバナンス対象の hook から得られます。batch source だけでは live session を作りません。 |
+| **監査台帳**（`/audit`） | import した activity evidence と ledger に anchor された PEP decision。 | 帰属可能な log または decision の受信後。 |
 
 offline catalog を、model panel に remote inventory があることの証明として扱わないでください。
-コネクターは runtime に catalog を提供しますが、この tree にはその画面へ公開する module consumer がありません。
+コネクターは runtime に catalog を提供しますが、その画面に表示する module はありません。
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="エステート全体の稼働状況、信頼性、依存関係。観測されたアクティビティと陳腐化スイープから導出され、インフラを能動的に探査することはありません。">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="エステート全体の稼働状況、信頼性、依存関係。観測されたアクティビティと陳腐化スイープから導出され、インフラを能動的に探査することはありません。">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="ガードレールの検出結果、エンフォースメント態勢、異常キュー、改ざん検知可能なインシデントフォレンジック。このプレーンはデフォルトで検出型です。記録は行いますが、エンフォースメントが有効化されガバナンス下にない限り、それ自体がブロックすることはありません。">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="ガードレールの検出結果、エンフォースメント態勢、異常キュー、改ざん検知可能なインシデントフォレンジック。このプレーンはデフォルトで検出型です。記録は行いますが、エンフォースメントが有効化されガバナンス下にない限り、それ自体がブロックすることはありません。">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="正常性：正常、低下、停止しているエージェントの数と、それぞれの状態。">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="正常性：正常、低下、停止しているエージェントの数と、それぞれの状態。">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="セキュリティ：各セッションを制限する仕組み、有効な停止、エージェントの作業中に行われるチェック。">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="セキュリティ：各セッションを制限する仕組み、有効な停止、エージェントの作業中に行われるチェック。">
 
 ## 本番での使用
 

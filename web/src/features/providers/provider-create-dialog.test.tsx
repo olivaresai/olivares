@@ -88,8 +88,9 @@ const ENDPOINT_HINT: Record<ProviderKind, RegExp | null> = {
   // The endpoint is required here, so the hint asks for it.
   openai_compatible:
     /^Enter the service endpoint: https, or plain http at a loopback or private-network address\.$/,
-  // The local model's address is filled in for the operator; no hint repeats it.
-  ollama: null,
+  // The local model's address is filled in; the hint says when that address is the wrong one.
+  ollama:
+    /^127\.0\.0\.1 works only when Ollama runs directly on this server\. .*Docker/,
 }
 
 it.each(PROVIDER_KINDS)('states which endpoints %s accepts', async (kind) => {

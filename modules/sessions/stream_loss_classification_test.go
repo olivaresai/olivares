@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
@@ -52,5 +53,36 @@ func TestTheStreamTellsALostReaderFromAnOutage(t *testing.T) {
 				t.Fatalf("streamStillOpen = open %v ended %v, want open %v", open, ended, tc.open)
 			}
 		})
+	}
+}
+
+// panickingResolver panics when the stream recheck reconstructs its reader.
+type panickingResolver struct{}
+
+func (panickingResolver) ResolvePrincipalScope(context.Context, auth.PrincipalRef, model.TenantID) (auth.Principal, error) {
+	panic("simulated recheck panic")
+}
+
+// A panic inside the asynchronous periodic recheck goroutine must be recovered rather
+// than crashing the engine, and must fail closed by ending the stream.
+func TestStreamRecheckPanicRecoversAndClosesStream(t *testing.T) {
+	previous := terminalStreamRecheck
+	terminalStreamRecheck = 50 * time.Millisecond
+	t.Cleanup(func() { terminalStreamRecheck = previous })
+
+	f := newStreamConfinementFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"})
+	admin := f.adminLogin()
+	tenant := f.createOrg(admin, "recheck-panic")
+	reader := f.memberAs(t, admin, tenant, "reader@recheck-panic.test", "", auth.RoleAdmin)
+	f.m.useCommunicationRequestAuthoritySources(panickingResolver{}, &communicationAuthoritySourceRecorder{})
+
+	frames := openHomeStream(t, f.harness, reader, tenant)
+	select {
+	case a := <-frames:
+		if a.err == nil {
+			t.Fatalf("expected stream close after recheck panic, got frame %+v", a.dto)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream stayed open after recheck goroutine panicked")
 	}
 }

@@ -126,6 +126,27 @@ func TestModulesCLISaysNoRunningSessionStops(t *testing.T) {
 	}
 }
 
+// A module that runs at once says so, although another one changed before still waits for
+// the next start (eventing); the one that waits says that.
+func TestModulesCLISaysWhichChangeWaitsForTheNextStart(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"modules": []any{
+			map[string]any{"name": "eventing", "selected": true, "running": false},
+			map[string]any{"name": "finops", "selected": true, "running": true, "applies_live": true},
+		}, "restart_required": true, "running_sessions": 1})
+	}))
+	defer server.Close()
+	for module, want := range map[string]string{
+		"finops":   "It applies now; a module changed before still waits for the next start of the engine.",
+		"eventing": "It applies the next time the engine starts; no session was stopped.",
+	} {
+		out, _, err := execRoot(t, withConnect(server.URL, "modules", "on", module)...)
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("modules on %s: err=%v output=%q, want %q", module, err, out, want)
+		}
+	}
+}
+
 func TestModulesCLIPropagatesRefusalsWithoutRetry(t *testing.T) {
 	for _, tc := range []struct {
 		status, code int

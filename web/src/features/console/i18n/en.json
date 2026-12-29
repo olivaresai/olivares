@@ -179,6 +179,7 @@
     "modulesOff_one": "Your plan includes {{names}}, turned off on this server.",
     "modulesOff_other": "Your plan includes {{names}}, turned off on this server.",
     "modulesOffLink": "Turn on in Settings › Modules",
+    "modulesWaiting": "Turned on, and running from the next start of the engine: {{names}}.",
     "key": {
       "title": "Activate with your activation key",
       "description": "Paste the activation key from your license email or customer portal. One click verifies the license and switches this server to the edition it pays for.",
@@ -228,6 +229,12 @@
           "failed": "Edition switch failed."
         }
       }
+    },
+    "events": {
+      "title": "Events are delivered inside this server, not through NATS",
+      "expired": "NATS is configured, but the license on this server has expired. Renew it, then restart the server.",
+      "none": "NATS is configured, but there is no license on this server. Install one, then restart the server.",
+      "restart": "NATS is configured, and this server is not using it. Restart the server to deliver events through NATS."
     }
   },
   "people": {
@@ -236,7 +243,6 @@
     "pendingCaption": "Invitations awaiting acceptance. The single-use link sets the password and activates the account.",
     "email": "Email",
     "role": "Role",
-    "expires": "Expires",
     "revoke": "Revoke",
     "revokeTitle": "Revoke invitation",
     "revokeBody": "The invitation link for {{email}} will stop working immediately.",
@@ -246,7 +252,8 @@
     "resendFailed": "The invitation could not be delivered.",
     "newLink": "New link",
     "newLinkTitle": "New invitation link",
-    "newLinkNote": "The link made before no longer works."
+    "newLinkNote": "The link made before no longer works.",
+    "until": "Link works until {{date}}"
   },
   "members": {
     "title": "Active members",
@@ -256,31 +263,25 @@
     "noneHint": "People appear here when you add them, or after their first sign-in through your identity provider.",
     "user": "User",
     "groups": "Groups",
-    "status": "Status",
     "action": "Action",
     "ssoOnly": "Single sign-on",
     "ssoAccountPassword": "This person signs in through the organization's single sign-on, so a password cannot be set for them.",
     "ownCredentialsPassword": "This person already has their own sign-in, so a password cannot be set for them. Invite them instead.",
     "alreadyMemberPassword": "This person is already a member, so a password cannot be set for them here. To give them a new one, reset their password from their row in People.",
-    "signIn": "Sign-in",
-    "sessions": "Sessions",
     "lastActive": "Last active",
     "neverActive": "Never signed in",
     "password": "Password",
-    "invited": "Pending invite",
     "externalManagedNotice": "IdP-provisioned accounts can be reconciled back by the identity provider after a local enable or disable.",
     "idpManagedConfirm": "This account is provisioned by an IdP. The IdP may reconcile the active state back on its next sync.",
     "noGroups": "No groups",
     "rolesSummary": {
       "title": "Roles",
       "caption": "What each role can do.",
-      "role": "Role",
-      "can": "What it can do",
       "sentences": {
         "owner": "Everything an administrator can do, and changing or removing other owners.",
         "admin": "Adds and removes people, changes their roles and changes this organization's settings.",
         "editor": "Starts sessions and works with tools and folders.",
-        "member": "Works in the folders they are given, through sessions and the file browser. No terminal, no Git, no organization-wide reads.",
+        "member": "Works in the folders they are given, through sessions and the file browser. No terminal, no Git, no organization-wide reads. They add their own API keys for known providers.",
         "viewer": "Reads only. Changes nothing."
       }
     },
@@ -332,13 +333,13 @@
     "passwordReset": "Reset password",
     "passwordResetLabel": "Reset the password of {{email}}",
     "passwordResetTitle": "Reset this member's password?",
-    "passwordResetBody": "{{email}} signs in with the temporary password you give them and chooses their own right away. Every session they have now ends.",
+    "passwordResetBody": "{{email}} signs in with the temporary password you give them and chooses their own right away. The reset also removes their passkeys, authenticator apps and recovery codes, which they set up again, and ends every session they have now.",
     "passwordResetField": "Temporary password",
     "passwordResetHint": "At least {{n}} characters. Give it to the person yourself.",
     "passwordResetShownOnce": "Shown only now: copy it and give it to the person.",
     "passwordResetGenerate": "Generate",
     "passwordResetCopy": "Copy",
-    "passwordResetDone": "Password reset. {{email}} chooses their own at the next sign-in.",
+    "passwordResetDone": "Password reset, and passkeys, authenticator apps and recovery codes removed. {{email}} chooses a new password at the next sign-in.",
     "passwordResetSso": "This person signs in through the organization's single sign-on, so their password is reset there, not here.",
     "passwordResetOwnCredentials": "This person's sign-in is their own, not this organization's, so their password cannot be reset here.",
     "passwordResetOwn": "Your own password is changed from the Account menu, with Change password.",
@@ -368,13 +369,13 @@
     "reactivatedToast": "Reactivated: {{n}}",
     "footTotal": "Members: {{n}}",
     "footState": "{{state}}: {{n}}",
-    "footShown": "Shown: {{n}}"
+    "footShown": "Shown: {{n}}",
+    "signIns_one": "{{count}} sign-in now",
+    "signIns_other": "{{count}} sign-ins now"
   },
   "superadmins": {
     "title": "Installation administrators",
     "caption": "Accounts that administer the whole installation. Turning one off signs it out and revokes its tokens; nothing is deleted, and the last one cannot be turned off.",
-    "statusHeader": "Status",
-    "active": "Active",
     "inactive": "Disabled",
     "enable": "Enable",
     "disable": "Disable",
@@ -1077,7 +1078,8 @@
       "write": "Write",
       "admin": "Admin",
       "notDeclared": "Not declared by any mounted module: {{perm}}",
-      "excludeAria": "exclude {{perm}}"
+      "excludeAria": "exclude {{perm}}",
+      "ownVendorKey": "Own API keys for known providers"
     }
   },
   "granular": {

@@ -42,6 +42,7 @@ The built-in roles form a ladder of increasing capability:
 | Role | What it can do |
 |---|---|
 | `viewer` | read operational data |
+| `member` | start sessions and work with the files of the folders given to them (Olivares AI Business) |
 | `editor` | the above, plus write operational data |
 | `admin` | the above, plus tenant IAM (users, memberships, tokens, settings) and the audit trail, rules, security findings and spend |
 | `owner` | all permissions within the tenant |

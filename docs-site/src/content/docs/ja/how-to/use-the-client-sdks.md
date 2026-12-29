@@ -20,7 +20,7 @@ description: >-
 
 :::note[配布状況]
 SDK は製品リポジトリの `clients/` 配下に存在し、それとともにバージョン管理されます。
-このページは Olivares AI <!-- release -->1.0.6<!-- /release --> のクライアントが pkg.go.dev、Maven Central、PyPI、npm にあるとは述べません。
+このページは Olivares AI <!-- release -->1.0.7<!-- /release --> のクライアントが pkg.go.dev、Maven Central、PyPI、npm にあるとは述べません。
 上記の Go モジュールパス、`mvn -f clients/java install`、`pip install ./clients/python`、
 `npm install ./clients/typescript` でリポジトリから利用してください。このバージョンの
 レジストリパッケージを自分で検証した場合を除きます。
@@ -118,6 +118,23 @@ for await (const agent of c.paginate("/v1/agents", { query: { limit: "100" } }))
 
 エラーは `APIError` のインスタンスです。非推奨シグナルは、エンドポイントごとに 1 回、
 `console.warn` または独自の `onDeprecation` コールバック経由で届きます。
+
+## バックアップなどのファイルをダウンロードする
+
+ファイルのバイト列を返すメソッドを使ってください:
+
+| SDK | バックアップ用のメソッド |
+|---|---|
+| Go | `GetV1ConsoleDrBackupsByIDDownload` |
+| Java | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+| Python | `get_v1_console_dr_backups_by_id_download` |
+| TypeScript | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+
+Java と TypeScript では、`Bytes` の付かない同名のメソッドはファイルをテキストとして返します。
+バックアップ、アーカイブ、画像は壊れてしまうため、その結果をファイルとして保存しないでください。
+
+Go、Java、Python のクライアントが返すのは最大 64 MiB です。それより大きいファイルはエラーに
+なるため、コンソールでダウンロードしてください。
 
 ## バージョニングと再生成
 

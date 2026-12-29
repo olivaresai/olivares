@@ -12,6 +12,9 @@ mit Claude Code, Antigravity, OpenCode, Codex oder einem lokalen Modell. Server 
 Er sendet keine Telemetrie. Sie wählen die Modellanbieter und entscheiden, ob er Protokolle,
 Webhooks oder Texte für Embeddings an einen anderen Dienst schickt.
 
+<img class="light:sl-hidden" src="/overview/01-hero-now-dark.webp" alt="Übersicht: was auf Ihre Antwort wartet, was gerade läuft und Ihre Konten.">
+<img class="dark:sl-hidden" src="/overview/01-hero-now-light.webp" alt="Übersicht: was auf Ihre Antwort wartet, was gerade läuft und Ihre Konten.">
+
 ## Die drei Editionen
 
 In keiner Edition gibt es ein Limit für die Anzahl der Personen. Eine Lizenz ist auf einem Server
@@ -35,10 +38,28 @@ Eine Lizenz auf dem Server schaltet Engineer oder Business frei
 steht an einer Stelle, in `docs/editions.md` im Repository. Jede Seite dieser Website, die eine
 kostenpflichtige Fähigkeit beschreibt, nennt ihre Edition.
 
+Das Cockpit von Olivares AI Engineer zeigt mehrere Sitzungen gleichzeitig:
+
+<img class="light:sl-hidden" src="/overview/02-cockpit-dark.webp" alt="Das Cockpit: mehrere Sitzungen nebeneinander, jede mit ihrem Werkzeug, ihrem Zustand und ihren Kosten.">
+<img class="dark:sl-hidden" src="/overview/02-cockpit-light.webp" alt="Das Cockpit: mehrere Sitzungen nebeneinander, jede mit ihrem Werkzeug, ihrem Zustand und ihren Kosten.">
+
+Die Ansicht **Unterhaltungen** zeigt bis zu vier Unterhaltungen nebeneinander, und ein einziges Eingabefeld schreibt an die Sitzung, die Sie auswählen:
+
+<img class="light:sl-hidden" src="/overview/13-cockpit-parallel-dark.webp" alt="Cockpit (Olivares AI Engineer): mehrere Sitzungen nebeneinander, jede mit ihrem eigenen Gespräch.">
+<img class="dark:sl-hidden" src="/overview/13-cockpit-parallel-light.webp" alt="Cockpit (Olivares AI Engineer): mehrere Sitzungen nebeneinander, jede mit ihrem eigenen Gespräch.">
+
+Die Führungsübersicht von Olivares AI Business zeigt Kosten, Nutzung, Risiken und Compliance auf einer Seite:
+
+<img class="light:sl-hidden" src="/overview/12-executive-overview-dark.webp" alt="Die Führungsübersicht von Olivares AI Business: Kosten, Nutzung, Risiken und Compliance auf einer Seite.">
+<img class="dark:sl-hidden" src="/overview/12-executive-overview-light.webp" alt="Die Führungsübersicht von Olivares AI Business: Kosten, Nutzung, Risiken und Compliance auf einer Seite.">
+
 ## Die Access Map (Olivares AI Engineer)
 
 Die Access Map gehört zu Olivares AI Engineer und Olivares AI Business.
 Sie ist eine Fähigkeit unter mehreren, nicht das ganze Produkt.
+
+<img class="light:sl-hidden" src="/overview/08-access-map-dark.webp" alt="Die Zugriffskarte eines Ordners: die Personen, ihre Sitzungen und was jede Sitzung liest oder schreibt.">
+<img class="dark:sl-hidden" src="/overview/08-access-map-light.webp" alt="Die Zugriffskarte eines Ordners: die Personen, ihre Sitzungen und was jede Sitzung liest oder schreibt.">
 
 Zu diesen Fähigkeiten gehört die **R/RW-Zugriffskarte**. Für jeden Ursprung, den
 eine Quelle beobachtet hat (einen Agenten, eine nicht-menschliche Identität, eine
@@ -76,7 +97,7 @@ Skills, Identität, Deployment, Wissen, Security, Modelle und Provider, Kosten, 
 Red-Teaming, Compliance, Kataloge, Output-Integrationen, Voice und Health ab. Die API gehört in jeder
 Edition zur Engine. Manage-as-Code und Executive-Dashboards gehören zu Olivares AI Business, und
 mehrere Organisationen in einem Deployment gehören zu Olivares AI Enterprise, einem Vertrag. Es
-gibt 136 Integrationen; diese Zahl belegt nicht die Reife jeder einzelnen. Manche Fähigkeiten sind
+gibt 135 Integrationen; diese Zahl belegt nicht die Reife jeder einzelnen. Manche Fähigkeiten sind
 teilweise umgesetzt, geplant oder erfordern Konfiguration.
 
 Olivares AI Community deckt Sessions und Chat, Provider, Dateien, Änderungen, Git, lokale Benutzer, Backup und

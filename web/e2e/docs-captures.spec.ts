@@ -14,13 +14,14 @@ import {
   encabezadoDelDialogoAbierto,
   encabezadoDePagina,
 } from './capture-target'
-import { tomar } from './docs-capture-helpers'
+import { cropTo, textInCapture, tomar } from './docs-capture-helpers'
 import { openWorkingFold } from './open-working-fold'
 import { esperarExportacionDePostura } from './posture-export-terminal'
 import { EXTENSION_ROUTES } from '../src/features/extension-routes'
 import { rutasExtraDeCaptura } from '../src/features/capture-routes'
 import census from '../src/features/route-census.json' with { type: 'json' }
 import { newCanonicalId } from '../src/lib/canonical-id'
+import type { components } from '../src/lib/api/openapi.gen'
 
 /** What this capture reads of a protocol-binding spec: the engine's draft answer. */
 interface ProtocolBindingSpec {
@@ -36,11 +37,37 @@ interface ProtocolBindingSpec {
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
 
-const DEMO_EMAIL = 'demo@olivares.local'
+const DEMO_EMAIL = process.env.DEMO_EMAIL ?? 'demo@olivares.local'
 const DEMO_PASSWORD = 'olivares-demo-estate'
 
 // The left navigation is present after account adoption.
 const navReady = journeyShellLink
+
+// The Edition page of the settings, where a server is activated with its key.
+const ACTIVATION_PATH = '/settings?section=edition'
+const LICENSE_READ = /\/v1\/console\/license(?:\?|$)/
+const activationPanel = (page: import('@playwright/test').Page) =>
+  page.locator('[data-slot="license-key-activation"]')
+
+// Answers GET /v1/console/license with a whole answer: a server without a license, as the engine describes it
+// (cmd/olivares/license_service.go, statusFor), plus the fields of the state the image shows. Nothing of the
+// license of the run is in it, so the images are the same whichever edition takes them.
+async function answerLicense(
+  page: import('@playwright/test').Page,
+  state: Partial<components['schemas']['LicenseStatus']> = {},
+) {
+  const unlicensed: components['schemas']['LicenseStatus'] = {
+    edition: 'community',
+    hot_apply: true,
+    status: 'none',
+    source: 'none',
+    managed_externally: false,
+  }
+  await page.route(LICENSE_READ, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    await route.fulfill({ json: { ...unlicensed, ...state } })
+  })
+}
 
 // One entry per view the docs reference. `settle` gives slow views (graph
 // layout, charts) extra time after networkidle before the shot. `live` views
@@ -74,8 +101,15 @@ async function eligeWorkspaceK3YEspera(page: import('@playwright/test').Page) {
 // missing seed data.
 async function eligeWorkspaceConcretoK3(page: import('@playwright/test').Page) {
   const conmutador = page.getByRole('button', { name: 'All workspaces' })
+  // A page that needs one asks for it itself, with no switcher in the bar.
+  const pregunta = page.getByRole('combobox', { name: 'Choose a workspace' })
   try {
-    await conmutador.waitFor({ timeout: 8_000 })
+    await conmutador.or(pregunta).first().waitFor({ timeout: 8_000 })
+    if (await pregunta.isVisible()) {
+      await pregunta.click()
+      await page.getByRole('option').first().click()
+      return
+    }
     await conmutador.click()
   } catch {
     throw new Error(
@@ -105,6 +139,7 @@ async function eligeWorkspaceConcretoK3(page: import('@playwright/test').Page) {
 async function provisionaMiembroK3(
   page: import('@playwright/test').Page,
   rol: 'viewer' | 'editor' | 'admin',
+  { temporaryPassword = false }: { temporaryPassword?: boolean } = {},
 ) {
   const api = page.request
   const entrada = await api.post('/v1/auth/login', {
@@ -120,9 +155,9 @@ async function provisionaMiembroK3(
     'X-Olivares-Tenant': demoTenant,
     'Content-Type': 'application/json',
   }
-  // A neutral local part: the account is on screen in the member lists and the audit trail.
-  const email = `${rol}.${randomBytes(4).toString('hex')}@olivares.local`
-  const clave = randomBytes(24).toString('base64url')
+  // An address of the organization: the account is on screen in the member lists and the audit trail.
+  const email = `${rol}.${randomBytes(4).toString('hex')}@larkspur.example`
+  let clave = randomBytes(24).toString('base64url')
   const creado = await api.post('/v1/users', {
     headers: cabeceras,
     data: JSON.stringify({
@@ -146,6 +181,7 @@ async function provisionaMiembroK3(
     tenant: demoTenant,
     role: rol,
   })
+  if (!temporaryPassword) clave = await eligeSuPropiaClave(api, email, clave)
   if (rol === 'admin') await grantChannelAdministration(api, cabeceras, usuario)
   if (rol === 'editor') await seedMemberHandoff(api, cabeceras, usuario)
   const listado = await api.get('/v1/members', { headers: cabeceras })
@@ -168,7 +204,42 @@ async function provisionaMiembroK3(
         'provisioned atomically through POST /v1/users with the demo superadmin ' +
         'login, then signed in through the normal login form',
     },
+    // The next views list the people of the organization, and this member is not one of them.
+    retira: async () => {
+      const retirado = await api.delete(`/v1/members/${usuario}`, {
+        headers: cabeceras,
+      })
+      expect(
+        retirado.status(),
+        `docs-captures: remove the provisioned member: ${await retirado.text()}`,
+      ).toBeLessThan(300)
+    },
   }
+}
+
+// A password an administrator typed opens only the page that replaces it. Replace it through the API, as that
+// page does, so the login form of the capture lands on the product.
+async function eligeSuPropiaClave(
+  api: import('@playwright/test').APIRequestContext,
+  email: string,
+  temporal: string,
+) {
+  const entrada = await api.post('/v1/auth/login', {
+    data: { email, password: temporal },
+  })
+  expect(entrada.status(), 'docs-captures: provisioned member login').toBe(200)
+  const propia = randomBytes(24).toString('base64url')
+  const cambio = await api.post('/v1/account/password', {
+    headers: {
+      Authorization: `Bearer ${((await entrada.json()) as { token: string }).token}`,
+    },
+    data: { current_password: temporal, new_password: propia },
+  })
+  expect(
+    cambio.status(),
+    `docs-captures: the provisioned member chooses a password: ${await cambio.text()}`,
+  ).toBeLessThan(300)
+  return propia
 }
 
 // The recipient exists only at capture time. Offer real owned work from the
@@ -533,6 +604,8 @@ const A_MANO: {
   // Use a provisioned tenant member when scoped access excludes the demo global
   // account.
   actor?: 'k3-tenant-viewer' | 'k3-tenant-editor' | 'k3-tenant-admin'
+  // The provisioned member still signs in with the password the administrator typed.
+  temporaryPassword?: boolean
   // Modal captures temporarily close the dialog to change the theme.
   modal?: boolean
   // The alert a view that shows a refusal exists to show: it must be on the page, and no other alert may be.
@@ -613,10 +686,14 @@ const A_MANO: {
         .getByRole('button', { name: 'Mark ready' })
         .click()
       const dialogo = page.getByRole('dialog', { name: /^Mark '.+' ready$/ })
+      // The verdict of the plan is in its closed details: open them, read it, and close them again.
+      const detalles = dialogo.getByText('Details', { exact: true })
+      await detalles.click()
       await expect(
         dialogo.getByText('Clean', { exact: true }).first(),
         'docs-captures: the plan was not shown, clean, before the apply',
       ).toBeVisible()
+      await detalles.click()
       await otroEscritorCambiaElItem(page, itemId as string)
       const envio = page.waitForRequest(
         (r) =>
@@ -652,10 +729,10 @@ const A_MANO: {
       // The built-ins are folded under a closed disclosure: open it first.
       await page.getByText(/^Built-in templates \(\d+\)$/).click()
       await page
-        .getByRole('button', { name: 'Edit', exact: true })
+        .getByRole('button', { name: 'Actions', exact: true })
         .first()
         .click()
-      for (const accion of ['Duplicate', 'Archive']) {
+      for (const accion of ['Edit', 'Duplicate', 'Archive']) {
         await expect(
           page.getByRole('menuitem', { name: accion, exact: true }).first(),
           `docs-captures: templates-readonly offers ${accion} to a viewer`,
@@ -784,7 +861,8 @@ const A_MANO: {
     // the form requires, and the person who creates the channel is in it already; the harness submits nothing.
     limpia: sueltaElWorkspaceElegido,
     despues: async (page) => {
-      // The estate has one workspace, and the page takes it without asking.
+      // The estate has more than one workspace, and the page asks which one holds the channel.
+      await eligeWorkspaceConcretoK3(page)
       await page.getByLabel(/^Name/).fill('Release announcements')
       await page
         .getByLabel(/^Description/)
@@ -941,12 +1019,13 @@ const A_MANO: {
     path: '/status-page',
     heading: /^Olivares AI — Status$/,
   },
-  // The page a person reaches while their password is one an administrator typed. It draws
-  // its form for any signed-in session and changes nothing until the form is submitted, so
-  // the harness session shows it as that person first sees it.
+  // The page a person reaches while their password is one an administrator typed: a member provisioned with
+  // one signs in and lands on it. The form is not submitted.
   {
     id: 'choose-password',
     path: '/choose-password',
+    actor: 'k3-tenant-viewer',
+    temporaryPassword: true,
     heading: /^Choose your own password$/,
   },
   {
@@ -1025,7 +1104,7 @@ const A_MANO: {
       for (const name of ['GitHub', 'Postgres analytics (read-only)', 'Sentry'])
         await expect(
           page.getByRole('article', { name, exact: true }),
-        ).toBeVisible()
+        ).toContainText('Run without approval')
     },
   },
   {
@@ -1039,8 +1118,112 @@ const A_MANO: {
   { id: 'vault', path: '/vault', heading: /^Vault$/ },
   { id: 'usage', path: '/usage', heading: /^Usage$/ },
   { id: 'operations', path: '/operations', heading: /^Server$/ },
-  { id: 'stored-budgets', path: '/stored-budgets', heading: /^Budgets$/ },
-  { id: 'security', path: '/security', heading: /^(Security|Posture)$/ },
+  // The three steps of how-to/install-a-license, framed on the panel each one is about. The demo has no license
+  // service, so each one answers the page's one read (GET /v1/console/license) with what the engine documents for
+  // a server in that state; the page itself is the product's.
+  {
+    id: 'activation-key',
+    path: ACTIVATION_PATH,
+    objetivo: (page) => activationPanel(page).getByRole('heading'),
+    prepara: (page) => answerLicense(page),
+    despues: async (page) => {
+      // The field hides what is typed: the image shows dots, never a key.
+      await activationPanel(page)
+        .getByLabel('Activation key')
+        .fill('OAI-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX')
+    },
+    // The next card starts 12 px away: the frame ends in the gap, before its edge.
+    recorte: (page) => cropTo(page, [activationPanel(page)], 10),
+  },
+  {
+    id: 'activation-progress',
+    path: ACTIVATION_PATH,
+    // The page asks the server every two seconds, which never leaves the network idle.
+    live: true,
+    objetivo: (page) => activationPanel(page).getByRole('heading'),
+    prepara: (page) =>
+      answerLicense(page, {
+        edition_switch_available: true,
+        edition_switch_status: { phase: 'restarting', edition: 'engineer' },
+        key_activation: { edition: 'engineer', state: 'unfinished' },
+      }),
+    despues: async (page) => {
+      await expect(
+        page.locator('[data-slot="license-switch-progress"]'),
+      ).toBeVisible()
+      // The service restarts: from here on the server does not answer.
+      await page.unroute(LICENSE_READ)
+      await page.route(LICENSE_READ, (route) =>
+        route.abort('connectionrefused'),
+      )
+      await expect(
+        page.getByText('Restarting service, reconnecting...'),
+      ).toBeVisible()
+    },
+    recorte: (page) =>
+      cropTo(
+        page,
+        [
+          page.locator('[data-slot="license-key-state"]'),
+          activationPanel(page),
+        ],
+        10,
+      ),
+  },
+  {
+    id: 'activation-done',
+    path: ACTIVATION_PATH,
+    objetivo: (page) =>
+      page
+        .locator('[data-slot="license-facts"]')
+        .getByRole('heading', { name: 'Olivares AI Engineer' }),
+    prepara: (page) =>
+      answerLicense(page, {
+        // One build serves every paid edition, and calls itself this; the license decides which one.
+        edition: 'enterprise',
+        license_edition: 'engineer',
+        licensed_edition: 'engineer',
+        status: 'valid',
+        source: 'data-dir',
+        licensee: 'Larkspur Freight',
+        renewed_by: 'service',
+        active_on_this_server: true,
+        key_activation: {
+          edition: 'engineer',
+          state: 'active',
+          next_refresh: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+      }),
+    recorte: (page) =>
+      cropTo(
+        page,
+        [
+          page.locator('[data-slot="license-key-state"]'),
+          page.locator('[data-slot="license-facts"]'),
+        ],
+        10,
+      ),
+  },
+  {
+    id: 'stored-budgets',
+    path: '/stored-budgets',
+    heading: /^Budgets$/,
+    settle: 1500,
+  },
+  // The cost page of Olivares AI Business: the month's spend, its trend and what it went to.
+  {
+    id: 'finops',
+    path: '/finops',
+    heading: /^Cost & FinOps$/,
+    settle: 2000,
+  },
+  {
+    id: 'security',
+    path: '/security',
+    heading: /^(Security|Posture)$/,
+    // The sample estate has one stopped agent, and Security says so first.
+    aviso: activeAgentStopBanner,
+  },
   {
     id: 'dashboards',
     path: '/dashboards',
@@ -1060,6 +1243,19 @@ const A_MANO: {
     id: 'claude-policy',
     path: '/claude-policy',
     heading: /^Managed policy$/,
+    // The page ends with its two findings: the frame does too.
+    recorte: async (page) => {
+      const barra = await page.getByRole('banner').boundingBox()
+      if (!barra) throw new Error('docs-captures: claude-policy has no bar')
+      const marco = await cropTo(page, [
+        page.getByRole('banner'),
+        page
+          .locator('[data-slot="card"]')
+          .filter({ hasText: 'Policy drift & posture' })
+          .last(),
+      ])
+      return { ...marco, x: Math.ceil(barra.x), width: Math.floor(barra.width) }
+    },
   },
   { id: 'models', path: '/models', heading: /^Models$/ },
   {
@@ -1080,8 +1276,7 @@ const A_MANO: {
       // container.
     },
   },
-  // Capture the counters section with the same viewport and a declared crop, including
-  // sixteen pixels of vertical padding.
+  // The counters section alone: its title, its table and the note below it.
   {
     id: 'observability-counters',
     path: '/observability',
@@ -1092,26 +1287,33 @@ const A_MANO: {
         .getByRole('heading', { name: 'Records by source' })
         .evaluate((el) => el.scrollIntoView(true))
     },
+    // The columns the guides name: the two after them, and the line under the table, are the hours of the capture
+    // itself. The heading's box is as wide as its card, so the frame ends where the first of those columns starts.
     recorte: async (page) => {
-      const titulo = await page
-        .getByRole('heading', { name: 'Records by source' })
+      const ultima = page
+        .getByRole('grid')
+        .filter({
+          has: page.getByRole('columnheader', { name: 'By signal' }),
+        })
+        .getByRole('row')
+        .last()
+        .getByRole('gridcell')
+        .first()
+      const marco = await cropTo(
+        page,
+        [page.getByRole('heading', { name: 'Records by source' }), ultima],
+        16,
+      )
+      const horas = await page
+        .getByRole('columnheader', { name: 'First seen' })
         .boundingBox()
-      const nota = await page
-        .getByText(/^Counted since the server started/)
-        .boundingBox()
-      if (!titulo || !nota) {
-        throw new Error(
-          'observability-counters: cannot find the title or the final note — the crop ' +
-            'cannot be computed and NO image is saved blindly',
-        )
-      }
-      const y = Math.max(0, Math.round(titulo.y - 16))
-      const abajo = Math.round(nota.y + nota.height + 16)
+      const fila = await ultima.boundingBox()
+      if (!horas || !fila)
+        throw new Error('docs-captures: observability-counters has no table')
       return {
-        x: 0,
-        y,
-        width: page.viewportSize()?.width ?? 1440,
-        height: Math.max(1, abajo - y),
+        ...marco,
+        width: Math.floor(horas.x - marco.x),
+        height: Math.floor(fila.y + fila.height - marco.y),
       }
     },
   },
@@ -1119,7 +1321,7 @@ const A_MANO: {
     id: 'knowledge',
     path: '/knowledge',
     settle: 1500,
-    heading: /^Sources$/,
+    heading: /^Knowledge$/,
   },
   { id: 'catalog', path: '/catalog', settle: 1000, heading: /^Catalog$/ },
   {
@@ -1221,7 +1423,7 @@ const A_MANO: {
     id: 'deploy',
     path: '/deploy',
     settle: 1000,
-    heading: /^Deployment & integration$/,
+    heading: /^Deployment$/,
   },
   {
     id: 'git-publication',
@@ -1259,6 +1461,23 @@ const A_MANO: {
     // Olivares AI Engineer: on a Community engine the page keeps its heading and says the
     // edition line; with an Engineer licence it is the grid of the person's sessions.
     heading: /^Cockpit$/,
+  },
+  {
+    // The same page by its conversations: two sessions read and answered side by side.
+    id: 'sessions-cockpit-conversations',
+    path: '/sessions/cockpit',
+    settle: 1500,
+    live: true,
+    heading: /^Cockpit$/,
+    despues: async (page) => {
+      await page
+        .getByRole('radiogroup', { name: 'Show as' })
+        .getByRole('radio', { name: 'Conversations' })
+        .click()
+      await expect(page.getByTestId('conversation-item').first()).toBeVisible({
+        timeout: 30_000,
+      })
+    },
   },
   {
     id: 'session-schedules',
@@ -1482,7 +1701,7 @@ const A_MANO: {
     id: 'orchestration',
     path: '/orchestration',
     settle: 1000,
-    heading: /^Orchestration & A2A$/,
+    heading: /^Orchestration$/,
   },
   { id: 'voice', path: '/voice', settle: 1000, heading: /^Voice & realtime$/ },
   {
@@ -1672,6 +1891,8 @@ test.use({
   deviceScaleFactor: 2,
   trace: 'off',
   timezoneId: 'UTC',
+  // A still taken halfway through the sweep of a "Working" label shows a grey block over the word.
+  contextOptions: { reducedMotion: 'reduce' },
 })
 
 // Require a declared target or heading before capturing a view.
@@ -1685,6 +1906,9 @@ function viewTargetOf(
     `${view.id}: la entrada no declara ni \`heading\` ni \`objetivo\``,
   )
 }
+
+// The members a view provisioned, to be removed after it, pass or fail.
+const provisioned: (() => Promise<void>)[] = []
 
 // The tenant role each provisioned actor signs in with.
 const ROL_DEL_ACTOR = {
@@ -1774,11 +1998,11 @@ const SESSION_WITH_CHANGES: (typeof VIEWS)[number] = {
       .filter({ hasText: 'Refactor cart totals in checkout' })
       .first()
     const address = await fila.getAttribute('data-address', {
-      timeout: 30_000,
+      timeout: 60_000,
     })
     expect(address, 'the rail row of the checkout session').toBeTruthy()
     await page.goto(`/sessions?session=${address}`)
-    await page.getByTestId('session-narrative').waitFor({ timeout: 30_000 })
+    await page.getByTestId('session-narrative').waitFor({ timeout: 60_000 })
     // The second turn's edit shows the lines it changed: its recorded call carries the old and new text
     // (scripts/demo-tools/conversations.json), so the image shows a real diff beside the Changes pane, not two
     // file names. The edit is in its turn's work row (a <details> above the reply), which carries the edit glyph.
@@ -1786,11 +2010,11 @@ const SESSION_WITH_CHANGES: (typeof VIEWS)[number] = {
       .getByTestId('conversation-work')
       .filter({ has: page.locator('[data-glyph="edit"]') })
       .last()
-    await expect(work).toBeVisible({ timeout: 30_000 })
+    await expect(work).toBeVisible({ timeout: 60_000 })
     if (!(await work.evaluate((d) => (d as HTMLDetailsElement).open)))
       await work.locator(':scope > summary').click()
     const diff = work.getByTestId('conversation-diff').first()
-    await expect(diff).toBeVisible({ timeout: 30_000 })
+    await expect(diff).toBeVisible({ timeout: 60_000 })
     await expect(diff.locator('.text-success').first()).toBeVisible()
     await expect(diff.locator('.text-danger').first()).toBeVisible()
     // The context pane shows what the session changed, whichever tab it opened on.
@@ -1799,16 +2023,37 @@ const SESSION_WITH_CHANGES: (typeof VIEWS)[number] = {
       .getByRole('radio', { name: /^Changes/ })
       .click()
     await expect(page.getByTestId('session-changes')).toBeVisible()
-    await diff.scrollIntoViewIfNeeded()
+    await expect(page.getByText('Reading Git status…')).toHaveCount(0, {
+      timeout: 60_000,
+    })
+    // The end of the conversation, where the button that goes there is not drawn.
+    const latest = page.getByRole('button', { name: 'Jump to latest' })
+    await expect(async () => {
+      if (await latest.isVisible()) await latest.click({ timeout: 1_000 })
+      await expect(latest).toBeHidden({ timeout: 1_000 })
+    }).toPass({ timeout: 15_000 })
+    await expect(diff).toBeInViewport()
   },
+}
+
+// Two windows that give the same 2880x1800 image. The larger one holds the whole of a page whose last card the usual
+// one would cut.
+const WINDOW = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }
+const LARGE_WINDOW = {
+  viewport: { width: 1680, height: 1050 },
+  deviceScaleFactor: 2880 / 1680,
 }
 
 // Each publication uses a named screen and its checks. The target list records the required edition.
 const PUBLICATIONS: {
   id: string
   vista?: (typeof VIEWS)[number]
+  window?: typeof WINDOW
 }[] = [
-  { id: 'gallery-01-hero-now', vista: VIEWS.find((v) => v.id === 'home') },
+  {
+    id: 'gallery-01-hero-now',
+    vista: VIEWS.find((v) => v.id === 'home'),
+  },
   {
     id: 'gallery-02-cockpit',
     vista: VIEWS.find((v) => v.id === 'sessions-cockpit'),
@@ -1817,6 +2062,7 @@ const PUBLICATIONS: {
   {
     id: 'gallery-04-ai-tools',
     vista: VIEWS.find((v) => v.id === 'agent-tools'),
+    window: LARGE_WINDOW,
   },
   {
     id: 'gallery-05-connect-account',
@@ -1835,6 +2081,11 @@ const PUBLICATIONS: {
         const dialog = page.getByRole('dialog', {
           name: /Sign in to Claude Code/,
         })
+        // Claude Code has more than one sign-in method, so the dialog waits for a choice.
+        await expect(
+          dialog.getByRole('radio', { name: 'Claude subscription' }),
+        ).toBeChecked()
+        await dialog.getByRole('button', { name: 'Continue' }).click()
         await expect(
           dialog.getByRole('link', { name: 'Open the sign-in page' }),
         ).toBeVisible()
@@ -1851,13 +2102,48 @@ const PUBLICATIONS: {
   },
   {
     id: 'gallery-08-access-map',
-    vista: VIEWS.find((v) => v.id === 'access-map'),
+    // The graph, which the page opens from its list, of one folder: the people, their sessions and what each session
+    // reads or writes. The whole estate is wider than the window, and its first and last columns would be cut.
+    vista: {
+      ...VIEWS.find((v) => v.id === 'access-map')!,
+      path: '/access-map?view=graph',
+      settle: 1000,
+      despues: async (page) => {
+        const nodes = page.locator('.react-flow__node')
+        await expect(nodes.first()).toBeVisible({ timeout: 60_000 })
+        const all = await nodes.count()
+        await page.getByPlaceholder(/Search origin/).fill('data-pipelines')
+        await expect
+          .poll(() => nodes.count(), { timeout: 15_000 })
+          .toBeLessThan(all)
+        const pane = (await page.locator('.react-flow').boundingBox())!
+        await expect(async () => {
+          for (const node of await nodes.all()) {
+            const box = (await node.boundingBox())!
+            expect(box.x).toBeGreaterThanOrEqual(pane.x)
+            expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width)
+          }
+        }).toPass({ timeout: 15_000 })
+      },
+    },
   },
   {
     id: 'gallery-09-budgets-finops',
-    vista: VIEWS.find((v) => v.id === 'stored-budgets'),
+    vista: VIEWS.find((v) => v.id === 'finops'),
   },
-  { id: 'gallery-10-audit', vista: VIEWS.find((v) => v.id === 'audit') },
+  {
+    id: 'gallery-10-audit',
+    // What the sessions of one tool left in the record. Unfiltered, the newest entries are the reads this harness makes.
+    // Codex: the administrator ran most of its sessions, and Community names only the sessions of the reader.
+    vista: {
+      ...VIEWS.find((v) => v.id === 'audit')!,
+      path: '/audit?tool=codex',
+      despues: async (page) =>
+        expect(
+          page.getByText('Session started', { exact: true }).first(),
+        ).toBeVisible({ timeout: 60_000 }),
+    },
+  },
   {
     id: 'gallery-11-integrations',
     vista: VIEWS.find((v) => v.id === 'capabilities'),
@@ -1868,11 +2154,12 @@ const PUBLICATIONS: {
   },
   {
     id: 'gallery-13-cockpit-parallel',
-    vista: VIEWS.find((v) => v.id === 'sessions-cockpit'),
+    vista: VIEWS.find((v) => v.id === 'sessions-cockpit-conversations'),
   },
   {
     id: 'gallery-14-agents-lineage',
     vista: VIEWS.find((v) => v.id === 'session-agents-lineage'),
+    window: LARGE_WINDOW,
   },
 ]
 
@@ -1915,58 +2202,15 @@ async function declinePasskeyOffer(
   passkeyOfferDeclined.add(email)
 }
 
-// WHAT A README OR GALLERY IMAGE MAY NEVER SHOW, checked on the page before its shots: an organization or a tool the
-// release no longer has, agents stopped by the estate's filler, two tools' usage limits at one copied share, or an
-// Overview whose strip and Needs you section disagree on how much needs the person. Text is judged where the image
-// sees it: rendered, and inside the viewport.
-async function textInCapture(
-  page: import('@playwright/test').Page,
-  pattern: RegExp,
-): Promise<string[]> {
-  return page.evaluate(
-    ([source, flags]) => {
-      const re = new RegExp(source, flags)
-      const found: string[] = []
-      const walker = document.createTreeWalker(
-        document.body,
-        NodeFilter.SHOW_TEXT,
-      )
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const text = node.textContent ?? ''
-        const el = node.parentElement
-        if (!el || !re.test(text)) continue
-        const style = getComputedStyle(el)
-        if (style.visibility === 'hidden' || style.display === 'none') continue
-        const range = document.createRange()
-        range.selectNodeContents(node)
-        const seen = [...range.getClientRects()].some(
-          (r) =>
-            r.width > 0 &&
-            r.height > 0 &&
-            r.bottom > 0 &&
-            r.right > 0 &&
-            r.top < innerHeight &&
-            r.left < innerWidth,
-        )
-        if (seen) found.push(text.trim())
-      }
-      return found
-    },
-    [pattern.source, pattern.flags] as const,
-  )
-}
-
+// WHAT A README OR GALLERY IMAGE MAY NEVER SHOW, besides the retired names every published image is checked for
+// (NEVER_PUBLISHED in docs-capture-helpers.ts): agents stopped by the estate's filler, two tools' usage limits at one
+// copied share, or an Overview whose strip and Needs you section disagree on how much needs the person.
 async function assertCleanPublication(
   page: import('@playwright/test').Page,
   id: string,
 ) {
-  for (const stale of [
-    /Northwind Labs/,
-    /Acme Engineering/,
-    /Gemini CLI/i,
-    /agent stops? active|\d+ agents? stopped/i,
-  ])
-    expect(await textInCapture(page, stale), `${id}: ${stale}`).toEqual([])
+  const stops = /agent stops? active|\d+ agents? stopped/i
+  expect(await textInCapture(page, stops), `${id}: ${stops}`).toEqual([])
   const shares = (
     await page
       .locator('[data-slot="status-bar"] [role="group"]')
@@ -2045,8 +2289,9 @@ async function captureView(
   // Use an exact sidebar link for the global account and the ordinary member
   // login for scoped captures.
   const actor = view.actor
-    ? await provisionaMiembroK3(page, ROL_DEL_ACTOR[view.actor])
+    ? await provisionaMiembroK3(page, ROL_DEL_ACTOR[view.actor], view)
     : undefined
+  if (actor) provisioned.push(actor.retira)
   const login = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
@@ -2071,6 +2316,15 @@ async function captureView(
     })
   }
 
+  // The packages of the server recommend olivares-documents, a system package that a capture host does not
+  // install: the composer of an installed server does not carry the notice for one that lacks it.
+  await page.route('**/v1/server-info', async (route) => {
+    const res = await route.fetch()
+    const info = (await res.json()) as Record<string, unknown>
+    delete info.document_conversion_unavailable
+    delete info.document_conversion_unavailable_code
+    await route.fulfill({ response: res, json: info })
+  })
   // Prepare authenticated state before navigation so it is present when the view
   // mounts.
   if (view.prepara) await view.prepara(page)
@@ -2133,6 +2387,9 @@ async function captureView(
 }
 
 test.describe('Docs captures over real seeded data', () => {
+  // A view is photographed once the page has gone quiet; the default 30 s runs out on a loaded build host.
+  test.describe.configure({ timeout: 180_000 })
+
   test.skip(
     !demoTenant,
     'DEMO_TENANT not set — run via scripts/docs-captures.sh',
@@ -2149,6 +2406,7 @@ test.describe('Docs captures over real seeded data', () => {
       VIEWS.find((v) => testInfo.title === tituloDeVista(v.id)) ??
       PUBLICATIONS.find((p) => testInfo.title === tituloDeVista(p.id))?.vista
     if (view) await view.limpia?.(page)
+    for (const retira of provisioned.splice(0)) await retira()
     // A renamed test would match no view above and leave the policy raised for the next one.
     expect(
       aal3Policy,
@@ -2168,24 +2426,25 @@ test.describe('Docs captures over real seeded data', () => {
   // The README and docs-home images: the same screens at 1440x900 and scale factor two, as light and dark WebP pairs
   // of 2880x1800.
   test.describe('README and gallery images', () => {
-    test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
-    for (const objetivo of takesPublications ? PUBLICATIONS : []) {
-      test(tituloDeVista(objetivo.id), async ({ page, request }) => {
-        const target = PUBLISHED_TARGETS.get(objetivo.id)
-        expect(
-          target,
-          `${objetivo.id}: scripts/docs-captures-publications.txt names no path for it`,
-        ).toBeTruthy()
-        expect(
-          objetivo.vista,
-          `${objetivo.id}: its capture view must be declared`,
-        ).toBeTruthy()
-        await captureView(page, request, objetivo.vista!, {
-          id: objetivo.id,
-          ...target!,
+    for (const objetivo of takesPublications ? PUBLICATIONS : [])
+      test.describe(() => {
+        test.use(objetivo.window ?? WINDOW)
+        test(tituloDeVista(objetivo.id), async ({ page, request }) => {
+          const target = PUBLISHED_TARGETS.get(objetivo.id)
+          expect(
+            target,
+            `${objetivo.id}: scripts/docs-captures-publications.txt names no path for it`,
+          ).toBeTruthy()
+          expect(
+            objetivo.vista,
+            `${objetivo.id}: its capture view must be declared`,
+          ).toBeTruthy()
+          await captureView(page, request, objetivo.vista!, {
+            id: objetivo.id,
+            ...target!,
+          })
         })
       })
-    }
   })
 
   // Capture the drift overlay while open in both themes.
@@ -2226,7 +2485,7 @@ test.describe('Docs captures over real seeded data', () => {
         ruta: '/access-map (overlay drift)',
         objetivo: page.getByRole('complementary').getByRole('heading', {
           level: 2,
-          name: 'Least-privilege drift',
+          name: 'Worth a look',
           exact: true,
         }),
         settle: 1500,
@@ -2234,10 +2493,14 @@ test.describe('Docs captures over real seeded data', () => {
     })
   }
 
-  // Open each console tab before capturing its state.
+  // Open each console tab at its address: the strip leaves out a tab that this edition only names.
   const CONSOLE_TABS = [
-    { id: 'console-agents', trigger: /^agents$/i },
-    { id: 'console-bindings', trigger: /^source bindings$/i },
+    { id: 'console-agents', tab: 'agents', trigger: /^agents$/i },
+    {
+      id: 'console-bindings',
+      tab: 'bindings',
+      trigger: /^source bindings$/i,
+    },
   ]
   for (const theme of THEMES_OF_ESTATE) {
     for (const tab of CONSOLE_TABS) {
@@ -2265,8 +2528,7 @@ test.describe('Docs captures over real seeded data', () => {
           timeout: 60_000,
         })
 
-        await page.goto('/console')
-        await page.getByRole('tab', { name: tab.trigger }).click()
+        await page.goto(`/console?tab=${tab.tab}`)
         // These tabs share a page heading; the selected-tab marker identifies the
         // captured state.
         await tomar(page, {
@@ -2295,7 +2557,13 @@ test.describe('Docs captures over real seeded data', () => {
     await page.getByTestId('sessions-list-menu').click()
     await page.getByRole('menuitem', { name: 'Show as table' }).click()
     await esperaTablasCargadas(page)
-    const fila = page.getByRole('row').filter({ hasText: 'Launched' }).first()
+    // The Live tab is for the person who started the session, while it has not ended: take the
+    // administrator's own.
+    const fila = page
+      .getByRole('row')
+      .filter({ hasText: 'Launched' })
+      .filter({ hasText: 'Refactor cart totals' })
+      .first()
     try {
       await fila.waitFor({ timeout: 8_000 })
     } catch {
@@ -2393,11 +2661,12 @@ test.describe('Docs captures over real seeded data', () => {
         // Wait for the workspace panel to load before judging whether Browse files is
         // absent.
         await esperaTablasCargadas(page)
-        // Choose one Browse files button before waiting; each workspace row supplies
-        // one.
+        // A folder with a repository of the demo: each row has its Browse files, and the first is the
+        // administrator's personal folder.
         const abrir = page
+          .getByRole('row')
+          .filter({ hasText: 'storefront-web' })
           .getByRole('button', { name: /^browse files$/i })
-          .first()
         try {
           await abrir.waitFor({ timeout: 8_000 })
         } catch {

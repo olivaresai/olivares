@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -27,7 +28,15 @@ import (
 // asked again, from the credential they presented, as a new request asks it:
 //
 //   - the credential itself is checked again (Authenticate), and the organizations that
-//     suspended them since. Authenticating first returns the live credential version, so an
+//     suspended them since. In each organization the request acts in, a role lower than the
+//     one it was admitted with is a loss too: a connection opened as an administrator ends
+//     when its person is made a viewer, and their next request is decided with the new role.
+//     So is the end of a system administrator's right, and a limit to one workspace that was
+//     not there, or was another;
+//   - what the request was admitted to is asked again with the rights of now
+//     (auth.Authorizer.StillAdmits): a scoped grant that carried it and was withdrawn, or has
+//     expired, ends it.
+//     Authenticating first returns the live credential version, so an
 //     in-place session update such as step-up (ElevateSession) does not make the watch ask
 //     about a stale version;
 //   - in each organization the request acts in, their authority is reconstructed from the
@@ -83,20 +92,23 @@ type standingWatch struct {
 	s      *Server
 	held   auth.Principal
 	token  string
+	reads  bool // the request changes nothing: what it names is still there to be asked about
 	cancel context.CancelCauseFunc
 
 	mu              sync.Mutex
 	tenants         []model.TenantID
+	admitted        []auth.Request // what the request was admitted to, without its principal
 	timer           *time.Timer
 	stopped         bool
 	unverifiedSince time.Time
 }
 
 // watchStanding returns ctx watched for p, authenticated from token, acting in tenant (zero
-// when the request names none yet), and the stop to call when the request was answered.
-func (s *Server) watchStanding(ctx context.Context, p auth.Principal, token string, tenant model.TenantID) (context.Context, func()) {
+// when the request names none yet), and the stop to call when the request was answered. reads says
+// that the request changes nothing.
+func (s *Server) watchStanding(ctx context.Context, p auth.Principal, token string, tenant model.TenantID, reads bool) (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	w := &standingWatch{s: s, held: p, token: token, cancel: cancel}
+	w := &standingWatch{s: s, held: p, token: token, reads: reads, cancel: cancel}
 	if !tenant.IsZero() {
 		w.tenants = []model.TenantID{tenant}
 	}
@@ -126,6 +138,22 @@ func noteStandingTenant(ctx context.Context, tenant model.TenantID) {
 	}
 }
 
+// noteStandingAdmission adds what the watched request was admitted to with its own credential. A request
+// that may move or delete the one thing it names is not asked about it again: once that is done, the
+// question has another answer.
+func noteStandingAdmission(ctx context.Context, req auth.Request) {
+	w, ok := ctx.Value(standingWatchKey{}).(*standingWatch)
+	if !ok || !w.reads && req.Resource.ID != "" || req.Principal.Kind != w.held.Kind || req.Principal.UserID != w.held.UserID || req.Principal.CredID != w.held.CredID {
+		return
+	}
+	req.Principal, req.EvidenceRedactor = auth.Principal{}, nil
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !slices.ContainsFunc(w.admitted, func(a auth.Request) bool { return reflect.DeepEqual(a, req) }) {
+		w.admitted = append(w.admitted, req)
+	}
+}
+
 // standingEnded is why the watch ended ctx's request, or nil when it did not.
 func standingEnded(ctx context.Context) error {
 	cause := context.Cause(ctx)
@@ -141,11 +169,11 @@ func (w *standingWatch) check() {
 		w.mu.Unlock()
 		return
 	}
-	tenants := slices.Clone(w.tenants)
+	tenants, admitted := slices.Clone(w.tenants), slices.Clone(w.admitted)
 	w.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), standingCheckDeadline)
-	verdict := w.s.standingNow(ctx, w.held, w.token, tenants)
+	verdict := w.s.standingNow(ctx, w.held, w.token, tenants, admitted)
 	// Read before cancel(), which always leaves the context done: a question that ran into
 	// its own deadline was not answered, and its refusal proves nothing.
 	if ctx.Err() != nil && verdict == standingLost {
@@ -185,9 +213,9 @@ func (w *standingWatch) end(why error) {
 	}
 }
 
-// standingNow asks the standing of held, authenticated from token, in tenants, as a new
-// request would ask it.
-func (s *Server) standingNow(ctx context.Context, held auth.Principal, token string, tenants []model.TenantID) standingVerdict {
+// standingNow asks the standing of held, authenticated from token, in tenants, and whether what
+// it was admitted to still would be, as a new request would ask it.
+func (s *Server) standingNow(ctx context.Context, held auth.Principal, token string, tenants []model.TenantID, admitted []auth.Request) standingVerdict {
 	current, err := s.standingAuthenticate(ctx, token)
 	switch {
 	case errors.Is(err, auth.ErrUnauthenticated):
@@ -195,18 +223,34 @@ func (s *Server) standingNow(ctx context.Context, held auth.Principal, token str
 	case err != nil:
 		return standingUnverified
 	}
+	if held.Superadmin && !current.Superadmin {
+		return standingLost
+	}
 	for _, tenant := range tenants {
 		if current.SuspendedFrom(tenant) {
 			return standingLost
 		}
+		// What it receives was chosen for the workspace its person was, or was not, limited to.
+		if now, confined := current.ConfinedWorkspaceIn(tenant); confined {
+			if was, had := held.ConfinedWorkspaceIn(tenant); !had || was != now {
+				return standingLost
+			}
+		}
+		// The request was authorized with a role that its credential has no more: what it still
+		// receives is asked for again, by a new request.
+		was, had := held.RoleIn(tenant)
+		if now, _ := current.RoleIn(tenant); had && !auth.RoleCovers(now, was) {
+			return standingLost
+		}
 	}
 	unverified := false
+	inTenant := map[model.TenantID]auth.Principal{} // current as a route that asks for evidence sees it
 	if ref, ok := current.Ref(); ok {
 		for _, tenant := range tenants {
 			if _, member := held.RoleIn(tenant); !member && !held.Superadmin {
 				continue // they never stood there: there is nothing to lose
 			}
-			_, err := s.standingResolve(ctx, ref, tenant)
+			resolved, err := s.standingResolve(ctx, ref, tenant)
 			if auth.TenantAccessLost(err) || errors.Is(err, auth.ErrCredentialBindingCeiling) {
 				// An in-place credential update (such as step-up ElevateSession) can bump the
 				// session version between Authenticate and ResolvePrincipalScope. Re-authenticate
@@ -228,7 +272,7 @@ func (s *Server) standingNow(ctx context.Context, held auth.Principal, token str
 					return standingLost
 				}
 				ref = freshRef
-				_, err = s.standingResolve(ctx, ref, tenant)
+				resolved, err = s.standingResolve(ctx, ref, tenant)
 				if auth.TenantAccessLost(err) || errors.Is(err, auth.ErrCredentialBindingCeiling) {
 					return standingLost
 				}
@@ -241,6 +285,28 @@ func (s *Server) standingNow(ctx context.Context, held auth.Principal, token str
 			if err != nil && !errors.Is(err, auth.ErrPrincipalScopeAdmissionRequired) {
 				unverified = true
 			}
+			if err == nil {
+				inTenant[tenant] = resolved
+			}
+		}
+	}
+	for _, req := range admitted {
+		req.Principal = current
+		admits, decided := s.authz.StillAdmits(ctx, req)
+		if resolved, ok := inTenant[req.Tenant]; ok && !admits {
+			// A route that asks for evidence is admitted as the organization's own principal: a
+			// system administrator enters as its owner.
+			req.Principal = resolved
+			var known bool
+			admits, known = s.authz.StillAdmits(ctx, req)
+			decided = decided && known
+		}
+		switch {
+		case admits:
+		case decided:
+			return standingLost
+		default:
+			unverified = true
 		}
 	}
 	if unverified {

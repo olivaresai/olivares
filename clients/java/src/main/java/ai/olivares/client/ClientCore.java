@@ -109,7 +109,7 @@ public abstract class ClientCore {
      */
     protected Map<String, Object> doJson(String method, String route, String path,
                                          Object body, RequestOptions options) {
-        String raw = execute(method, route, path, true, body, null, false, options);
+        String raw = text(execute(method, route, path, true, body, null, false, options));
         return decodeJsonObject(raw, method, path);
     }
 
@@ -120,7 +120,7 @@ public abstract class ClientCore {
      */
     protected Map<String, Object> doJsonRequired(String method, String route, String path,
                                                  Object body, RequestOptions options) {
-        String raw = execute(method, route, path, true, body, null, true, options);
+        String raw = text(execute(method, route, path, true, body, null, true, options));
         return decodeJsonObject(raw, method, path);
     }
 
@@ -135,7 +135,7 @@ public abstract class ClientCore {
     protected Map<String, Object> doReqRawWithType(String method, String route, String path,
                                                     byte[] body, String contentType,
                                                     RequestOptions options) {
-        String raw = execute(method, route, path, true, body, contentType, false, options);
+        String raw = text(execute(method, route, path, true, body, contentType, false, options));
         return decodeJsonObject(raw, method, path);
     }
 
@@ -145,7 +145,16 @@ public abstract class ClientCore {
      * {@link OlivaresApiException}. Returned as UTF-8 text.
      */
     protected String doRaw(String method, String route, String path, RequestOptions options) {
+        return text(doBytes(method, route, path, options));
+    }
+
+    /** As {@link #doRaw}, for an answer that is a file: its bytes, as the server sent them. */
+    protected byte[] doBytes(String method, String route, String path, RequestOptions options) {
         return execute(method, route, path, false, null, null, false, options);
+    }
+
+    private static String text(byte[] raw) {
+        return new String(raw, StandardCharsets.UTF_8);
     }
 
     private Map<String, Object> decodeJsonObject(String raw, String method, String path) {
@@ -186,7 +195,7 @@ public abstract class ClientCore {
      * else surfaces immediately. Transport failures ({@link UncheckedIOException})
      * are not retried.
      */
-    private String execute(String method, String route, String path, boolean wantJson,
+    private byte[] execute(String method, String route, String path, boolean wantJson,
                            Object body, String rawRequestContentType, boolean requiredJsonBody,
                            RequestOptions options) {
         for (int attempt = 0; ; attempt++) {
@@ -208,7 +217,7 @@ public abstract class ClientCore {
         }
     }
 
-    private String once(String method, String route, String path, boolean wantJson,
+    private byte[] once(String method, String route, String path, boolean wantJson,
                         Object body, String rawRequestContentType, boolean requiredJsonBody,
                         RequestOptions options) {
         String url = endpoint + path;
@@ -269,18 +278,18 @@ public abstract class ClientCore {
                 throw new IllegalStateException("olivares: the server redirected to " + finalOrigin
                         + "; set the client's base URL to it");
             }
-            raw = readLimited(in);
+            int answered = resp.statusCode();
+            raw = readLimited(in, answered >= 200 && answered < 300);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
         noticeDeprecation(method, route, path, resp.headers());
 
         int status = resp.statusCode();
-        String text = new String(raw, StandardCharsets.UTF_8);
         if (status >= 200 && status < 300) {
-            return text;
+            return raw;
         }
-        throw apiError(status, text, resp.headers());
+        throw apiError(status, text(raw), resp.headers());
     }
 
     private static String origin(URI uri) {
@@ -308,7 +317,8 @@ public abstract class ClientCore {
         return scheme + "://" + host + (port < 0 ? "" : ":" + port);
     }
 
-    private static byte[] readLimited(InputStream in) throws IOException {
+    /** Reads at most BODY_LIMIT. When {@code whole}, a larger answer is an error, never its first part. */
+    private static byte[] readLimited(InputStream in, boolean whole) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         long total = 0;
@@ -320,6 +330,10 @@ public abstract class ClientCore {
             }
             out.write(buf, 0, n);
             total += n;
+        }
+        if (whole && total == BODY_LIMIT && in.read() != -1) {
+            throw new IOException("olivares: the answer is larger than 64 MiB, the most this client returns;"
+                    + " ask for less, or download it with the console");
         }
         return out.toByteArray();
     }

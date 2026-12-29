@@ -130,26 +130,18 @@
     }
   },
   "overview": {
-    "running": "Running",
     "greetingMorning": "Good morning, {{name}}",
     "greetingAfternoon": "Good afternoon, {{name}}",
     "greetingEvening": "Good evening, {{name}}",
     "greetingMorningAlone": "Good morning",
     "greetingAfternoonAlone": "Good afternoon",
     "greetingEveningAlone": "Good evening",
-    "sentence": "What needs you, and what is moving along on its own.",
     "recent": "Recent",
     "wantsToRun": "{{session}} wants to run",
     "approvals": "Approvals: {{approved}} of {{required}}",
     "finishedToday": "Finished today",
-    "today": "Today"
-  },
-  "today": {
-    "sessions": "Sessions",
-    "cost": "Cost",
-    "approvals": "Approvals waiting",
-    "blocks": "Blocked calls",
-    "failed": "Failed"
+    "today": "Today",
+    "atWork": "At work now"
   },
   "limits": {
     "title": "Account limits"
@@ -157,7 +149,10 @@
   "needs": {
     "reply": "Reply",
     "replyTo": "Reply to {{title}}",
-    "send": "Send"
+    "send": "Send",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more",
+    "fewer": "Show fewer"
   },
   "admin": {
     "title": "Your organization",
@@ -170,24 +165,43 @@
       "expiring": "Expires on {{date}}",
       "grace": "In grace until {{date}}",
       "expired": "Expired on {{date}}",
-      "invalid": "Not valid: Settings › Edition says why."
+      "invalid": "Not valid: Settings › Edition says why.",
+      "licensedTo": "Licensed to {{name}}",
+      "open": "Edition"
     },
     "people": {
       "label": "People",
       "caption": "Members of this organization",
       "none": "Nobody yet: invite people from People.",
       "error": "The member list could not be read."
-    },
-    "sessions": {
-      "label": "Sessions",
-      "caption": "Working now",
-      "error": "Sessions could not be read."
-    },
-    "spend": {
-      "label": "Spend",
-      "caption": "Spent today by sessions",
-      "unknown": "Today's cost is not known yet.",
-      "error": "Spend could not be read."
     }
+  },
+  "day": {
+    "waiting_one": "{{count}} thing waits for you.",
+    "waiting_other": "{{count}} things wait for you.",
+    "nothingWaits": "Nothing waits for you.",
+    "working_one": "{{count}} session is at work.",
+    "working_other": "{{count}} sessions are at work.",
+    "noneWorks": "No session is at work.",
+    "cost": "Today’s sessions cost {{amount}}.",
+    "failed_one": "{{count}} session failed today.",
+    "failed_other": "{{count}} sessions failed today.",
+    "refused_one": "Your rules refused {{count}} tool call today.",
+    "refused_other": "Your rules refused {{count}} tool calls today."
+  },
+  "atWork": {
+    "reaches": "Reaches",
+    "more_one": "{{count}} more at work",
+    "more_other": "{{count}} more at work"
+  },
+  "protection": {
+    "title": "What protects this server",
+    "open": "Security",
+    "unread": "What protects this server could not be read."
+  },
+  "record": {
+    "title": "Signed record",
+    "open": "Audit ledger",
+    "unread": "The signed record could not be read."
   }
 }

@@ -832,6 +832,7 @@ var consoleMachineFacing = map[string]string{
 	// Live boot binds these MCP protocol leaves; their clients are tools. The
 	// console manages the gateway through the separate /v1/console routes.
 	"/session/mcp":       "session MCP protocol: the launched tool uses its own session credential",
+	"/mcp/sessions":      "agent-facing sessions orchestration MCP protocol: authorized agent or user bearer",
 	"/mcp/gateway/{}/{}": "MCP gateway protocol: the MCP client presents its audience-bound credential",
 
 	// PutConnector seals credentials before calling PutSource. DeleteConnector calls DeleteSource and
@@ -2317,6 +2318,8 @@ var consoleDeferredOperatorSurface = map[string]string{
 		"an operator reaches it through REST or the SDK until the Business sign-in policy view offers it",
 	"GET /v1/server/ca.crt": "the /trust page offers the certificate as a plain download link (an anchor with a fixed " +
 		"file name), not a typed call or a fetch; the route is public so a person can trust the server before signing in",
+	"GET /v1/branding/assets/{}": "an image of the organization's branding: the console shows it at the address server-info " +
+		"gives, with no typed call; Community, which has no branding, answers 403 edition_required",
 	"PUT /v1/console/exposure": "the console saves the server's address through PUT /v1/server/address (Settings > Server " +
 		"address); this route stays for the REST/SDK operator who sets the same stored address without the restart check",
 	"POST /v1/m/gitpublish/targets/{}/issue-comments": "fixed run-result comments ship through the authenticated " +
@@ -2531,6 +2534,11 @@ var consoleDeferredOperatorSurface = map[string]string{
 	// Aggregate AI BOM and server supply-chain status: CLI and REST/SDK surfaces.
 	"GET /v1/m/models/aibom/aggregate":     "aggregate AI BOM ships as `olivares models aibom aggregate` CLI and REST/SDK; no console view yet",
 	"GET /v1/m/observability/supply-chain": "server supply-chain status ships as `olivares observability supply-chain` CLI and REST/SDK; no console view yet",
+	// The live subagent transcript has a console reader (features/sessions/subagent-stream.ts). It is
+	// a raw stream, which this census checks by path and does not count as a call.
+	"GET /v1/m/sessions/runs/{}/activity/agents/{}/stream": "the console reads the live subagent transcript as a raw stream, which this census does not count as a call",
+	// A person's own vendor keys (modules/sessions/member_vendor_keys.go): My accounts reads the list.
+	"GET /v1/m/sessions/providers/mine/{}": "My accounts reads a person's own vendor keys through the list; reading one by its reference ships through REST/SDK",
 }
 
 // Keep the run-result write accounted for even when other console improvements
@@ -3318,6 +3326,13 @@ func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
 			"POST /v1/m/sessions/templates/{}/apply":     "Engineer session templates: the Community console previews none; its console control is the licensed console's",
 			"POST /v1/m/sessions/templates/{}/duplicate": "Engineer session templates: the Community console duplicates none; its console control is the licensed console's",
 		})
+		// The look of the console is Engineer (its styling) and Business (the organization's
+		// branding): Community registers these routes only to answer 403 edition_required.
+		for _, path := range []string{"/v1/console/styling", "/v1/console/branding", "/v1/console/branding/assets/{}"} {
+			for _, method := range []string{"GET", "PUT", "DELETE"} {
+				surfaces[method+" "+path] = "the console's look: Community reads and changes none; its settings are the licensed console's"
+			}
+		}
 		// Sharing a session with named guests and a folder by link is Business:
 		// Community registers these routes only to answer 403 edition_required, and their console
 		// controls (Shared sessions, a folder's links) are the Business console's.

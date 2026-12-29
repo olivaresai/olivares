@@ -11,17 +11,26 @@ import { useAuth } from '@/lib/auth/context'
 /** Use the engine's list, shared with Activity: Claude tasks and Codex plans survive
  * a reload and live-frame eviction without a second transcript fold in the browser.
  * Another person's record is theirs (the engine answers 404, readsContent): not asked. */
-export function useConversationTasks(run: RunDTO, tenant: string | null) {
+export function useConversationTasks(
+  run: RunDTO | undefined,
+  tenant: string | null,
+  enabled = true,
+) {
   const { principal } = useAuth()
-  const key = agentOpsKeys.runActivity(tenant, run.run_ref)
+  const key = agentOpsKeys.runActivity(tenant, run?.run_ref ?? '')
   return useQuery({
-    queryKey: [...agentOpsKeys.runActivity(tenant, run.run_ref), run.state],
-    queryFn: ({ signal }) => agentOpsApi.activity(run.run_ref, { signal }),
+    queryKey: [
+      ...agentOpsKeys.runActivity(tenant, run?.run_ref ?? ''),
+      run?.state,
+    ],
+    queryFn: ({ signal }) => agentOpsApi.activity(run!.run_ref, { signal }),
     placeholderData: (previous, previousQuery) =>
       key.every((part, i) => previousQuery?.queryKey[i] === part)
         ? previous
         : undefined,
     enabled:
+      enabled &&
+      !!run &&
       readsNativeRecord(run) &&
       run.transport !== 'remote-control' &&
       !launchedByAnother(run, principal?.user_id),

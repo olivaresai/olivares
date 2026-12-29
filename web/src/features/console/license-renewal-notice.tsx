@@ -37,7 +37,7 @@ export function LicenseRenewalNotice({ license }: { license: RenewalFacts }) {
   return (
     <div
       role="status"
-      className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning"
+      className="flex items-start gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning"
       data-slot="license-renewal"
       data-state={state}
     >
@@ -102,7 +102,7 @@ export function LicenseRenewedNotice({ license }: { license: RenewedFacts }) {
   return (
     <p
       role="status"
-      className="flex items-start gap-2 rounded-lg border border-success/40 bg-success/5 px-4 py-3 text-body text-success"
+      className="flex items-start gap-2 rounded-tile border border-success/40 bg-success/5 px-4 py-3 text-body text-success"
       data-slot="license-renewed"
     >
       <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />

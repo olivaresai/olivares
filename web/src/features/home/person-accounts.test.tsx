@@ -162,6 +162,29 @@ describe("A person's accounts, as an administrator sees them", () => {
     )
   })
 
+  it('a person with an account of many tools shows three, and the rest when asked', async () => {
+    const of = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        account({
+          account_ref: `ppf_${i}`,
+          identity: `a${i}@conservas.example`,
+        }),
+      )
+    const { unmount } = renderIntel(<PersonAccounts accounts={of(9)} />)
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    const more = screen.getByRole('button', { name: '6 more' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(more)
+    expect(screen.getAllByRole('listitem')).toHaveLength(9)
+    await userEvent.click(screen.getByRole('button', { name: 'Show fewer' }))
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    unmount()
+    // The control never stands for one row it could have drawn.
+    renderIntel(<PersonAccounts accounts={of(4)} />)
+    expect(screen.getAllByRole('listitem')).toHaveLength(4)
+    expect(screen.queryByRole('button', { name: /more/ })).toBeNull()
+  })
+
   it('a person with no account of their own shows nothing', () => {
     renderIntel(<PersonAccounts accounts={[]} />)
     expect(screen.queryByRole('list')).toBeNull()

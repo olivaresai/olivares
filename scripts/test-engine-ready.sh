@@ -77,4 +77,31 @@ grep -q 'wait_engine_ready "\$PID" "http://127.0.0.1:\$PORT/healthz"' "$demo" &&
 grep -q 'engine did not become healthy' "$demo" && bad "web-e2e-demo.sh keeps its fixed health loop" ||
   pass "web-e2e-demo.sh keeps no fixed health loop"
 
+# A failed run leaves its engine's log where the workflow uploads it, without the first-boot token. The engine here
+# says why it stops and dies, so no browser is needed; the run is in a tree of links, so nothing lands in this checkout.
+# shellcheck source=lib/exec-workdir.sh
+. "$ROOT/scripts/lib/exec-workdir.sh"
+X="$(olivares_pick_exec_workdir engine-ready-tests)" || { echo "FAIL: no scratch directory can execute a file"; exit 1; }
+trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$T" "$X"' EXIT
+mkdir -p "$X/tree/web"
+ln -s "$ROOT/scripts" "$ROOT/core" "$X/tree/"
+ln -s "$ROOT/web/e2e" "$X/tree/web/e2e"
+cat >"$X/engine" <<'EOF'
+#!/usr/bin/env bash
+printf '=== FIRST-BOOT SETUP ===\n  Token: olst_TESTTOKEN42\nthe store is on fire\n'
+exit 7
+EOF
+chmod +x "$X/engine"
+out="$(env -u OLIVARES_LOOPBACK_NETNS OLIVARES_BIN="$X/engine" E2E_PORT="$(free_port)" bash "$X/tree/scripts/web-e2e-demo.sh" 2>&1)"; rc=$?
+kept="$X/tree/web/test-results/demo-engine.log"
+if [ $rc -eq 1 ] && grep -q 'the store is on fire' "$kept" 2>/dev/null && ! grep -q TESTTOKEN42 "$kept"; then
+  pass "a failed run of web-e2e-demo.sh keeps its engine's log, without the first-boot token"
+else bad "a failed run of web-e2e-demo.sh: rc $rc, kept: $(cat "$kept" 2>&1): $(tail -n 3 <<<"$out")"; fi
+
+# The proofs of one job share web/test-results, and Playwright empties its output folder when it starts: a proof that
+# comes after another one names a folder of its own, or the trace of the failed one before it is gone.
+flow="$ROOT/.github/workflows/console-first-use.yml"
+[ "$(grep -c 'bash scripts/e2e-session-conversation.sh' "$flow")" = "$(grep -c 'bash scripts/e2e-session-conversation.sh --output ' "$flow")" ] &&
+  pass "each later proof of console-proofs has an output folder of its own" || bad "a later proof of console-proofs empties web/test-results"
+
 exit $fail

@@ -189,6 +189,9 @@ export interface DataTableProps<TData extends RowData> {
    * anything renders. */
   empty: ReactElement
   getRowId?: (row: TData, index: number) => string
+  /** Columns (by id) that are not drawn, as for a region with no room for them. The search
+   * still reads them. */
+  hiddenColumns?: readonly string[]
   /** Opt-in controlled row selection. `getRowId` should return the stable ID sent
    * to bulk APIs; otherwise TanStack's page-relative row ID is used. */
   selectable?: boolean
@@ -265,6 +268,7 @@ export function DataTable<TData extends RowData>({
   unavailableDescription,
   empty,
   getRowId,
+  hiddenColumns,
   selectable = false,
   selectedIds,
   onSelectedIdsChange,
@@ -365,11 +369,15 @@ export function DataTable<TData extends RowData>({
     [columns, selectable, selectionColumn],
   )
 
+  const columnVisibility = useMemo(
+    () => Object.fromEntries((hiddenColumns ?? []).map((id) => [id, false])),
+    [hiddenColumns],
+  )
   const table = useTable({
     features,
     data,
     columns: tableColumns,
-    state: { sorting, globalFilter },
+    state: { sorting, globalFilter, columnVisibility },
     onSortingChange: setSorting,
     onGlobalFilterChange: setGlobalFilter,
     getRowId,
@@ -380,7 +388,7 @@ export function DataTable<TData extends RowData>({
   const headH = DENSITY_ROW[density].headClassName
   const estRowPx = DENSITY_ROW[density].px
   const rows = table.getRowModel().rows
-  const colCount = table.getAllLeafColumns().length
+  const colCount = table.getVisibleLeafColumns().length
   const headerRowCount = table.getHeaderGroups().length
 
   // A TABLE THAT DOES NOT FIT SAYS SO. The hint itself, and the reason it
@@ -865,7 +873,7 @@ export function DataTable<TData extends RowData>({
         </div>
       )}
 
-      {/* A raised frame on the page; inside a card, which already lifts, the table lies flat. */}
+      {/* One line around the table; inside a card, which has its own, the table lies flat. */}
       <div className="relative overflow-hidden rounded-card bg-surface shadow-[var(--shadow-card)] [[data-slot=card]_&]:shadow-none">
         <ScrollEdgeHints edges={scrollEdges} />
         <div
@@ -952,10 +960,10 @@ export function DataTable<TData extends RowData>({
                           // density it declares, and `scroll-pt-*` reserves the density,
                           // so a focused cell scrolled to the top went under it.
                           //
-                          // A2: a caption heading at 12/700 on a tint mixed INTO the surface,
-                          // so the sticky strip stays opaque over the rows scrolling under it;
-                          // the sorted column takes the primary ink.
-                          'bg-[color-mix(in_srgb,var(--text)_4%,var(--surface))] px-4 text-left align-middle text-overline tracking-normal whitespace-nowrap text-muted-foreground',
+                          // The column's name at 12/500 in the third ink, on the panel's own
+                          // fill, which stays opaque over the rows scrolling under a sticky
+                          // header; the sorted column takes the primary ink.
+                          'bg-surface px-4 text-left align-middle text-overline font-medium tracking-normal whitespace-nowrap text-text-3',
                           'aria-[sort=ascending]:text-text aria-[sort=descending]:text-text',
                           headH,
                           sticky && 'sticky top-0 z-10',

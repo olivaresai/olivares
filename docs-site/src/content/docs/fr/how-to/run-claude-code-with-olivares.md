@@ -11,12 +11,12 @@ plus tard, le portail), **sans SSH**. Cette page co-déploie les deux moitiés s
 en quatre topologies, sécurisées par défaut.
 
 Pour le chemin *observation coopérative* (télémétrie OTLP → access map), voir
-[Connecter Claude Code](/how-to/connect-claude-code/) ; pour le chemin *gouvernance* (hooks PreToolUse
+[Connecter Claude Code](/fr/how-to/connect-claude-code/) ; pour le chemin *gouvernance* (hooks PreToolUse
 en tant que PEP), voir l'[exemple govern-claude-code](https://github.com/olivaresai/olivares/tree/main/examples/govern-claude-code).
 Cette page traite du **co-déploiement** : faire fonctionner les deux runtimes ensemble.
 Pour lancer Claude, Codex ou Grok sous un profil fournisseur une fois les
 runtimes présents, voir
-[Exploiter une session fournisseur](/how-to/operate-provider-sessions/).
+[Exploiter une session fournisseur](/fr/how-to/operate-provider-sessions/).
 
 :::note[Comment la gouvernance atteint réellement la session]
 Une session est gouvernée parce que **le moteur possède les stdin/stdout de `claude`** — le
@@ -73,8 +73,8 @@ override.
 ```sh
 # resolve the latest release, verify its image by digest, and start Compose with that digest
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
@@ -91,6 +91,10 @@ Depuis **Outils d’IA** dans la console, ou avec la CLI :
 olivares tool install claude
 olivares tool login claude
 ```
+
+La commande se connecte avec un abonnement Claude. Pour un compte Anthropic Console, facturé
+à l'usage, lancez `olivares tool login claude --method console`. Dans **Outils d’IA**,
+**Se connecter** demande lequel des deux vous voulez.
 
 L'outil réside dans le volume de données et la connexion appartient à votre organisation ; les
 sessions n'utilisent jamais une connexion stockée dans le home du compte serveur.
@@ -259,10 +263,16 @@ supprimez `podman-docker` (il possède la commande `docker`) et définissez
 le runtime qu'il a trouvé.
 
 **podman rootless avec une installation par paquet.** Le service du paquet a `NoNewPrivileges=true` : podman
-rootless ne peut pas préparer son espace de noms utilisateur depuis ce service. Il répond
-`cannot set user namespace` et la session en conteneur ne démarre pas. Cela a été mesuré sur Debian 13. Gardez
-ce réglage, qui protège le serveur, et démarrez la session sans `--isolation container` : les sessions natives
-ne sont pas concernées. Un Olivares AI Server est livré avec podman déjà configuré.
+rootless ne peut pas préparer son espace de noms utilisateur depuis ce service. Gardez ce réglage, qui protège
+le serveur, et activez une fois le service podman du compte `olivares`. Le moteur le trouve et démarre ses
+conteneurs par son intermédiaire, sous le même compte :
+
+```bash
+sudo systemctl --user -M olivares@ enable --now podman.socket
+```
+
+Tant que ce service est arrêté, podman répond `cannot set user namespace` et la session en conteneur ne démarre
+pas. Les sessions natives ne sont pas concernées. Un Olivares AI Server est livré avec podman déjà configuré.
 
 **Où démarrent les sessions en conteneur.** Le premier processus du conteneur est le programme
 du moteur lui-même : il vérifie que chaque dossier monté dans le conteneur est le dossier que
@@ -364,7 +374,7 @@ standard, reste le défaut.
 
 ## Voir aussi
 
-- [Connecter Claude Code](/how-to/connect-claude-code/) — le chemin d'observation coopérative.
-- [Sécurité et durcissement](/how-to/security-hardening/) — la posture de référence du moteur.
-- [Vérifier une version](/how-to/verify-a-release/) — vérification cosign / SBOM / SLSA.
+- [Connecter Claude Code](/fr/how-to/connect-claude-code/) — le chemin d'observation coopérative.
+- [Sécurité et durcissement](/fr/how-to/security-hardening/) — la posture de référence du moteur.
+- [Vérifier une version](/fr/how-to/verify-a-release/) — vérification cosign / SBOM / SLSA.
 - [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification) — la matrice d'installation.

@@ -27,7 +27,7 @@ Olivares AI 将会话保证级别与 RBAC 权限分开跟踪：
 
 浏览器仅在**主机名**上运行 WebAuthn 通行密钥（绝不在裸 IP 地址上运行）。在要求使用通行密钥前，请为服务器配置受信任的 TLS 主机名；请参阅[自托管](/zh/how-to/self-hosting/)。
 
-1. 打开 **Settings → Sign-in and security**（或依次调用 `POST /v1/auth/webauthn/register/options` 与 `POST /v1/auth/webauthn/register`）。
+1. 打开 **设置 → 登录**（或依次调用 `POST /v1/auth/webauthn/register/options` 与 `POST /v1/auth/webauthn/register`）。
 2. 注册**第一个**通行密钥需要已使用第二因素或已确认密码的会话（`POST /v1/auth/confirm-password`）；否则 API 返回 `403 password_confirmation_required`。注册**更多**通行密钥需要步进验证。
 3. 通过 `GET /v1/auth/webauthn/credentials` 与 `DELETE /v1/auth/webauthn/credentials/{id}`（需要步进验证）查看或移除已注册的通行密钥。
 
@@ -41,7 +41,7 @@ olivares admin recover --email admin@example.com --actor "secops@example.com" --
 
 ### 注册 TOTP 并强制管理员 TOTP 策略
 
-1. 从 **Settings → Sign-in and security** 或 `POST /v1/auth/totp/enrol` 开始注册（仅返回一次密钥和二维码）。
+1. 从 **设置 → 登录** 或 `POST /v1/auth/totp/enrol` 开始注册（仅返回一次密钥和二维码）。
 2. 通过 `POST /v1/auth/totp/activate` 验证首个验证码以激活因素，并一次性显示 **10 个一次性恢复码**。
 3. 通过 `PUT /v1/auth/totp/policy` 要求所有管理员在完成密码登录前注册 TOTP 因素（需要系统管理权限和 `AAL3` 会话）。可通过 `GET /v1/auth/totp/policy` 读取当前策略。
 4. 移除 TOTP 因素（`DELETE /v1/auth/totp`）同样需要 `AAL3` 会话。
@@ -50,7 +50,7 @@ olivares admin recover --email admin@example.com --actor "secops@example.com" --
 
 ## 3. 为特权控制台操作强制步进验证
 
-管理步进策略在 **Settings → Sign-in and security** 中配置，或通过 `GET /v1/auth/step-up-policy` 与 `PUT /v1/auth/step-up-policy` 管理：
+管理步进策略在 **设置 → 登录** 中配置，或通过 `GET /v1/auth/step-up-policy` 与 `PUT /v1/auth/step-up-policy` 管理：
 
 | 策略值 | 含义 |
 |---|---|

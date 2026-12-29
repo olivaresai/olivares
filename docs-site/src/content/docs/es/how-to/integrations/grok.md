@@ -14,8 +14,8 @@ PEP local separado.
 
 Esta página es la vía del **conector y del hook PEP**. Para instalar o verificar la
 CLI oficial, registrar un recibo de sondeo y lanzar o detener una sesión gobernada,
-use [Instalar la CLI de Grok](/how-to/install-grok-cli/). La vía de operación es
-[Operar una sesión de proveedor](/how-to/operate-provider-sessions/)
+use [Instalar la CLI de Grok](/es/how-to/install-grok-cli/). La vía de operación es
+[Operar una sesión de proveedor](/es/how-to/operate-provider-sessions/)
 (`OLIVARES_SESSION_RUNTIME_GROK_BIN` como selección explícita; si no está definido, la instalación
 gestionada verificada más reciente y después `grok` en el `PATH` del motor,
 más un perfil de proveedor). Allí no se afirma compatibilidad con una cuenta
@@ -37,15 +37,15 @@ oficial de Grok autenticada.
 No introduzca una clave xAI en esta fuente: no hay ningún campo secreto y no se realiza ninguna
 llamada a la API de inferencia.
 
-1. Abra **Administration** (`/console`) y la pestaña **Connectors**.
+1. Abra **Administración** (`/console`) y la pestaña **Conectores**.
 2. Añada una fuente de tipo `grok`, nombre `grok-demo` —o un nombre de host estable—, tenant,
    intervalo por lotes y estado habilitado. `60` segundos permite ver cambios de postura durante
    un piloto sin convertir la lectura local en un bucle continuo.
-3. Guarde, use **Test** y recargue. La fila confirma el roster; el primer `Gather` posterior es el
+3. Guarde, use **Probar conexión** y recargue. La fila confirma el roster; el primer `Gather` posterior es el
    que lee realmente los ficheros y emite hallazgos.
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Configura quién entra y qué puede administrar: alta de usuarios, conexión de SSO y gestión de workspaces y grupos de agentes.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Configura quién entra y qué puede administrar: alta de usuarios, conexión de SSO y gestión de workspaces y grupos de agentes.">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="La pestaña de conectores: los conectores de Claude Code, Codex y Grok Build, cada uno con su modo y su estado, sobre la lista de conectores compatibles.">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="La pestaña de conectores: los conectores de Claude Code, Codex y Grok Build, cada uno con su modo y su estado, sobre la lista de conectores compatibles.">
 
 ## Configurar Grok Build
 
@@ -127,12 +127,12 @@ La recogida reduce las trazas a atribución, nombre de span y `session_id`; no c
 En esta versión se emite un hallazgo agregado con spans, sesiones y descartes desde el último
 sondeo. Para el timeline y el control por herramienta, use el hook.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="El diálogo para editar un conector: cambiar un conector requiere una passkey o una llave de seguridad.">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="El diálogo para editar un conector: cambiar un conector requiere una passkey o una llave de seguridad.">
 
 ## Uso por CLI
 
-Los ejemplos siguientes se ejecutaron con el binario del worktree el 30 de agosto de 2026. Se
+Los ejemplos siguientes se ejecutaron el 30 de agosto de 2026. Se
 omiten los mensajes generales de arranque.
 
 ### Registrar la fuente local
@@ -176,7 +176,7 @@ sudo -u olivares olivares sources set \
 
 ### Prueba de conectividad y lectura real
 
-La medición reproducible del 30 de agosto de 2026 en el host de capturas registró:
+El comando y su resultado, medidos el 30 de agosto de 2026 en un servidor de prueba:
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -191,7 +191,7 @@ source "grok-demo" (grok): SETTINGS COMPLETE — the connector opened with this 
 NO SOURCE ROW WAS WRITTEN and nothing was wired into a running engine.
 ```
 
-Terminó con código `0`. En esa estación había una sesión de Grok activa y
+Terminó con código `0`. En ese servidor había una sesión de Grok activa y
 `~/.grok/config.toml` estaba presente; `/etc/grok/requirements.toml` y
 `~/.grok/disabled-hooks` estaban ausentes. Nada de ello fue leído por `sources test`: `Open` solo
 resuelve la configuración y `test` cierra inmediatamente, sin `Gather`. Por tanto, `SETTINGS COMPLETE` no
@@ -226,20 +226,20 @@ en vez de simular enforcement.
 
 | Dónde | Qué se ve | Límite operativo |
 |---|---|---|
-| **Administration > Connectors** (`/console`) | Roster `grok`, rutas configuradas, intervalo, modo y acciones Test/Save/Reload. | La prueba abre y cierra; no lee los TOML. |
-| **Health > Connectors** (`/health`) | Estado de la fuente, mensaje, tendencia y último sondeo. | La salud del proceso no garantiza que un fichero ausente esté gobernado. |
-| **Observability > Ingestion** (`/observability`) | Hallazgos emitidos por `olivares.grok`, primer/último registro y, si se habilita, actividad agregada de OTLP. | Contadores globales desde el arranque; se reinician y no son por tenant. |
-| **Security** (`/security`) | Perfil de sandbox observado e impuesto, nombres MCP, presencia/validez de requisitos, compatibilidad de managed settings y nombres de hooks desactivados. | “Ilegible” se conserva como desconocido, no como ausencia. |
-| **Sessions** (`/sessions`) | Sesión, acción, identidad, modo de permisos, última actividad y postura `enforced` u `observed`. | Requiere eventos del hook. El inventario local no crea una sesión. |
-| **Audit** (`/audit`) | Decisiones atribuibles del PEP y evidencia encadenada. | Solo existe para llamadas que llegaron al PEP; un hook desactivado deja un hueco. |
+| **Administración > Conectores** (`/console`) | Roster `grok`, rutas configuradas, intervalo, modo y acciones Test/Save/Reload. | La prueba abre y cierra; no lee los TOML. |
+| **Salud > Conectores** (`/health`) | Estado de la fuente, mensaje, tendencia y último sondeo. | La salud del proceso no garantiza que un fichero ausente esté gobernado. |
+| **Observabilidad > Salud de ingesta** (`/observability`) | Hallazgos emitidos por `olivares.grok`, primer/último registro y, si se habilita, actividad agregada de OTLP. | Contadores globales desde el arranque; se reinician y no son por tenant. |
+| **Seguridad** (`/security`) | Perfil de sandbox observado e impuesto, nombres MCP, presencia/validez de requisitos, compatibilidad de managed settings y nombres de hooks desactivados. | “Ilegible” se conserva como desconocido, no como ausencia. |
+| **Sesiones** (`/sessions`) | Sesión, acción, identidad, modo de permisos, última actividad y postura `enforced` u `observed`. | Requiere eventos del hook. El inventario local no crea una sesión. |
+| **Registro de auditoría** (`/audit`) | Decisiones atribuibles del PEP y evidencia encadenada. | Solo existe para llamadas que llegaron al PEP; un hook desactivado deja un hueco. |
 
 No espere catálogo de modelos, gasto de xAI ni prompts: esta fuente no usa la API de xAI y el
 receptor OTLP descarta contenido.
 
-<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Salud de ingesta basada en estándares y desglose de trazas correlacionadas con el libro mayor. Las cifras son de todo el motor (globales del proceso), no por inquilino; los estándares se fijan a las versiones y madureces que declaran los organismos correspondientes.">
-<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Salud de ingesta basada en estándares y desglose de trazas correlacionadas con el libro mayor. Las cifras son de todo el motor (globales del proceso), no por inquilino; los estándares se fijan a las versiones y madureces que declaran los organismos correspondientes.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
+<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Registros por origen: cuántos registros ha enviado cada conector, por señal.">
+<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Registros por origen: cuántos registros ha enviado cada conector, por señal.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Seguridad: lo que limita cada sesión, las paradas activas y las comprobaciones mientras trabajan los agentes.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Seguridad: lo que limita cada sesión, las paradas activas y las comprobaciones mientras trabajan los agentes.">
 
 ## Uso profesional
 

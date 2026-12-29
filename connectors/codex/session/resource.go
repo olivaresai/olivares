@@ -36,6 +36,9 @@ const (
 	modeUnknown = "unknown"
 )
 
+// fileKeys are the names a file tool's input gives its path under.
+var fileKeys = []string{"path", "file_path", "filename", "file"}
+
 // resourceFromTool maps (tool_name, tool_input) to (kind, sanitized ref, mode).
 //
 // The tool names are the ones codex-cli 0.145.0 actually sends. "Bash" was captured live
@@ -49,10 +52,10 @@ func resourceFromTool(tool string, input map[string]any) (kind, ref, mode string
 		return kindShell, clip(commandHead(input)), modeWrite
 
 	case strings.Contains(t, "apply_patch") || strings.Contains(t, "edit") || strings.Contains(t, "write"):
-		return kindFile, clip(firstString(input, "path", "file_path", "filename", "file")), modeWrite
+		return kindFile, clip(firstString(input, fileKeys...)), modeWrite
 
 	case strings.Contains(t, "read") || strings.Contains(t, "view") || strings.Contains(t, "cat"):
-		return kindFile, clip(firstString(input, "path", "file_path", "filename", "file")), modeRead
+		return kindFile, clip(firstString(input, fileKeys...)), modeRead
 
 	case strings.HasPrefix(t, "mcp__") || strings.Contains(t, "mcp"):
 		// The tool NAME is the reference for an MCP call: it names the server and the
@@ -99,10 +102,19 @@ func commandHead(input map[string]any) string {
 }
 
 // RecordedRef is the reference this call is RECORDED under: a shell command by the program
-// it starts, and nothing else of its text. The policy decides on ResourceRef, whose words its
-// rules were written against and which can hold a value (TOKEN=... deploy).
+// it starts, and nothing else of its text, and a file by its path without the secrets it
+// holds, masked before the path is cut: a token cut at the limit is no longer known for one.
+// The policy decides on ResourceRef, whose words its rules were written against and which can
+// hold a value (TOKEN=... deploy).
 func (r Request) RecordedRef() string {
-	if r.ResourceKind != kindShell {
+	switch r.ResourceKind {
+	case kindShell:
+	case kindFile:
+		if path := firstString(r.rawInput, fileKeys...); path != "" {
+			return clip(redact.Clean(path))
+		}
+		return clip(redact.Clean(r.ResourceRef))
+	default:
 		return r.ResourceRef
 	}
 	if program := redact.ShellProgram(firstString(r.rawInput, "command", "cmd", "script")); program != "" {

@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/switch'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { http, type RequestOptions } from '@/lib/api'
 import type { components } from '@/lib/api/openapi.gen'
+import type { RunDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { SettingsRow } from './settings-row'
@@ -26,7 +27,26 @@ export const sessionIdleApi = {
   ) => http.put<IdleSettings>('/v1/system/session-idle', choice, authority),
 }
 
-export function SessionIdleSettings() {
+/** The fields the contract names. A run also takes any other key, so `keyof` holds every string. */
+type Declared<T> = keyof {
+  [
+    K in keyof T as string extends K ? never : number extends K ? never : K
+  ]: true
+}
+
+/**
+ * Whether a message wakes a session that the idle stop put to sleep. The engine has no setting for
+ * it: one that wakes them says `hibernated` of each sleeping session. This console says so only
+ * when its engine's contract does, and the contract that adds the field turns this line red until
+ * it reads `true`.
+ */
+const MESSAGE_WAKES: 'hibernated' extends Declared<RunDTO> ? true : false = true
+
+export function SessionIdleSettings({
+  messageWakes = MESSAGE_WAKES,
+}: {
+  messageWakes?: boolean
+}) {
   const { t } = useTranslation('settings')
   const { activeTenant, principal } = useAuth()
   const key = [
@@ -63,7 +83,7 @@ export function SessionIdleSettings() {
     (Number.isInteger(minutes) && minutes > 5 && minutes <= 10080)
   return (
     <form
-      className="flex max-w-xl flex-col gap-4"
+      className="flex max-w-form flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
         if (valid) save.mutate({ idle_stop_minutes: minutes })
@@ -90,6 +110,7 @@ export function SessionIdleSettings() {
             name={t('sessionIdle.minutes')}
             description={t('sessionIdle.hint')}
             descriptionId="idle-stop-hint"
+            error={save.error}
             control={
               <Input
                 aria-label={t('sessionIdle.minutes')}
@@ -106,6 +127,17 @@ export function SessionIdleSettings() {
               />
             }
           />
+          {messageWakes ? (
+            <SettingsRow
+              name={t('sessionIdle.wake')}
+              description={t('sessionIdle.wakeHint')}
+              control={
+                <span className="text-body text-text-2">
+                  {t('sessionIdle.wakeAlways')}
+                </span>
+              }
+            />
+          ) : null}
         </BoxedList>
       </section>
       <DisabledReason
@@ -113,7 +145,11 @@ export function SessionIdleSettings() {
         disabled={!valid}
         reason={t('sessionIdle.hint')}
       >
-        <Button type="submit" disabled={save.isPending || !valid}>
+        <Button
+          type="submit"
+          className="self-start"
+          disabled={save.isPending || !valid}
+        >
           {t('tracing.apply')}
         </Button>
       </DisabledReason>

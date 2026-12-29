@@ -221,9 +221,9 @@ func TestFederationResolve_MultiIDP_PerTenant(t *testing.T) {
 	ctx := context.Background()
 	tenantA, tenantB := model.NewTenantID(), model.NewTenantID()
 
-	mustPut(t, svc, auth.GlobalFederationScope, oidcInput("global", true))
-	mustPut(t, svc, tenantA, oidcDomains("idp-a", true, "a.example"))
-	mustPut(t, svc, tenantB, oidcDomains("idp-b", true, "b.example"))
+	mustPut(t, svc, auth.GlobalFederationScope, oidcInput("https://global", true))
+	mustPut(t, svc, tenantA, oidcDomains("https://idp-a", true, "a.example"))
+	mustPut(t, svc, tenantB, oidcDomains("https://idp-b", true, "b.example"))
 
 	wantIssuer := func(tenant model.TenantID, want string) {
 		t.Helper()
@@ -239,17 +239,17 @@ func TestFederationResolve_MultiIDP_PerTenant(t *testing.T) {
 			t.Fatalf("resolve %s issuer = %q, want %q", tenant, f.issuer, want)
 		}
 	}
-	wantIssuer(tenantA, "idp-a")                     // per-tenant IdP
-	wantIssuer(tenantB, "idp-b")                     // a DIFFERENT per-tenant IdP (two IdPs resolved)
-	wantIssuer(auth.GlobalFederationScope, "global") // the global IdP
-	wantIssuer(model.NewTenantID(), "global")        // unknown tenant → global fallback
-	wantIssuer("", "global")                         // pre-tenant login → global
+	wantIssuer(tenantA, "https://idp-a")                     // per-tenant IdP
+	wantIssuer(tenantB, "https://idp-b")                     // a DIFFERENT per-tenant IdP (two IdPs resolved)
+	wantIssuer(auth.GlobalFederationScope, "https://global") // the global IdP
+	wantIssuer(model.NewTenantID(), "https://global")        // unknown tenant → global fallback
+	wantIssuer("", "https://global")                         // pre-tenant login → global
 }
 
 func TestFederationResolve_SingleIDP_IgnoresTenantHint(t *testing.T) {
 	svc := auth.NewFederationService(testStore(t), fedTestSealer{}, fedTestBuilder, auth.NoFederation{}, nil) // open build
 	ctx := context.Background()
-	mustPut(t, svc, auth.GlobalFederationScope, oidcInput("global", true))
+	mustPut(t, svc, auth.GlobalFederationScope, oidcInput("https://global", true))
 
 	// In the open build a tenant hint is ignored: every login resolves the global IdP.
 	for _, tenant := range []model.TenantID{"", model.NewTenantID(), auth.GlobalFederationScope} {
@@ -258,7 +258,7 @@ func TestFederationResolve_SingleIDP_IgnoresTenantHint(t *testing.T) {
 			t.Fatalf("resolve: %v", err)
 		}
 		f, ok := fed.(*fedTestFed)
-		if !ok || f.issuer != "global" {
+		if !ok || f.issuer != "https://global" {
 			t.Fatalf("resolve(%q) = %#v, want the global provider", tenant, fed)
 		}
 	}

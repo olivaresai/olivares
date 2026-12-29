@@ -12,14 +12,17 @@
 // PENDING APPROVALS come first (slice 4): a request that waits on a person's decision is
 // the most direct "needs you" there is. They are the approval queue's own pending read
 // (features/governance/use-pending-approvals.ts) — the top bar's count reads the same
-// cache. One is FLAGGED: the first this person may decide, by the queue's own rule
-// (approval-queue.tsx `flaggedApprovalId`). Its card says what will run, the rule that
-// asked, what it reaches, and offers Approve once (the page's one orange control is its
-// verb, New session), decided in one click when the card shows the whole request;
-// otherwise it opens the request beside the queue. Deny asks for a reason in the queue's
-// own dialog. The card holds that request until this person decides it
-// (`useFlaggedRequest`).
-// The others are quiet rows that open the queue.
+// cache. EVERY REQUEST THIS PERSON MAY DECIDE IS OPEN: it says what will run, the rule that
+// asked, what it reaches, and carries both answers. Approve once decides in one click when
+// the card shows the whole request; otherwise it opens the request beside the queue. Deny
+// asks for a reason in the queue's own dialog. More than three requests fold under a count.
+//
+// ONE OF THEM LEADS, by the queue's own rule (approval-queue.tsx `flaggedApprovalId`): the
+// first this person may decide. Its Approve is the page's one orange control, so New session
+// turns quiet while it is there (`useDeclareDecision`), and it is the one Alt+A answers while
+// the whole request is on screen. The card holds that request until this person decides it
+// (`useFlaggedRequest`). A request that waits for somebody else is in the approval queue, not
+// here; one this person answered and that waits for others too is a quiet row that opens it.
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -33,8 +36,9 @@ import { ArrowRightLeft, Check, Loader2, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { CommandKeys } from '@/components/layout/command-keys'
-import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
+import { BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
+import { useDeclareDecision } from '@/components/ui/page-actions'
 import { PathText } from '@/components/ui/path-text'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AccountBadge } from '@/features/agent-tools/account-marks'
@@ -81,6 +85,7 @@ import {
 import { useFolderNames } from '@/features/sessions/folder-names'
 import type { LiveDTO } from '@/features/sessions/types'
 import type { RunDTO } from '@/lib/api/sessions/types'
+import { HomeBox, HomeRows } from './home-box'
 import { ReplyRow } from './reply-row'
 import { replyRun } from './reply-target'
 import type { TileState } from './view-state'
@@ -114,9 +119,10 @@ function QueueRow({ row, run }: { row: RailRow; run?: RunDTO }) {
           to={row.to as never}
           search={row.search as never}
           data-testid="now-needs-row"
+          data-needs-stop=""
           className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 px-4 py-2 outline-none transition-colors hover:bg-hover focus-ring"
         >
-          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
+          <span className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-warning-soft text-warning">
             {handoff ? (
               <ArrowRightLeft aria-hidden className="size-4" />
             ) : (
@@ -173,6 +179,8 @@ export interface FlaggedRequest {
   approval?: ApprovalDTO
   /** Decided or expired elsewhere since the card showed it: nothing left to decide. */
   gone: boolean
+  /** Whether this person may decide a request: those are the ones that carry the answers. */
+  mayDecide: (approval: ApprovalDTO) => boolean
   /** This person decided it, or had already: the card moves to the next one. */
   settle: (id: string) => void
 }
@@ -218,23 +226,38 @@ export function useFlaggedRequest(
     if ((next?.id ?? null) !== have)
       setHeld(next ? { tenant: activeTenant, approval: next } : null)
   }
-  if (!approvals || !kept) return { gone: false, settle }
+  if (!approvals || !kept) return { gone: false, mayDecide, settle }
   const current = approvals.find((a) => a.id === kept.id)
-  return { approval: current ?? kept, gone: !current, settle }
+  return { approval: current ?? kept, gone: !current, mayDecide, settle }
 }
 
-/** The flagged request, as a person decides it here. */
-function FlaggedCard({
+/** An open menu has the keys (its letters are typeahead). */
+const OPEN_MENU = '[role="menu"][data-state="open"]'
+
+/** One request this person may decide, as they decide it here. */
+function RequestCard({
   approval,
-  gone,
-  onSettled,
+  gone = false,
+  held = false,
+  lead,
+  place,
+  settle,
 }: {
   approval: ApprovalDTO
-  gone: boolean
-  onSettled: () => void
+  /** The held request left the queue: it offers nothing to decide, only Close. */
+  gone?: boolean
+  /** The request the box holds until this person decides it. */
+  held?: boolean
+  /** The first request that can be approved: the page's one orange button, and Alt+A. */
+  lead: boolean
+  /** Its place in the box. A request that moves up arrives under the pointer. */
+  place: number
+  settle: FlaggedRequest['settle']
 }) {
   const { t } = useTranslation(['home', 'governance', 'common'])
   const { can, principal, activeTenant } = useAuth()
+  const { id } = approval
+  const onSettled = useCallback(() => settle(id), [settle, id])
   const navigate = useNavigate()
   const session = useApprovalSession(approval)
   const [denyOpen, setDenyOpen] = useState(false)
@@ -245,24 +268,36 @@ function FlaggedCard({
   // Decided (or refused as no longer pending): the card moves on. A request that needs
   // more than one person stays in the queue as a quiet row, waiting for the others.
   const approve = useDecision(approval.id, 'approve', onSettled)
-  // The card is keyed by the request, so a new head of the queue mounts a new card and
-  // arms its Approve afresh.
+  // The card is keyed by the request, so a new one mounts a new card and arms its Approve
+  // afresh; one that moves, because a request above it was decided, arms it again too: a
+  // click meant for the request that was there never approves this one.
   const armed = useRef(false)
   useEffect(() => {
+    armed.current = false
     const timer = setTimeout(() => {
       armed.current = true
     }, FLAG_ARM_MS)
     return () => clearTimeout(timer)
-  }, [])
+  }, [place])
+  // Decided in one click only when the card shows the whole request and a plain yes answers
+  // it: one that offers options, or asks for a secret, is answered on the request itself.
+  const oneClick =
+    oneClickApprove(approval) &&
+    !approval.review?.options?.length &&
+    !approval.review?.secret_prompt
   // The request itself, beside the queue (as Needs you links it everywhere).
   const requestSearch = { tab: 'approvals', approval: approval.id }
+  const { mutate, isPending } = approve
+  const approveNow = useCallback(() => {
+    if (armed.current && !isPending) mutate({ decision: 'approve' })
+  }, [mutate, isPending])
   const onApprove = () => {
-    if (!oneClickApprove(approval))
+    if (oneClick) approveNow()
+    else
       void navigate({
         to: '/permissions' as never,
         search: requestSearch as never,
       })
-    else if (armed.current) approve.mutate({ decision: 'approve' })
   }
   // The card only holds a request this person may decide (`useFlaggedRequest`). One that
   // needs more than one person stays pending after their approval, and the engine refuses
@@ -282,6 +317,43 @@ function FlaggedCard({
   useEffect(() => {
     if (decidedByMe) onSettled()
   }, [decidedByMe, onSettled])
+  const leads = lead && !gone && !decidedByMe
+  useDeclareDecision(leads)
+  // ALT+A ANSWERS THE LEADING REQUEST ONLY WHILE ALL OF IT IS ON SCREEN, as in the
+  // conversation (conversation-approval.tsx): a person approves what they can read, never a
+  // card half scrolled away, nor past an open dialog or menu.
+  const card = useRef<HTMLElement>(null)
+  const [inView, setInView] = useState(false)
+  useEffect(() => {
+    const el = card.current
+    if (!leads || !el || typeof IntersectionObserver !== 'function') return
+    const observer = new IntersectionObserver(
+      ([entry]) => setInView(!!entry && entry.intersectionRatio >= 1),
+      { threshold: [0, 1] },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [leads])
+  const pageKeys = ariaKeys(useCommandKeys('surface.approve'))
+  const pageKey = leads && inView && oneClick
+  useEffect(() => {
+    if (!pageKey) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return
+      if (
+        resolveBinding(KEYBINDINGS, e, { workSurface: true }) !==
+        'surface.approve'
+      )
+        return
+      if (modalIsOpen() || document.querySelector(OPEN_MENU)) return
+      // In a field, Option+A types a letter on a Mac: that letter is the person's.
+      if (isTypingTarget(e.target) && e.key.toLowerCase() !== 'a') return
+      e.preventDefault()
+      approveNow()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [pageKey, approveNow])
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (gone || decidedByMe) return
     const event = e.nativeEvent
@@ -313,17 +385,23 @@ function FlaggedCard({
   const headingId = `now-flagged-${approval.id}`
   return (
     <article
+      ref={card}
       aria-labelledby={head ? headingId : undefined}
       aria-label={head ? undefined : words}
-      data-testid="now-flagged-request"
+      data-testid={held ? 'now-flagged-request' : 'now-open-request'}
+      data-needs-stop=""
       data-trust-chrome=""
+      tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="group/approval flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-surface px-4 py-3 text-foreground"
+      className="group/approval flex min-w-0 flex-col gap-2.5 border-t border-line px-4 py-3 text-foreground outline-none first:border-t-0 focus-ring"
     >
       {head || session.folder ? (
         <div className="flex min-w-0 flex-col gap-0.5">
           {head ? (
-            <h3 id={headingId} className="break-words text-heading text-text">
+            <h3
+              id={headingId}
+              className="text-body-l font-semibold break-words text-text"
+            >
               {head}
             </h3>
           ) : null}
@@ -352,24 +430,35 @@ function FlaggedCard({
         {!gone && !decidedByMe ? (
           <>
             <Button
-              variant="secondary"
-              disabled={approve.isPending}
-              aria-keyshortcuts={approveKeys}
+              variant={leads ? 'primary' : 'secondary'}
+              disabled={isPending}
+              aria-keyshortcuts={
+                pageKey && pageKeys
+                  ? [pageKeys, approveKeys].filter(Boolean).join(' ')
+                  : approveKeys
+              }
               onClick={onApprove}
             >
               {/* Disabled only while its decision is sent, and it says so. */}
-              {approve.isPending ? (
+              {isPending ? (
                 <Loader2 aria-hidden className="animate-spin" />
               ) : (
                 <Check aria-hidden />
               )}
-              {approve.isPending
+              {isPending
                 ? t('governance:approvals.approving')
                 : t('governance:approvals.approveOnce')}
-              <CommandKeys
-                command="approvals.approve"
-                className="hidden pointer-fine:group-focus-within/approval:flex"
-              />
+              {pageKey ? (
+                <CommandKeys
+                  command="surface.approve"
+                  className="hidden pointer-fine:flex"
+                />
+              ) : (
+                <CommandKeys
+                  command="approvals.approve"
+                  className="hidden pointer-fine:group-focus-within/approval:flex"
+                />
+              )}
             </Button>
             <Button
               variant="ghost"
@@ -423,9 +512,10 @@ function ApprovalRow({ approval }: { approval: ApprovalDTO }) {
         // The request itself opens, beside the queue, as the rail's Needs you links it.
         search={{ tab: 'approvals', approval: approval.id } as never}
         data-testid="now-approval-row"
+        data-needs-stop=""
         className="flex min-h-[52px] min-w-0 items-center gap-3 px-4 py-2 outline-none transition-colors hover:bg-hover focus-ring"
       >
-        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-warning-soft text-warning">
+        <span className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-warning-soft text-warning">
           <ShieldCheck aria-hidden className="size-4" />
         </span>
         <span className="min-w-0 flex-1">
@@ -528,100 +618,168 @@ export function useNeedsYouRows(
 
 export type NeedsYou = ReturnType<typeof useNeedsYouRows>
 
+/** How many requests the box shows before it folds the others under a count. */
+const OPEN_REQUESTS = 3
+
+const STEP: Readonly<Record<string, number>> = {
+  ArrowDown: 1,
+  j: 1,
+  J: 1,
+  ArrowUp: -1,
+  k: -1,
+  K: -1,
+}
+
+/** `j`/`k` and the arrows walk what waits, as they walk the approval queue. From the box
+ * itself (the shell focuses it for a `j` from the page) the first stop takes the focus. */
+function moveStop(e: KeyboardEvent<HTMLDivElement>) {
+  const step = STEP[e.key]
+  if (!step || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return
+  if (navLeader.armed() || isTypingTarget(e.target) || modalIsOpen()) return
+  const stops = Array.from(
+    e.currentTarget.querySelectorAll<HTMLElement>('[data-needs-stop]'),
+  )
+  if (stops.length === 0) return
+  e.preventDefault()
+  const at = stops.findIndex((stop) => stop.contains(document.activeElement))
+  stops[
+    at < 0 ? 0 : Math.min(Math.max(at + step, 0), stops.length - 1)
+  ]!.focus()
+}
+
 export function NowQueue({
   needs,
   approvalsState = 'ready',
   flag,
   runs,
 }: {
-  /** The rows and their count, read once by Overview (the strip prints the same count). */
+  /** The rows and their count, read once by Overview (its sentence says the same count). */
   needs: NeedsYou
   /** The approvals read's own state: a failed read is said, never "nothing waits". */
   approvalsState?: TileState
-  /** The request the card holds: Estate's own, which also decides its orange control. */
+  /** The request the box holds, and which others this person may decide. */
   flag: FlaggedRequest
   /** The runs Overview holds: a row whose session is one of them can be answered. */
   runs?: readonly RunDTO[]
 }) {
   const { t } = useTranslation(['home', 'nav'])
   const { rows, approvals, count, status } = needs
-  const flagged = flag.approval
-  const quiet = approvals.filter((a) => a.id !== flagged?.id)
-  const { settle } = flag
-  const flaggedId = flagged?.id
-  const settleFlagged = useCallback(() => {
-    if (flaggedId) settle(flaggedId)
-  }, [settle, flaggedId])
+  const { approval: held, gone, mayDecide, settle } = flag
+  const [all, setAll] = useState(false)
+  // The held request, then every other this person decides, then the ones they answered that
+  // wait for somebody else too.
+  const others = approvals.filter((a) => a.id !== held?.id)
+  const requests = [
+    ...(held ? [{ approval: held, open: true }] : []),
+    ...others.filter(mayDecide).map((approval) => ({ approval, open: true })),
+    ...others
+      .filter((a) => !mayDecide(a))
+      .map((approval) => ({ approval, open: false })),
+  ]
+  const shown = all ? requests : requests.slice(0, OPEN_REQUESTS)
+  const folded = requests.length - shown.length
+  const open = shown.filter((r) => r.open)
+  const quiet = shown.filter((r) => !r.open)
+  // The one that leads: the first that can be approved. A held request that left the queue
+  // has nothing to approve, and it does not take the lead from the next one.
+  const leadId = open.find((r) => !(gone && r.approval.id === held?.id))
+    ?.approval.id
+  const waits = requests.length > 0 || rows.length > 0
   return (
-    <section
-      aria-labelledby="now-needs-heading"
-      data-testid="now-needs"
-      data-estate-region="needs"
-    >
-      <div className="mb-1.5 flex items-baseline gap-2">
-        <h2
-          id="now-needs-heading"
-          className="text-heading font-semibold text-text"
-        >
-          {t('nav:shell.rail.groups.needsYou')}
-        </h2>
-        {count !== null ? (
+    <HomeBox
+      headingId="now-needs-heading"
+      title={t('nav:shell.rail.groups.needsYou')}
+      count={
+        count !== null ? (
           <span className="text-metadata-s text-text-3 tabular-nums">
             {count}
           </span>
-        ) : null}
-      </div>
-      {approvalsState === 'unavailable' ? (
-        <p
-          className="border-t border-line py-3 text-caption text-text-2"
-          data-testid="now-approvals-error"
-        >
-          {t('nav:shell.rail.approvalsError')}
-        </p>
-      ) : null}
-      {flagged || quiet.length > 0 ? (
-        <div className="flex flex-col gap-2" data-testid="now-approvals">
-          {flagged ? (
-            <FlaggedCard
-              key={flagged.id}
-              approval={flagged}
-              gone={flag.gone}
-              onSettled={settleFlagged}
-            />
-          ) : null}
-          {quiet.length > 0 ? (
-            <BoxedList role="list">
-              {quiet.map((a) => (
-                <ApprovalRow key={a.id} approval={a} />
-              ))}
-            </BoxedList>
-          ) : null}
-        </div>
-      ) : null}
-      {status === 'loading' ? (
-        <div className="flex flex-col gap-2 border-t border-line pt-2">
-          <Skeleton className="h-10" />
-          <Skeleton className="h-10" />
-        </div>
-      ) : status === 'error' ? (
-        <p className="border-t border-line py-3 text-caption text-text-2">
-          {t('nav:shell.rail.error')}
-        </p>
-      ) : rows.length === 0 ? (
-        approvals.length > 0 ||
-        flagged ||
-        approvalsState === 'unavailable' ? null : (
-          <p className="border-t border-line py-3 text-caption text-text-2">
-            {t('nav:shell.rail.empty.needsYou')}
+        ) : null
+      }
+      tone={waits ? 'warn' : undefined}
+      data-testid="now-needs"
+      data-estate-region="needs"
+    >
+      <div
+        role="group"
+        aria-labelledby="now-needs-heading"
+        data-list-keys=""
+        tabIndex={-1}
+        onKeyDown={moveStop}
+        className="outline-none"
+      >
+        {approvalsState === 'unavailable' ? (
+          <p
+            className="border-t border-line px-4 py-3 text-caption text-text-2"
+            data-testid="now-approvals-error"
+          >
+            {t('nav:shell.rail.approvalsError')}
           </p>
-        )
-      ) : (
-        <BoxedList role="list">
-          {rows.map((row) => (
-            <QueueRow key={row.key} row={row} run={replyRun(row, runs)} />
-          ))}
-        </BoxedList>
-      )}
-    </section>
+        ) : null}
+        {requests.length > 0 ? (
+          <div data-testid="now-approvals">
+            {open.map(({ approval }, place) => (
+              <RequestCard
+                key={approval.id}
+                approval={approval}
+                held={approval.id === held?.id}
+                gone={gone && approval.id === held?.id}
+                lead={approval.id === leadId}
+                place={place}
+                settle={settle}
+              />
+            ))}
+            {quiet.length > 0 ? (
+              <HomeRows
+                role="list"
+                className={open.length > 0 ? 'border-t border-line' : undefined}
+              >
+                {quiet.map(({ approval }) => (
+                  <ApprovalRow key={approval.id} approval={approval} />
+                ))}
+              </HomeRows>
+            ) : null}
+            {requests.length > OPEN_REQUESTS ? (
+              <div className="border-t border-line px-2 py-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={all}
+                  onClick={() => setAll((shownAll) => !shownAll)}
+                  offlineOk
+                >
+                  {all ? t('needs.fewer') : t('needs.more', { count: folded })}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {status === 'loading' ? (
+          <div className="flex flex-col gap-2 border-t border-line px-4 py-3">
+            <Skeleton className="h-10" />
+            <Skeleton className="h-10" />
+          </div>
+        ) : status === 'error' ? (
+          <p className="border-t border-line px-4 py-3 text-caption text-text-2">
+            {t('nav:shell.rail.error')}
+          </p>
+        ) : rows.length === 0 ? (
+          waits || approvalsState === 'unavailable' ? null : (
+            <p className="px-4 pb-4 text-body text-text-2">
+              {t('nav:shell.rail.empty.needsYou')}
+            </p>
+          )
+        ) : (
+          <HomeRows
+            role="list"
+            className={requests.length > 0 ? 'border-t border-line' : undefined}
+          >
+            {rows.map((row) => (
+              <QueueRow key={row.key} row={row} run={replyRun(row, runs)} />
+            ))}
+          </HomeRows>
+        )}
+      </div>
+    </HomeBox>
   )
 }

@@ -217,6 +217,9 @@ const (
 	// DataDirectoryInUse: this server leads and another one still uses the data directory, so no
 	// session starts here until that one gives it back.
 	DataDirectoryInUse DataDirectoryNotice = "in_use"
+	// DataDirectorySilent: this server leads and the storage of the data directory does not answer, so
+	// no session starts here until it does.
+	DataDirectorySilent DataDirectoryNotice = "silent"
 	// DataDirectoryUnlocked: this server leads and cannot lock the data directory, so it cannot tell
 	// whether another one uses it, and no session starts here until it can.
 	DataDirectoryUnlocked DataDirectoryNotice = "unlocked"
@@ -233,6 +236,9 @@ func (n DataDirectoryNotice) component() (componentStatusDTO, bool) {
 	case DataDirectoryInUse:
 		c.Status = statusDegraded
 		c.Reason = "another server still uses the data directory; no session starts here until it gives it back"
+	case DataDirectorySilent:
+		c.Status = statusDegraded
+		c.Reason = "the storage of the data directory does not answer; no session starts here until it does"
 	case DataDirectoryUnlocked:
 		c.Status = statusOutage
 		c.Reason = "this server cannot lock the data directory, so it cannot tell whether another server uses it; no session starts here until it can, and its log says why"

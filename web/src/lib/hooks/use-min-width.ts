@@ -13,6 +13,11 @@ export function useMinWidth(px: number): boolean {
   return useMediaQuery(`(min-width: ${px}px)`)
 }
 
+/** True while the viewport is at most `px` wide. Without `matchMedia` it answers false: everything shows. */
+export function useMaxWidth(px: number): boolean {
+  return useMediaQuery(`(max-width: ${px}px)`)
+}
+
 /** True while the viewport is at most `px` high: a phone on its side, a very short window. */
 export function useMaxHeight(px: number): boolean {
   return useMediaQuery(`(max-height: ${px}px)`)

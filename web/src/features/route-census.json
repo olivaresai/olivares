@@ -8,7 +8,7 @@
     "here is how an operator's bookmark dies, and registry.route-conservation.test.ts",
     "exists to make that impossible to do by accident.",
     "Paths are the router's own ids with the pathless /app shell prefix removed.",
-    "business_paths remain published in Business Identity & Scale (edition placement #979).",
+    "business_paths remain published in Business Identity & Scale.",
     "edition_paths: the pages of console folders placed above Community (ci/edition-paths.tsv),",
     "with the lowest edition that holds each. The export withholds those folders, so the",
     "Community console mounts none of them and answers each bookmark with that edition's line;",

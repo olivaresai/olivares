@@ -8,7 +8,7 @@ description: >-
 
 Um Olivares AI Container-Images in eine private Registry zu spiegeln, ohne die Lieferketten-Prüfung zu unterbrechen, lösen Sie das Release-Tag auf Docker Hub oder GHCR in seinen unveränderlichen `@sha256:<digest>` auf, prüfen die schlüssellose Sigstore-Signatur sowie `spdxjson`-SBOM, `openvex` und SLSA-Provenance gegen diesen Digest, kopieren Image samt Signaturen und Nachweisen mit `cosign copy`, bestätigen die bitgenaue Gleichheit des gespiegelten Digests und stellen ausschließlich per `@sha256:<digest>` bereit.
 
-> Die reguläre Spiegelung aus Docker Hub oder GHCR gilt für jedes Olivares AI Release. Gehärtete Container-Images `:<version>-fips` und `:<version>-stig` (nur amd64) sind Artefakte von Olivares AI Business. Eine vollständig netzgetrennte Air-Gap-Installation über ein signiertes Offline-Bundle mit betreiberkontrolliertem Cosign-Schlüssel erfordert Olivares AI Enterprise (siehe [Installation in einer Air-Gap-Umgebung](/de/how-to/air-gap-install/)).
+> Die reguläre Spiegelung aus Docker Hub oder GHCR gilt für jedes Olivares AI Release. Gehärtete FIPS-140-3- und STIG-Container-Archive (über `licenses.olivares.ai` für `docker load`, nur `linux/amd64`) sind Artefakte von Olivares AI Business. Eine vollständig netzgetrennte Air-Gap-Installation über ein signiertes Offline-Bundle mit betreiberkontrolliertem Cosign-Schlüssel erfordert Olivares AI Enterprise (siehe [Installation in einer Air-Gap-Umgebung](/de/how-to/air-gap-install/)).
 
 ## Voraussetzungen
 
@@ -24,7 +24,7 @@ Olivares AI veröffentlicht identische Multi-Arch-Images (`linux/amd64` mit `x86
 |---|---|---|
 | Docker Hub (primär) | `docker.io/olivaresai/olivares:<version>` | Offizielle Pull-Koordinate; anonyme Pulls unterliegen Docker-Hub-Ratenlimits. |
 | GHCR (Fallback / Build) | `ghcr.io/olivaresai/olivares:<version>` | Identischer SHA-256-Digest, identische Signaturen und Nachweise (per `cosign copy` übertragen); kein Ratenlimit für anonyme Pulls öffentlicher Images. |
-| Gehärtete Varianten (Business) | `:<version>-fips`, `:<version>-stig` | Nur `linux/amd64`; im Rahmen von Olivares AI Business verteilt. |
+| Gehärtete Varianten (Business) | `licenses.olivares.ai` (`docker load`-Archive) | Nur `linux/amd64`; signierte FIPS-140-3- und STIG-Container-Archive im Rahmen von Olivares AI Business statt öffentlicher Registry-Tags. |
 
 Release-Tags tragen **kein führendes `v`** (z. B. `<MAJOR.MINOR.PATCH>`, nicht `v<version>`).
 

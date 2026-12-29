@@ -529,14 +529,25 @@ def sembrar_health(base, token, tenant):
 #    deployment shows, and it also makes the trend mean something.
 MODELOS_COSTE = [
     # (model_ref, provider_ref, daily-spend weight, cost per 1k output tokens in micro-USD)
-    ("claude-opus-4-8", "anthropic", 0.62, 75000),
-    ("claude-sonnet-4-5", "anthropic", 0.30, 15000),
-    ("gpt-4o", "openai", 0.08, 10000),
+    ("claude-opus-5-6", "anthropic", 0.62, 75000),
+    ("claude-sonnet-5-5", "anthropic", 0.30, 15000),
+    ("gpt-5-codex", "openai", 0.08, 10000),
 ]
 
 
-def sembrar_coste(base, token, tenant, dias=30):
-    """Daily cost series through the canonical ingestion route."""
+# The recorded estate's month: a small team, so its days add up to about $180 of the $400 monthly budget
+# that seed-demo-dataset.py sets. The models are the ones its recorded sessions ran on.
+LARKSPUR_DAY_MICRO = 5_800_000
+LARKSPUR_MODELS = [
+    ("claude-sonnet-5-5", "anthropic", 0.52, 15000),
+    ("gpt-5-codex", "openai", 0.24, 10000),
+    ("gemini-4-neon", "google", 0.15, 12000),
+    ("grok-code-fast-1", "xai", 0.09, 1500),
+]
+
+
+def sembrar_coste(base, token, tenant, dias=30, day_micro=165_000_000, models=MODELOS_COSTE):
+    """Daily cost series through the canonical ingestion route: `day_micro` on the first working day."""
     edition = edicion_de_la_build(base, token, tenant)
     if edition is None:
         return 1
@@ -556,8 +567,10 @@ def sembrar_coste(base, token, tenant, dias=30):
         factor = 0.35 if weekend else 1.0
         # Adoption: rises ~55 % across the window, without being a straight line.
         adoption = 1.0 + 0.55 * (dias - d) / dias
-        base_day_micro = 165_000_000 * factor * adoption   # ~165 USD/dia laborable al principio
-        for model_ref, provider_ref, weight, micro_per_1k in MODELOS_COSTE:
+        # Around the slope, no two days alike: +/-14 % from the date itself, so every run writes the same series.
+        uneven = 0.86 + 0.28 * ((dia.toordinal() * 37) % 101) / 100
+        base_day_micro = day_micro * factor * adoption * uneven
+        for model_ref, provider_ref, weight, micro_per_1k in models:
             cost = int(base_day_micro * weight)
             if cost <= 0:
                 continue
@@ -594,6 +607,19 @@ def sembrar_coste(base, token, tenant, dias=30):
         return 1
     print("cost seeded and REREAD: %d samples · summary $%.2f · %d models"
           % (sent, seen / 1e6, len(res.get("by_model") or [])))
+    return 0
+
+
+def sembrar_dashboard(base, token, tenant):
+    """One saved dashboard, shared with the organization, so Dashboards lists a real one."""
+    if edicion_de_la_build(base, token, tenant) == "community":
+        print("dashboard seed SKIPPED: saved dashboards are a Business capability")
+        return 0
+    code, r = pedir(base, token, tenant, "POST", "/v1/m/consoleviews/views",
+                    {"feature_id": "executive", "name": "Monthly review", "params": {"range": "30d"}, "shared": True})
+    if code not in (200, 201):
+        print("ERROR: saved dashboard -> %s %s" % (code, r), file=sys.stderr)
+        return 1
     return 0
 
 
@@ -905,7 +931,7 @@ def sembrar_workspace_y_run(base, token, tenant, root):
     # Read-only is the authority the scene needs. An rw classified mount is a CRITICAL launch and
     # correctly requires the HITL bridge; weakening that gate for a screenshot would be wrong.
     code, created_ws = pedir(base, token, tenant, "POST", "/v1/m/sessions/workspaces", {
-        "name": "acme-platform",
+        "name": "freight-platform",
         "root_path": root,
         "mount_mode": "ro",
         "container_target": "/workspace",
@@ -954,7 +980,7 @@ def sembrar_workspace_y_run(base, token, tenant, root):
     user_home = os.path.join(home_root, "user")
     os.makedirs(config_home, exist_ok=True)
     os.makedirs(user_home, exist_ok=True)
-    profile_name = "acme-platform Claude home"
+    profile_name = "Freight platform Claude home"
     code, created_profile = pedir(base, token, tenant, "POST",
                                   "/v1/m/sessions/provider-profiles", {
         "driver": "claude",
@@ -984,11 +1010,11 @@ def sembrar_workspace_y_run(base, token, tenant, root):
     # procRunner at scripts/demo-tools/demo-tool.py, so this still exercises admission, process lifecycle,
     # provider-session binding and the ledger without touching a real Claude account.
     code, created_run = pedir(base, token, tenant, "POST", "/v1/m/sessions/runs", {
-        "name": "acme-platform governed session",
+        "name": "Review billing entitlements",
         "transport": "remote-control",
         "permission_mode": "default",
         "effort": "high",
-        "model": "claude-opus-4-8",
+        "model": "claude-opus-5-6",
         "workspace_ref": workspace_ref,
         "isolation": "native",
         # The one run that is the observed session: the stand-in announces its id only when the engine's
@@ -1215,12 +1241,14 @@ def main():
         if rc:
             return rc
     if args.canonical_estate:
-        # The demo dataset is the one source of the people, the approval queue and the recorded
-        # sessions. The month's $186.40 would need thirty days of cost samples; the dataset writes
-        # only today's runs, so this mode leaves that series unseeded instead of inventing it on top
-        # of the $400 monthly budget.
-        print("canonical estate: people, approvals and sessions come from seed-demo-dataset.py; "
-              "the month's spend is not seeded")
+        # The demo dataset is the one source of the people, the approval queue and the recorded sessions.
+        # Its runs are today's, so the days before them come from here: Usage and Dashboards draw a month.
+        rc = sembrar_coste(base, token, tenant, day_micro=LARKSPUR_DAY_MICRO, models=LARKSPUR_MODELS)
+        if rc:
+            return rc
+        rc = sembrar_dashboard(base, token, tenant)
+        if rc:
+            return rc
     else:
         rc = sembrar_coste(base, token, tenant)
         if rc:

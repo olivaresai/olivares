@@ -370,9 +370,10 @@ func (m *Module) judgeBackgroundFolder(b *backgroundLaunch) (*resolvedWorkspace,
 	ws, err := m.resolveLaunchWorkspace(b.setupCtx, b.tenant, b.p.WorkspaceRef)
 	if err != nil {
 		// A refusal of the folder itself (a *runErr: a replaced root, a folder no longer
-		// registered or available) stays that refusal, canceled or not.
+		// registered or available) stays that refusal, canceled or not. errFolderIndexUnread
+		// refuses no folder: the cancellation ended the check.
 		var own *runErr
-		if c := b.canceled(); c != nil && !errors.As(err, &own) {
+		if c := b.canceled(); c != nil && (!errors.As(err, &own) || own == errFolderIndexUnread) {
 			return nil, LaunchSpec{}, createCancelStage, createCancelled(c)
 		}
 		return nil, LaunchSpec{}, backgroundFolderStage, err

@@ -1,9 +1,9 @@
 {
-  "$description": "Console LIGHT theme, emitted to the :root block of src/styles/tokens.css by tokens/build.mjs. `palette` holds the values of direction A2 (scripts/check-brand-parity.mjs pins the subset the website shares against the emitted file): four neutrals (frame, canvas, surface, raised), a well and a pane, the hover, selection and pressed layers, three text tones, the single brand orange #f08000 in its roles, the status colours with their soft fills, and the inverse surface of a toast with its text and action. Every text token holds at least 4.5:1 and every control boundary, focus ring and selection border at least 3:1 on every surface, including under the selection and hover fills and on the soft fills (544 pairs over both themes, pinned by src/styles/tokens.test.ts). `tools` holds the four tool data colours, `depth` the neutral shadows, `roles` the names the components use.",
+  "$description": "Console LIGHT theme, emitted to the :root block of src/styles/tokens.css by tokens/build.mjs. `palette` holds the values of direction A2 (scripts/check-brand-parity.mjs pins the subset the website shares against the emitted file): four neutrals (frame, canvas, surface, raised), a tile, a well and a pane, the hover, selection and pressed layers, three text tones, the single brand orange #f08000 in its roles, the status colours with their soft fills, and the inverse surface of a toast with its text and action. Every text token holds at least 4.5:1 and every control boundary, focus ring and selection border at least 3:1 on every surface, including under the selection and hover fills and on the soft fills (560 pairs over both themes, pinned by src/styles/tokens.test.ts). `tools` holds the four tool data colours, `depth` the line of a panel and the neutral shadows, `roles` the names the components use.",
   "palette": {
     "$type": "color",
     "frame": {
-      "$value": "#ecebe9",
+      "$value": "#f2f2f1",
       "$description": "Window frame: the sidebar and the gutters around the sheet."
     },
     "canvas": {
@@ -17,6 +17,10 @@
     "raised": {
       "$value": "#ffffff",
       "$description": "Menus, popovers and dialogs."
+    },
+    "tile": {
+      "$value": "#eaeae7",
+      "$description": "Behind a mark or an icon, and a quiet button: one step off the surface it sits on."
     },
     "hover": {
       "$value": "rgba(40, 40, 43, 0.045)",
@@ -43,7 +47,7 @@
       "$description": "Backdrop behind a modal dialog or sheet."
     },
     "well": {
-      "$value": "#f0efed",
+      "$value": "#f2f2f1",
       "$description": "Recessed surface: fields, code, diffs, the terminal, the composer inside a dialog."
     },
     "pane": {
@@ -63,7 +67,7 @@
       "$description": "Secondary text."
     },
     "text-3": {
-      "$value": "#6b665f",
+      "$value": "#635d54",
       "$description": "Tertiary text, for resting surfaces: on a hovered, selected or soft-filled surface the one tertiary rule of src/index.css gives it the secondary ink (A2)."
     },
     "accent": {
@@ -185,7 +189,7 @@
     "account-slate": { "$value": "#5a6472" }
   },
   "depth": {
-    "$description": "Depth: neutral shadows for cards, wells and what floats. No glow, blur or halo.",
+    "$description": "Depth: the line of a panel, the inner edge of a well and neutral shadows for what floats. No glow, blur or halo.",
     "shadow-pop": {
       "$type": "shadow",
       "$value": "0 0 0 1px rgba(28, 28, 31, 0.06), 0 4px 14px -4px rgba(28, 28, 31, 0.14), 0 28px 56px -20px rgba(28, 28, 31, 0.32)",
@@ -198,8 +202,8 @@
     },
     "shadow-card": {
       "$type": "shadow",
-      "$value": "0 0 0 1px rgba(28, 28, 31, 0.07), 0 1px 2px rgba(28, 28, 31, 0.06), 0 3px 8px -2px rgba(28, 28, 31, 0.07)",
-      "$description": "Cards: a hairline ring and a short drop."
+      "$value": "0 0 0 1px {palette.line-strong}",
+      "$description": "The one line around a panel: the strong hairline, drawn just outside its edge, with no shadow under it."
     },
     "shadow-well": {
       "$type": "shadow",

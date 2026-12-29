@@ -371,6 +371,10 @@ export type InstallationFiguresDTO = HealthSummaryDTO['installation']
 // UpdateStatus body, field for field.
 export type UpdateStatusDTO = components['schemas']['UpdateStatus']
 
+/** Whether this server installs Olivares AI releases by itself; the health summary leaves it
+ * out where the engine has no reader for it. */
+export type AutomaticUpdatesDTO = components['schemas']['AutomaticUpdates']
+
 /** The audit-spool budget indicator: present only when an audit-ledger budget is
  * declared; `engaged` is true while governed writes are refused (block) or dropped
  * (degrade) right now. */

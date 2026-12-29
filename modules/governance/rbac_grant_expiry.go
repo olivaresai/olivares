@@ -35,8 +35,8 @@ func grantExpiryReloadRequired(state scopedTenantState, loaded, projectionChange
 
 // SweepGrantExpiry removes lapsed grants from the managed Cedar projection and
 // sends one-shot 14-day and 1-day reminders through the existing finding rail.
-// Reminders run in their own transaction: a notify outage retries them and never
-// holds back a revocation.
+// Reminders come after it, in transactions of their own: a notify outage retries them
+// and never holds back a revocation.
 func (m *Module) SweepGrantExpiry(ctx context.Context, tenant model.TenantID) (GrantExpiryReport, error) {
 	report, expireErr := m.expireGrants(ctx, tenant)
 	reminders, remindErr := m.remindGrants(ctx, tenant)
@@ -134,21 +134,55 @@ func (m *Module) expireGrants(ctx context.Context, tenant model.TenantID) (Grant
 	return report, errors.Join(errs...)
 }
 
-// remindGrants sends the one-shot reminders of grants still in force. The publish
-// stays inside the transaction on purpose: a failed publish rolls the markers
-// back, so the next sweep sends the reminders again.
+// grantReminder is a reminder that is due, the column that marks it as sent and the end date
+// that it is about.
+type grantReminder struct {
+	grantExpiryFinding
+	column    string
+	expiresAt string
+}
+
+// remindGrants sends the one-shot reminders of grants still in force: it reads which are due,
+// publishes them, and marks those that were published, so the next sweep sends again the ones
+// that were not. Nothing is published inside a transaction: the bus waits while the queue of a
+// subscriber is full, and that subscriber can be waiting for the store.
 func (m *Module) remindGrants(ctx context.Context, tenant model.TenantID) (int, error) {
-	reminders := 0
 	if m.data == nil {
 		return 0, errors.New("governance: grant reminders require module data")
 	}
+	// Two sweeps at once would both find a reminder unsent.
+	m.remindMu.Lock()
+	defer m.remindMu.Unlock()
+	due, err := m.dueGrantReminders(ctx, tenant)
+	if err != nil {
+		return 0, err
+	}
+	var publishErr error
+	sent := due[:0]
+	for _, reminder := range due {
+		if publishErr = m.emitGrantExpiryFinding(ctx, tenant, reminder.grantExpiryFinding); publishErr != nil {
+			publishErr = fmt.Errorf("governance: publish grant reminder: %w", publishErr)
+			break
+		}
+		sent = append(sent, reminder)
+	}
+	if len(sent) == 0 {
+		return 0, publishErr
+	}
+	if err := m.markGrantReminders(ctx, tenant, sent); err != nil {
+		return 0, errors.Join(publishErr, err)
+	}
+	return len(sent), publishErr
+}
+
+// dueGrantReminders reads the reminders that no sweep has sent. It reads in a write transaction,
+// which a node that may not mark them is refused.
+func (m *Module) dueGrantReminders(ctx context.Context, tenant model.TenantID) ([]grantReminder, error) {
+	var due []grantReminder
 	err := m.data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		due = nil
 		now := m.clock.Now().Time()
 		grants, err := loadAllScopedGrants(ctx, sc)
-		if err != nil {
-			return err
-		}
-		repo, err := sc.Ext(scopedGrantKind)
 		if err != nil {
 			return err
 		}
@@ -160,11 +194,6 @@ func (m *Module) remindGrants(ctx context.Context, tenant model.TenantID) (int, 
 			if perr != nil {
 				return fmt.Errorf("governance: grant %s has an invalid expiry: %w", grant.ID, perr)
 			}
-			rec, err := repo.Get(ctx, grant.ID)
-			if err != nil {
-				return err
-			}
-			var findings []grantExpiryFinding
 			for _, reminder := range []struct {
 				kind   string
 				column string
@@ -180,28 +209,43 @@ func (m *Module) remindGrants(ctx context.Context, tenant model.TenantID) (int, 
 				if reminder.column == colSGRemind14At && !expires.After(now.Add(24*time.Hour)) {
 					continue
 				}
-				rec[reminder.column] = m.clock.Now().String()
-				findings = append(findings, grantExpiryFinding{kind: reminder.kind, id: grant.ID.String()})
-			}
-			if len(findings) == 0 {
-				continue
-			}
-			if _, err := repo.Update(ctx, rec); err != nil {
-				return err
-			}
-			for _, finding := range findings {
-				if err := m.emitGrantExpiryFinding(ctx, tenant, finding); err != nil {
-					return fmt.Errorf("governance: publish grant reminder: %w", err)
-				}
-				reminders++
+				due = append(due, grantReminder{
+					grantExpiryFinding: grantExpiryFinding{kind: reminder.kind, id: grant.ID.String()},
+					column:             reminder.column, expiresAt: grant.ExpiresAt,
+				})
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		return 0, err
-	}
-	return reminders, nil
+	return due, err
+}
+
+// markGrantReminders marks the reminders that were sent. A grant that was removed since, or that
+// has another end date, is left as it is.
+func (m *Module) markGrantReminders(ctx context.Context, tenant model.TenantID, sent []grantReminder) error {
+	return m.data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(scopedGrantKind)
+		if err != nil {
+			return err
+		}
+		for _, reminder := range sent {
+			rec, err := repo.Get(ctx, model.ID(reminder.id))
+			if isNotFound(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if recToScopedGrant(rec).ExpiresAt != reminder.expiresAt {
+				continue
+			}
+			rec[reminder.column] = m.clock.Now().String()
+			if _, err := repo.Update(ctx, rec); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func appendGrantExpiryAudit(ctx context.Context, sc store.Scope, grant scopedGrant) error {

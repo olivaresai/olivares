@@ -83,9 +83,9 @@ export function accentUses(): AccentUse[] {
 
 /**
  * The uses V15 and N1 keep, by file and a snippet of the line. The row: orange is the primary
- * action, the focus ring, the brand mark's flagged row and the unread dot; a link is text, a
- * selection is neutral, and nothing else is tinted. A new orange is not on this list until the
- * row names it.
+ * action, the focus ring and the brand mark's flagged row; a link is text, a selection is
+ * neutral, what waits for a person is amber, and nothing else is tinted. A new orange is not on
+ * this list until the row names it.
  */
 export const KEPT: ReadonlyArray<{
   file: string
@@ -108,11 +108,6 @@ export const KEPT: ReadonlyArray<{
     why: "the brand mark's flagged row",
   },
   {
-    file: 'components/layout/notification-bell.tsx',
-    snippet: 'bg-accent-strong',
-    why: 'the unread dot',
-  },
-  {
     file: 'components/layout/app-frame.tsx',
     snippet: 'focus-visible:bg-accent',
     why: "the skip link's focus fill: focus",
@@ -126,6 +121,11 @@ export const KEPT: ReadonlyArray<{
     file: 'dev/components-page/components-page.tsx',
     snippet: 'bg-accent-active text-on-accent',
     why: "the key hint inside the primary button's specimen",
+  },
+  {
+    file: 'app/pages/settings.tsx',
+    snippet: 'rounded-sm bg-accent',
+    why: "the primary action in a theme's sample",
   },
   {
     file: 'stores/theme.ts',

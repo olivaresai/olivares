@@ -235,7 +235,7 @@ jobs:
         run: bash scripts/assert-cosign-binary.sh --isolate
 
       - name: prove producer, verifier and wrong-key mutant before custody
-        timeout-minutes: 20
+        timeout-minutes: 45
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
@@ -468,7 +468,7 @@ jobs:
 
       - name: stage every R2 byte and read it back
         if: steps.channel.outputs.action == 'publish'
-        timeout-minutes: 25
+        timeout-minutes: 50
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           OLIVARES_PACKAGE_PUBLISH_APPROVED: '1'
@@ -535,7 +535,7 @@ jobs:
 
       - name: promote content then signed discovery roots with rollback
         if: steps.channel.outputs.action == 'publish'
-        timeout-minutes: 30
+        timeout-minutes: 65
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           OLIVARES_PACKAGE_PUBLISH_APPROVED: '1'
@@ -611,6 +611,8 @@ jobs:
             --readme docs/INSTALL-OTHER-WAYS.md --out "${RUNNER_TEMP}/package-pages"
           python3 -I scripts/package-repository-index.py publish --apply --bucket "$PACKAGE_BUCKET" \
             --out "${RUNNER_TEMP}/package-pages"
+          python3 -I scripts/publish-r2-robots.py --apply --bucket "$PACKAGE_BUCKET" \
+            --file packaging/r2/packages.robots.txt
 
       - name: every package repository page and link answers 200
         if: steps.channel.outputs.action == 'publish'

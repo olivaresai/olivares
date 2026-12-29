@@ -40,6 +40,14 @@ sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto
 
 The `.deb` package adds a hardened `olivares` service, and on a running systemd host it starts it. On Ubuntu 24.04 and later it also loads the AppArmor profile that sessions need.
 
+<img src="../.github/assets/marks/opensuse.svg" width="20" height="20" align="absmiddle" alt=""> **openSUSE Leap 16.0**, from the signed package repository:
+
+```sh
+sudo install -d -m 0755 /etc/pki/rpm-gpg && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/zypp/repos.d/olivares.repo && sudo zypper --non-interactive refresh olivares && sudo zypper --non-interactive install olivares && sudo systemctl enable --now olivares
+```
+
+The `.rpm` package adds a hardened `olivares` service with its SELinux policy, brings `git`, and on a running systemd host it starts the service.
+
 <img src="../.github/assets/marks/alpine.svg" width="20" height="20" align="absmiddle" alt=""> **Alpine Linux** (published release package outside the qualified host list in `packaging/supported-systems.json`), from the signed package repository, as root (a new Alpine has no `sudo`):
 
 ```sh
@@ -52,12 +60,13 @@ The OpenPGP repository key's fingerprint is `AE27B5B818C9BCFE485B4D8B155E5EC6550
 
 ## Docker
 
-<img src="../.github/assets/marks/docker.svg" width="20" height="20" align="absmiddle" alt=""> **Docker**, on any host with Docker Engine, `curl` and `cosign`:
+<img src="../.github/assets/marks/docker.svg" width="20" height="20" align="absmiddle" alt=""> **Docker**, on any host with Docker Engine, `curl` and [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull docker.io/olivaresai/olivares:$tag &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:$tag) &&
+img=docker.io/olivaresai/olivares:$tag && { docker pull $img || { img=ghcr.io/olivaresai/olivares:$tag && docker pull $img; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' $img) &&
 cosign verify "$img" \
   --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
@@ -79,7 +88,7 @@ docker run -d --name olivares --hostname olivares --restart unless-stopped -p 84
   serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
 ```
 
-The block finds the latest release, verifies its image signature with `cosign` against that release's tag, loads the session seccomp and AppArmor profiles from it, and runs the verified digest as non-root uid 65532. On hosts where AppArmor mediates user namespaces (Ubuntu 24.04 and later, Debian 13), the block loads `olivares-sessions` into the kernel first: [full Docker steps](../INSTALL.md#docker). The same multi-arch image, with the same signatures, is at `ghcr.io/olivaresai/olivares:$tag`: replace `docker.io` with `ghcr.io` in the two lines that name the image.
+The block finds the latest release, verifies its image signature with `cosign` against that release's tag, loads the session seccomp and AppArmor profiles from it, and runs the verified digest as non-root uid 65532. On hosts where AppArmor mediates user namespaces (Ubuntu 24.04 and later, Debian 13), the block loads `olivares-sessions` into the kernel first: [full Docker steps](../INSTALL.md#docker). The same multi-arch image, with the same signatures, is at `ghcr.io/olivaresai/olivares:$tag`: the block takes it from there when Docker Hub does not have it, as in the first minutes of a release.
 
 ## The installer, on Linux and macOS without root, and on Windows
 
@@ -104,6 +113,7 @@ irm https://olivares.ai/olivares/install.ps1 | iex
 AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45, with its SELinux policy.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
@@ -124,6 +134,7 @@ On a running systemd host the package starts the service itself. On ARM servers,
 The `.rpm` file with `zypper`, with its SELinux policy.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
@@ -144,6 +155,7 @@ The release signs `checksums.txt`, not each `.rpm`, so `zypper` needs `--allow-u
 Debian, Ubuntu and their derivatives.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.deb" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
@@ -163,6 +175,7 @@ On a running systemd host the package starts the service itself, and on Ubuntu 2
 `.pkg.tar.zst`.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.pkg.tar.zst" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
@@ -263,13 +276,15 @@ fi &&
 docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
 ```
 
+If Docker answers that the image is not found, as in the first minutes of a release, run `export OLIVARES_IMAGE=ghcr.io/olivaresai/olivares:$tag` and `up` again: it is the same image.
+
 Sessions work on one host folder: set `OLIVARES_PROJECT_DIR` to its absolute path before `up`.
 
 ## Olivares AI Server
 
 ISO, qcow2 or OVA.
 
-An AlmaLinux 10 image that installs Olivares AI Community and starts it at first boot: an ISO for a server or a virtual machine (also with a GNOME desktop), a qcow2 disk for KVM, libvirt or Proxmox, and an OVA for VMware or VirtualBox. It needs a CPU with x86-64-v3, a 12 GB disk and a network during the install. Download from [Server releases](https://github.com/olivaresai/olivares-server/releases) and verify `SHA256SUMS-server` before booting:
+An AlmaLinux 10 image that installs Olivares AI Community and starts it at first boot: an ISO for a server or a virtual machine (also with a GNOME desktop), a qcow2 disk for KVM, libvirt or Proxmox, and an OVA for VMware or VirtualBox. It needs a CPU with x86-64-v3, a 12 GB disk and a network during the install. The [Server releases](https://github.com/olivaresai/olivares-server/releases) page on GitHub carries the release notes and a link to each image; download the image and `SHA256SUMS-server` of the same release from [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (the file of that name attached on GitHub lists only the two Server `.rpm` packages, not the images) and verify `SHA256SUMS-server` before booting:
 
 ```sh
 v=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/olivaresai/olivares-server/releases/latest | awk -F/ '{print $NF}')
@@ -283,6 +298,7 @@ The other images are `olivares-appliance-server-gnome-amd64.iso`, `olivares-appl
 `.tar.gz` for Linux and macOS, amd64 and arm64.
 
 ```sh
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.tar.gz" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \

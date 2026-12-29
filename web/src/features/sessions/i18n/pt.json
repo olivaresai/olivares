@@ -65,10 +65,14 @@
     "truncated": "A mostrar os primeiros 200 ficheiros ou ramos. Atualize depois de reduzir as alterações.",
     "fileStatus": "Índice: {{index}}; árvore de trabalho: {{worktree}}",
     "commitHint": "Só as alterações preparadas são incluídas no commit, com o nome e o email do seu perfil.",
+    "commitDoes_one": "Cria um commit de {{n}} ficheiro preparado em <branch />.",
+    "commitDoes_many": "Cria um commit de {{n}} ficheiros preparados em <branch />.",
+    "commitDoes_other": "Cria um commit de {{n}} ficheiros preparados em <branch />.",
     "working": "A trabalhar…",
     "nothingStaged": "Ainda não há nada preparado. Prepare um ficheiro para o incluir no commit.",
     "noMessage": "Escreva uma mensagem de commit.",
     "push": "Push",
+    "pushDoes": "Envia o commit {{commit}} para {{remote}} como <branch />.",
     "pushed": "Foi feito push de <branch /> para {{remote}} no commit {{commit}}.",
     "remoteGithub": "GitHub",
     "remoteGitlab": "GitLab",
@@ -80,6 +84,7 @@
     "pushRepositoryOn": "Para {{repository}} no {{remote}}, em {{prefix}}",
     "pushRepository": "Para {{repository}}, em {{prefix}}",
     "openPullRequest": "Abrir pull request",
+    "pullDoes": "Propõe integrar <branch /> em <base />, em {{remote}}. Abri-lo não integra nada.",
     "noTitle": "Escreva um título para o pull request.",
     "noTitleFix": "Descreva a alteração em poucas palavras.",
     "publishingDoor": "Abrir Publicação Git",
@@ -199,9 +204,9 @@
     "state": "Estado",
     "action": "Ação atual",
     "model": "Modelo",
-    "tokens": "Tokens (entrada / saída)",
+    "tokens": "Tokens (E/S)",
     "cost": "Custo",
-    "lastSeen": "Visto pela última vez",
+    "lastSeen": "Última vez",
     "provenance": "Origem",
     "control": "Ações",
     "instance": "Instância",
@@ -370,6 +375,7 @@
       "stop": "Parar",
       "resume": "Retomar",
       "startAgain": "Iniciar de novo",
+      "askAgain": "Continuar e pedir de novo",
       "cleanup": "Limpar",
       "delete": "Eliminar",
       "cleanupHint": "Fecha a execução e liberta o seu identificador de retoma, pelo que já não pode ser retomada. O registo do ciclo de vida é mantido.",
@@ -426,7 +432,8 @@
     "idlePolicyStopped": "Parada para libertar memória.",
     "engineCutApprovalClosed": "Um reinício fechou o pedido de aprovação que esta sessão aguardava, e a chamada não foi executada. A sessão volta a pedir se ainda precisar.",
     "engineCutApprovalStopped": "Esta sessão foi interrompida por um reinício e precisa de aprovação antes de poder ser retomada.",
-    "engineCutStopped": "Esta sessão foi interrompida por um reinício. Retome-a para continuar o turno."
+    "engineCutStopped": "Esta sessão foi interrompida por um reinício. Retome-a para continuar o turno.",
+    "restartFailed": "O servidor reiniciou e não conseguiu continuar esta sessão sozinho. Verifique o último passo e depois retome-a."
   },
   "facet": {
     "observed": "Observada: {{state}}",
@@ -697,6 +704,9 @@
     "jumpToLatest": "Ir para o mais recente",
     "modelChanged": "Modelo alterado: {{from}} → {{to}}",
     "modelChangedAt": "Modelo alterado às {{time}}: {{from}} → {{to}}",
+    "effortChanged": "Esforço alterado: {{from}} → {{to}}",
+    "accountChanged": "Conta alterada: {{from}} → {{to}}",
+    "accountChangedUnnamed": "Conta alterada",
     "sentPending": "Enviada. A aguardar que a ferramenta a aceite.",
     "sentNotTaken": "A sessão terminou antes de a ferramenta a aceitar.",
     "interrupted": "Interrompido por si",
@@ -706,6 +716,7 @@
     "background": "Em segundo plano",
     "agentWorking": "Em curso",
     "openAgent": "Abrir agente",
+    "agentSteps": "Passos de {{name}}",
     "work": {
       "join": ", ",
       "ran_one": "executou {{count}} comando",
@@ -844,6 +855,7 @@
     "call": {
       "sent": "Enviado",
       "result": "Resultado",
+      "lines": "Linhas alteradas",
       "raw": "Bruto",
       "showAll_one": "Mostrar tudo · {{lines}} linha",
       "showAll_other": "Mostrar tudo · {{lines}} linhas",
@@ -929,6 +941,7 @@
     "none": "Esta sessão não tem nenhuma pasta neste servidor.",
     "loading": "A ler a pasta…",
     "error": "Não foi possível ler as alterações. Tente novamente dentro de instantes.",
+    "same": "O conteúdo do ficheiro é o mesmo de antes.",
     "back": "Todas as alterações",
     "binary": "Ficheiro binário, {{size}}.",
     "fileTruncated": "A mostrar os primeiros 256 KB.",
@@ -1114,6 +1127,7 @@
     "finishedCount": "{{n}} concluídas",
     "showFinished": "Mostrar concluídas",
     "allFinished": "Todas as sessões terminaram.",
+    "restartEnded": "Interrompida por um reinício",
     "stateFilter": "Filtrar por estado",
     "allStates": "Todos os estados",
     "toolFilter": "Filtrar por ferramenta",
@@ -1129,7 +1143,7 @@
     },
     "table": {
       "session": "Sessão",
-      "tool": "Ferramenta",
+      "doing": "O que faz agora",
       "folder": "Pasta",
       "state": "Estado",
       "duration": "Duração",
@@ -1292,6 +1306,7 @@
     "requestedBy": "Pedido por",
     "reachUnknown": "Não comunicado",
     "notYours": "Outra pessoa com permissão para aprovar decide este pedido.",
+    "readInSession": "Ler na sessão",
     "approved": "Aprovado",
     "denied": "Recusado",
     "ended": "Já não está a aguardar",
@@ -1407,25 +1422,19 @@
     "costToday": "{{amount}} hoje",
     "label": "Sessões num relance"
   },
-  "viewSwitch": {
-    "label": "Vista das sessões",
-    "list": "Lista",
-    "cockpit": "Cockpit"
-  },
   "agentView": {
     "collapse": "Recolher os agentes iniciados por {{name}}",
     "expand": "Mostrar os agentes iniciados por {{name}}",
     "back": "Voltar para {{name}}",
     "backToSession": "Voltar à sessão",
     "path": "Onde está este agente",
+    "delegatedPath": "De onde vem esta sessão",
     "session": "Sessão",
-    "agents": "Agentes que iniciou",
     "agentsOf": "Agentes iniciados por {{name}}",
-    "conversation": "Conversa",
     "noTranscript": "{{tool}} não guarda uma conversa para cada agente que inicia, por isso este agente mostra apenas o seu estado e o seu resultado.",
     "notNamed": "A ferramenta ainda não indicou a transcrição deste agente; a conversa aparece aqui quando o fizer.",
-    "contextPending": "Este agente ainda não escreveu o seu contexto.",
     "noTurns": "Ainda nada escrito.",
+    "notHere": "Não há aqui nenhuma conversa deste agente para ler.",
     "tab": "Agentes",
     "settled_one": "{{n}} concluído",
     "settled_many": "{{n}} concluídos",
@@ -1460,5 +1469,72 @@
   "sessionLink": {
     "openSession": "Abrir sessão",
     "chipAria": "Abrir sessão {{title}}"
+  },
+  "switch": {
+    "account": "Conta",
+    "ownAccount": "A conta desta sessão",
+    "holdsSecrets": "Esta sessão recebeu segredos, por isso fica na sua conta.",
+    "checking": "A verificar o que isto muda…",
+    "mode": {
+      "live_hot": "A partir da próxima mensagem. Nada é reiniciado.",
+      "in_place_relaunch": "A ferramenta reinicia e continua a mesma conversa.",
+      "handoff_created": "Uma nova sessão continua a partir de um resumo que lê primeiro."
+    },
+    "apply": "Alterar esta sessão",
+    "ask": "Pedir aprovação",
+    "review": "Ler o resumo…",
+    "doneHot": "Alterado. Aplica-se a partir da sua próxima mensagem.",
+    "doneRelaunch": "Alterado. A sessão continua a mesma conversa.",
+    "waits": "Aprovação pedida. A sessão continua com a alteração quando for aprovada.",
+    "refused": {
+      "approval_required": "Alguém tem de o aprovar primeiro.",
+      "work_bound_relaunch_unsupported": "Esta sessão pertence a uma tarefa, por isso a sua ferramenta não pode reiniciar com outra escolha.",
+      "template_pins_model": "O modelo de sessão usado no início fixa o modelo de IA.",
+      "template_pins_effort": "O modelo de sessão usado no início fixa o esforço."
+    }
+  },
+  "queue": {
+    "steerNow": "Orientar agora",
+    "afterTurn": "depois desta intervenção",
+    "now": "agora"
+  },
+  "quick": {
+    "title": "Comandos rápidos",
+    "hint": "Mensagens guardadas com um nome. Escolha uma em «/» para a pôr na sua mensagem.",
+    "new": "Novo comando rápido",
+    "edit": "Editar «{{name}}»",
+    "remove": "Eliminar «{{name}}»",
+    "name": "Nome",
+    "prompt": "Mensagem",
+    "tooLong": "Um comando rápido tem no máximo {{limit}}.",
+    "who": "Quem o pode usar",
+    "onlyYou": "Só você",
+    "everyone": "Todos em {{folder}}",
+    "yours": "Os seus",
+    "ofFolder": "Partilhados em {{folder}}",
+    "empty": "Ainda nenhum guardado.",
+    "failed": "Não foi possível lê-los.",
+    "saved": "Guardado. Escolha-o em «/».",
+    "notSaved": "Não foi possível guardar a alteração.",
+    "menu": {
+      "own": "Os seus comandos rápidos",
+      "folder": "Comandos rápidos de {{folder}}",
+      "project": "Skills do projeto",
+      "user": "As suas skills",
+      "plugin": "De plugins",
+      "built-in": "Comandos de {{tool}}",
+      "other": "Outros",
+      "agent": "Agentes",
+      "save": "Guardar como comando rápido…",
+      "manage": "Gerir comandos rápidos…"
+    }
+  },
+  "sleep": {
+    "state": "Adormecida",
+    "wake": "Acordar",
+    "message": "Envie uma mensagem para a acordar",
+    "notice": "Esta sessão está adormecida para libertar memória. A conversa é mantida.",
+    "waiting": "Esta sessão precisa de uma aprovação para acordar. Continua quando o pedido for aprovado.",
+    "queue": "A sessão está adormecida. A fila é mantida."
   }
 }

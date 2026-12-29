@@ -28,7 +28,8 @@ installer) drives for you:
 olivares db init --superuser-dsn "postgres://postgres@db:5432/postgres" \
   --app-role olivares_app --app-password-file /run/secrets/app_password
 #   add --owner-role olivares_owner  for the least-privilege owner/app split (--owner-dsn)
-#   add --admin-role olivares_admin  for the cross-tenant read role (--admin-dsn)
+#   add --admin-role olivares_admin  for the cross-tenant read role (--admin-dsn); Olivares AI
+#                                    Community needs it, or the tenant inventory below, to start
 #   --print-sql                       previews the exact statements without connecting
 
 # Verify the RLS posture BEFORE booting (predicts the boot guard exactly):
@@ -47,6 +48,14 @@ sits in the systemd env file. `olivares setup` writes those files for you.
 > (`REASSIGN OWNED BY olivares_app TO olivares_owner;` in the target database) before
 > pointing `--owner-dsn` at it.
 
+## What a start needs on PostgreSQL
+
+Olivares AI Community reads the list of every tenant at each start, so on PostgreSQL it starts only with
+the administration role (`--admin-dsn`) or with the tenant inventory of the next section. With the
+application role alone, the first start creates the tables and then stops with
+`cross-tenant enumeration is not authoritative on this store`. Pass `--admin-dsn`, or install the
+inventory and start the engine again.
+
 ## Jobs that need the tenant inventory
 
 Some background jobs must cover every tenant: the retention sweep (Olivares AI Business; Olivares AI Community runs
@@ -59,7 +68,7 @@ tenant at a time (row-level security), so these jobs need a way to list every te
   for DR backups, retirement and eventing egress.
 
 The routine reads tables the engine creates at its first start, so it is installed after that
-start, with a superuser DSN:
+start, also when the start stopped for lack of it, with a superuser DSN:
 
 - `olivares quickstart --postgres <superuser DSN>` installs it when it provisions a new database.
 - After `olivares db init` (or `olivares setup`) and the first start, install it once, then
@@ -77,8 +86,8 @@ start, with a superuser DSN:
 This step only installs the routine. It grants nothing to the application or owner roles, so it
 is safe to run again.
 
-Without the inventory or the administration role, these jobs do not run, and they do not
-report a pass over tenants they did not see. The engine says so:
+In an engine that runs without the inventory or the administration role, these jobs do not run, and
+they do not report a pass over tenants they did not see. The engine says so:
 
 - `GET /v1/server-info` lists them in `jobs_not_running` with the reason `no_tenant_inventory`;
 - the retention page in the console of an Olivares AI Business engine shows "Retention is not running: this

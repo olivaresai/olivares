@@ -42,7 +42,7 @@ Node.js 24 для инструментов агентов), и запускаю�
 
 ```bash
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-docker pull "docker.io/olivaresai/olivares:$tag"
+{ docker pull "docker.io/olivaresai/olivares:$tag" || docker pull "ghcr.io/olivaresai/olivares:$tag"; }
 ```
 
 То же содержимое также публикуется в `ghcr.io/olivaresai/olivares` — идентичное
@@ -50,10 +50,10 @@ docker pull "docker.io/olivaresai/olivares:$tag"
 **анонимных** пулов; ghcr.io не ограничивает анонимные пулы публичных образов — поэтому
 `docker login` или координата ghcr.io и есть выход, если узел CI или большой парк упирается
 в лимит. Теги несут **без
-ведущего `v`**: `:<version>` закрепляет релиз, `:latest` плавает, а
-`:<version>-fips` / `:<version>-stig` — усиленные варианты. Базовый тег и `:latest`
-мультиархитектурные (`linux/amd64`, `linux/arm64`); `fips`/`stig` — только
-`amd64`.
+ведущего `v`**: `:<version>` закрепляет релиз, а `:latest` плавает в обоих публичных
+реестрах (`linux/amd64`, `linux/arm64`). Усиленные контейнерные образы FIPS 140-3 и
+STIG распространяются через `licenses.olivares.ai` в виде подписанных архивов для
+`docker load` (только `linux/amd64`), а не в виде тегов публичных реестров.
 
 Olivares AI работает на ваших хостах, поэтому проверяйте перед запуском.
 Подпись **бесключевая** (Sigstore) против идентичности GitHub Actions проекта и
@@ -63,7 +63,9 @@ Docker Hub через `cosign copy`, поэтому digest тот же:
 ```bash
 # fallback: ghcr.io/olivaresai/olivares (same digest)
 IMAGE=docker.io/olivaresai/olivares
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+{ crane digest "$IMAGE:$tag" >/dev/null || IMAGE=ghcr.io/olivaresai/olivares; } &&
 DIGEST="$(crane digest "$IMAGE:$tag")" &&
 REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
@@ -90,10 +92,11 @@ cosign verify-attestation "$REF" --type spdxjson \
 режиме read-only, со сброшенными всеми capabilities:
 
 ```bash
+command -v cosign >/dev/null || { echo 'Install cosign first: https://docs.sigstore.dev/cosign/system_config/installation/' >&2; false; } &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull "docker.io/olivaresai/olivares:$tag" &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+img="docker.io/olivaresai/olivares:$tag" && { docker pull "$img" || { img="ghcr.io/olivaresai/olivares:$tag" && docker pull "$img"; }; } &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "$img") &&
 cosign verify "$img" \
   --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
@@ -328,6 +331,23 @@ curl -fsS -k https://127.0.0.1:8443/readyz
 [§4](#4-бэкапы-для-аварийного-восстановления), а не разовую копию живого
 хранилища.
 
+### Консоль на порту 443
+
+Внутри контейнера консоль слушает 8443; порт, на который приходят люди, определяет сопоставление портов
+хоста. Опубликуйте на неё 443 и объявите адрес без порта, чтобы сообщение при запуске, сертификат и имя
+relying party для passkey указывали 443:
+
+- `docker run`: добавьте `-p 443:8443` (или замените им `-p 8443:8443`) и `-e OLIVARES_PUBLIC_URL=https://olivares.example.com`.
+- Compose: добавьте `- "${OLIVARES_BIND:-0.0.0.0}:443:8443"` в `ports:` в override-файле
+  и задайте `OLIVARES_PUBLIC_URL` в `.env` (`deploy/compose/README.md`, «Serve the console on port 443»).
+
+Порт хоста открывает демон Docker, поэтому `--cap-drop ALL` остаётся. Настройка порта консоли
+(Настройки › Адрес сервера, `olivares port set`) в контейнере не действует: она отвечает
+`port_set_by_deployment` с указанием изменить сопоставление, потому что перенос порта внутри оставил бы
+сопоставление указывающим в никуда. Порт, сохранённый раньше (том данных, перенесённый с установки из
+пакета), сохраняется, но не обслуживается. Пакеты открывают 443 сами
+([Установка из пакета](/ru/how-to/install-from-packages/)).
+
 ## 6. Обратный прокси / терминация TLS
 
 Из коробки движок отдаёт собственный **самоподписанный** сертификат, что годится
@@ -437,7 +457,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 подписи и TLS-материал переносятся. Всегда **делайте бэкап перед обновлением** и
 переверифицируйте новый образ перед пересозданием.
 
-Контейнеру, активированному для Olivares AI Engineer или Olivares AI Business, другой шаг не нужен: при первом запуске нового образа сервер загружает лицензированную сборку новой версии в том данных, прежде чем начать обслуживание. Пока эта сборка недоступна, он выполняет уже имеющуюся лицензированную сборку ([Установка лицензии](/how-to/install-a-license/#docker-and-compose)).
+Контейнеру, активированному для Olivares AI Engineer или Olivares AI Business, другой шаг не нужен: при первом запуске нового образа сервер загружает лицензированную сборку новой версии в том данных, прежде чем начать обслуживание. Пока эта сборка недоступна, он выполняет уже имеющуюся лицензированную сборку ([Установка лицензии](/ru/how-to/install-a-license/#docker-и-compose)).
 
 ## 8. Закрепление по digest для продакшена
 

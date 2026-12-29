@@ -43,21 +43,21 @@ func TestFederationU5_DomainRoutingPlumbing(t *testing.T) {
 	ctx, actor := context.Background(), fedTestActor()
 	tenant := model.NewTenantID()
 
-	mustPutIDP(t, svc, auth.GlobalFederationScope, "default", oidcInput("global", true))
-	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "corp", oidcDomains("idp-corp", true, "corp.com")); err != nil {
+	mustPutIDP(t, svc, auth.GlobalFederationScope, "default", oidcInput("https://global", true))
+	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "corp", oidcDomains("https://idp-corp", true, "corp.com")); err != nil {
 		t.Fatalf("put corp: %v", err)
 	}
-	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "eu", oidcDomains("idp-eu", true, "corp.eu")); err != nil {
+	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "eu", oidcDomains("https://idp-eu", true, "corp.eu")); err != nil {
 		t.Fatalf("put eu (a 2nd domain-bearing active in the scope must be allowed): %v", err)
 	}
 
-	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.com"}); iss != "idp-corp" {
+	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.com"}); iss != "https://idp-corp" {
 		t.Fatalf("home-realm corp.com → %q, want idp-corp", iss)
 	}
-	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.eu"}); iss != "idp-eu" {
+	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "corp.eu"}); iss != "https://idp-eu" {
 		t.Fatalf("home-realm corp.eu → %q, want idp-eu", iss)
 	}
-	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "unknown.example"}); iss != "global" {
+	if iss := u5Issuer(t, svc, auth.SelectionInput{EmailDomain: "unknown.example"}); iss != "https://global" {
 		t.Fatalf("unknown domain → %q, want the global fallback", iss)
 	}
 }
@@ -70,17 +70,17 @@ func TestFederationU5_DomainGlobalUniqueness(t *testing.T) {
 	ctx, actor := context.Background(), fedTestActor()
 	tA, tB := model.NewTenantID(), model.NewTenantID()
 
-	mustPutIDP(t, svc, tA, "corp", oidcDomains("idp-a", false, "corp.com"))
+	mustPutIDP(t, svc, tA, "corp", oidcDomains("https://idp-a", false, "corp.com"))
 	// Another config (different scope) claiming the same domain → refused.
-	if _, err := svc.PutConfigIdP(ctx, actor, tB, "corp", oidcDomains("idp-b", false, "corp.com")); !errors.Is(err, auth.ErrDomainClaimed) {
+	if _, err := svc.PutConfigIdP(ctx, actor, tB, "corp", oidcDomains("https://idp-b", false, "corp.com")); !errors.Is(err, auth.ErrDomainClaimed) {
 		t.Fatalf("duplicate domain err = %v, want ErrDomainClaimed", err)
 	}
 	// Editing the SAME config, keeping its own domain → allowed (self-exclusion).
-	mustPutIDP(t, svc, tA, "corp", oidcDomains("idp-a2", false, "corp.com"))
+	mustPutIDP(t, svc, tA, "corp", oidcDomains("https://idp-a2", false, "corp.com"))
 	// A different domain → allowed.
-	mustPutIDP(t, svc, tB, "corp", oidcDomains("idp-b", false, "corp.co.uk"))
+	mustPutIDP(t, svc, tB, "corp", oidcDomains("https://idp-b", false, "corp.co.uk"))
 	// Case/whitespace can't defeat uniqueness: "Corp.COM " normalizes to the taken domain.
-	if _, err := svc.PutConfigIdP(ctx, actor, tB, "eu", oidcDomains("idp-c", false, "Corp.COM ")); !errors.Is(err, auth.ErrDomainClaimed) {
+	if _, err := svc.PutConfigIdP(ctx, actor, tB, "eu", oidcDomains("https://idp-c", false, "Corp.COM ")); !errors.Is(err, auth.ErrDomainClaimed) {
 		t.Fatalf("case/space variant err = %v, want ErrDomainClaimed", err)
 	}
 }
@@ -94,10 +94,10 @@ func TestFederationU5_RelaxedPerScopeRule(t *testing.T) {
 	ctx, actor := context.Background(), fedTestActor()
 	tenant := model.NewTenantID()
 
-	seedConfig(t, st, tenant, "default", "idp-default")                           // domainless fallback, as stored
-	mustPutIDP(t, svc, tenant, "corp", oidcDomains("idp-corp", true, "corp.com")) // domain-bearing, active OK
-	mustPutIDP(t, svc, tenant, "eu", oidcDomains("idp-eu", true, "corp.eu"))      // another domain-bearing active OK
-	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "backup", oidcInput("idp-backup", true)); !errors.Is(err, auth.ErrScopeActiveIdPExists) {
+	seedConfig(t, st, tenant, "default", "https://idp-default")                           // domainless fallback, as stored
+	mustPutIDP(t, svc, tenant, "corp", oidcDomains("https://idp-corp", true, "corp.com")) // domain-bearing, active OK
+	mustPutIDP(t, svc, tenant, "eu", oidcDomains("https://idp-eu", true, "corp.eu"))      // another domain-bearing active OK
+	if _, err := svc.PutConfigIdP(ctx, actor, tenant, "backup", oidcInput("https://idp-backup", true)); !errors.Is(err, auth.ErrScopeActiveIdPExists) {
 		t.Fatalf("2nd domainless active err = %v, want ErrScopeActiveIdPExists", err)
 	}
 }
@@ -108,12 +108,12 @@ func TestFederationU5_DomainValidation(t *testing.T) {
 	svc := u4Svc(t, fedTestMultiIDP{})
 	ctx, actor := context.Background(), fedTestActor()
 	for _, bad := range []string{"nodot", "has space.com", "under_score.com", "-lead.com", "trail-.com"} {
-		if _, err := svc.PutConfigIdP(ctx, actor, model.NewTenantID(), "x", oidcDomains("idp", false, bad)); !errors.Is(err, auth.ErrBadFederationConfig) {
+		if _, err := svc.PutConfigIdP(ctx, actor, model.NewTenantID(), "x", oidcDomains("https://idp", false, bad)); !errors.Is(err, auth.ErrBadFederationConfig) {
 			t.Fatalf("domain %q err = %v, want ErrBadFederationConfig", bad, err)
 		}
 	}
 	// Valid domains normalize (lowercased/trimmed) and store.
-	view, err := svc.PutConfigIdP(ctx, actor, model.NewTenantID(), "x", oidcDomains("idp", false, "Corp.COM ", "sub.corp.com"))
+	view, err := svc.PutConfigIdP(ctx, actor, model.NewTenantID(), "x", oidcDomains("https://idp", false, "Corp.COM ", "sub.corp.com"))
 	if err != nil {
 		t.Fatalf("valid domains: %v", err)
 	}
@@ -129,8 +129,8 @@ func TestFederationU5_ResolveSurfacesScimAuthoritative(t *testing.T) {
 	svc := u4Svc(t, fedTestMultiIDP{})
 	tenant := model.NewTenantID()
 	// The scope's "default" is NOT SCIM-authoritative; the "corp" IdP IS.
-	mustPutIDP(t, svc, tenant, "default", oidcDomains("idp-default", true, "default.example"))
-	corp := oidcDomains("idp-corp", true, "corp.com")
+	mustPutIDP(t, svc, tenant, "default", oidcDomains("https://idp-default", true, "default.example"))
+	corp := oidcDomains("https://idp-corp", true, "corp.com")
 	corp.SCIMAuthoritative = true
 	mustPutIDP(t, svc, tenant, "corp", corp)
 

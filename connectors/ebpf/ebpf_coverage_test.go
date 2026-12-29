@@ -90,9 +90,9 @@ func TestOpenConfigEdgesCoverage(t *testing.T) {
 		t.Error("expected error when events_path is a directory")
 	}
 
-	missing := filepath.Join(dir, "does-not-exist.json")
+	missing := filepath.Join(dir, "does-not-exist", "events.json")
 	if err := src.Open(context.Background(), sdk.Config{Settings: map[string]string{cfgEventsPath: missing}}); err == nil {
-		t.Error("expected error when events_path does not exist")
+		t.Error("expected error when the folder of events_path does not exist")
 	}
 
 	file := filepath.Join(dir, "events.json")

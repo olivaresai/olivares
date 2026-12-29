@@ -135,7 +135,10 @@ servidor. Imprime un token nuevo. El token solo abre la primera configuración.
 Las passkeys requieren un nombre y un certificado válido y de confianza, nunca
 una dirección IP. Abre la consola con el nombre del paso 1 y confía en la
 autoridad como en el paso 3. La elevación administrativa puede pedir una passkey;
-la shell administrativa de Business sigue exigiendo passkey o tarjeta PIV (AAL3).
+entonces también la pide la shell administrativa de Business, igual que si tu
+cuenta tiene una. En los demás casos, esa shell se abre con tu contraseña y un
+código de una aplicación de autenticación, también en una dirección IP. Una tarjeta
+PIV sirve en ambos casos.
 
 El túnel SSH funciona solo sin dirección de consola declarada y sin
 `OLIVARES_WEBAUTHN_RPID` ni `OLIVARES_WEBAUTHN_ORIGINS`. Mantén este comando en

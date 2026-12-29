@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// A SESSION ROW'S ACTIONS MENU: rename, pin, unread, snooze, done, archive, copy its
+// A SESSION ROW'S ACTIONS MENU: wake (a sleeping one), rename, pin, unread, snooze, done, archive, copy its
 // link, id or transcript, delete. The rail opens it (`work-rail.tsx`: right-click, `⋯`, Shift+F10);
 // this file says what is in it and does it, against the engine's own routes.
 //
@@ -28,6 +28,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Play,
   ScrollText,
   Sparkles,
   SquareAsterisk,
@@ -80,6 +81,7 @@ import { readsNativeRecord } from '@/features/agentops/provider-contract'
 import type { RunDTO } from '@/lib/api/sessions/types'
 import { downloadBlob } from '@/lib/api/download'
 import { ApiError } from '@/lib/api/errors'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { useAuth } from '@/lib/auth/context'
 import { useObjectActionsStore } from '@/stores/object-actions'
 import {
@@ -90,6 +92,7 @@ import {
 import { sessionsKeys } from './api'
 import { useOfferUndo } from './list-undo'
 import {
+  isAsleepRun,
   isDeletableRun,
   primaryRun,
   sessionReference,
@@ -134,6 +137,7 @@ export interface MenuPin {
 /** One verb of a session, as the menu draws it and the palette lists it. */
 export interface SessionVerb {
   id:
+    | 'wake'
     | 'rename'
     | 'pin'
     | 'archive'
@@ -173,7 +177,7 @@ export function useSessionMenu(
   dialogs: ReactNode
 } {
   const { t } = useTranslation('sessions')
-  const { activeTenant, can } = useAuth()
+  const { activeTenant, can, principal } = useAuth()
   const qc = useQueryClient()
   const offerUndo = useOfferUndo()
   const [dialog, setDialog] = useState<MenuDialog>(null)
@@ -215,6 +219,12 @@ export function useSessionMenu(
       setDialog(null)
       void invalidate()
     },
+    onError: onErr,
+  })
+  const wake = useMutation({
+    mutationFn: ({ run, tenant }: { run: RunDTO; tenant: string | null }) =>
+      agentOpsApi.resume(run.run_ref, undefined, { tenant }),
+    onSuccess: () => void invalidate(),
     onError: onErr,
   })
   const retitle = useMutation({
@@ -337,6 +347,21 @@ export function useSessionMenu(
     const run = primaryRun(session.runs)
     const deletable = run ? isDeletableRun(run) : false
     const list: SessionVerb[] = []
+    // The one next step of a session that sleeps, first. The engine wakes another person's
+    // session for nobody, so nobody else is offered it.
+    if (
+      run &&
+      grants.runWrite &&
+      isAsleepRun(run) &&
+      !launchedByAnother(run, principal?.user_id)
+    )
+      list.push({
+        id: 'wake',
+        group: 'name',
+        label: t('sleep.wake'),
+        icon: Play,
+        run: () => wake.mutate({ run, tenant: activeTenant }),
+      })
     if (run && grants.runWrite)
       list.push({
         id: 'rename',

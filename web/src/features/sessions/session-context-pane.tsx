@@ -200,6 +200,8 @@ export function SessionContextPane({
   unknownFrames,
   panel,
   onPanel,
+  agent,
+  onAgent,
   onTab,
 }: {
   resolution: SessionResolution
@@ -215,6 +217,10 @@ export function SessionContextPane({
   /** The side pane's tab in front (`?panel=`); Context when absent or not one of the tabs. */
   panel?: string
   onPanel?: (panel: string) => void
+  /** The agent whose page the thread shows (its call's id), whatever tab is in front. */
+  agent?: string
+  /** Opens an agent's page, or the session's own conversation. */
+  onAgent?: (toolUseId: string | undefined) => void
   /** Told the tab in front, and null once the pane is gone. */
   onTab?: (tab: string | null) => void
 }) {
@@ -361,51 +367,52 @@ export function SessionContextPane({
     onPanel?.(value)
   }
   // An agent opened from Activity, Details or the thread is chosen in the Agents tab.
-  const openAgent = (id: string | undefined) =>
-    choose(id ? agentPanel(id) : 'agents')
+  const openAgent = (id: string | undefined) => {
+    const next = id ? agentPanel(id) : 'agents'
+    setLocalTab(next)
+    if (onAgent) onAgent(id)
+    else onPanel?.(next)
+  }
   const working = agents.filter((a) => a.state === 'running').length
-  // For non-technical members (without sessions:git:write), Results is the default tab
-  // so downloaded outputs are one click away without Git or diff chrome. Otherwise: the
-  // agents the tool spawned come first, the session's lineage; else what the session
-  // changed; else, where the engine reads the tool's record, the session's lineage, which
-  // says what runs it and what it spawns; else its details. A tab a person or the address
-  // chose wins.
-  const firstTab = showResults
+  // THE PANE OPENS ON WHAT CHANGED, when something did: the Changes tab, or Results for a
+  // person without Git. Else, where the engine reads the tool's record, on the session's
+  // lineage, which says what runs it and what it spawns; else on its details. A tab a person
+  // or the address chose wins.
+  const nowFirst = showResults
     ? 'results'
-    : agents.length
-      ? 'agents'
-      : canGit && changes.data?.files.length
-        ? 'changes'
-        : hasActivity
-          ? 'agents'
-          : 'context'
+    : canGit && changes.data?.files.length
+      ? 'changes'
+      : hasActivity || agents.length
+        ? 'agents'
+        : 'context'
+  // It is chosen once for each session, when its reads have answered: a file the session
+  // writes later is counted on its tab, and never takes the tab a person is reading.
+  const [openedOn, setOpenedOn] = useState<{ run: string; tab: string }>()
+  if (
+    run &&
+    !resolution.loading &&
+    !changes.isLoading &&
+    openedOn?.run !== run.run_ref
+  )
+    setOpenedOn({ run: run.run_ref, tab: nowFirst })
+  const firstTab =
+    run && openedOn?.run === run.run_ref ? openedOn.tab : nowFirst
   // THE TABS, the session's own work first and always on the strip (pinned: a narrow pane
-  // shows them by their icons, never under More), then its details, then what a build adds.
+  // shows them by their icons, never under More): its agents, what it changed, its folder
+  // and its app, each with its count where there is one. Then the results a person without
+  // Git downloads, what the tool is doing, the details, and what a build adds.
   const changedCount = changes.data?.files.length
     ? `${formatInt(changes.data.files.length)}${changes.data.truncated ? '+' : ''}`
     : ''
   const options: PaneTab[] = [
-    ...(showResults
-      ? [
-          {
-            value: 'results',
-            text: t('context.tabResults'),
-            label: t('context.tabResults'),
-            icon: <Download aria-hidden="true" />,
-            pinned: true,
-            badge: changedCount ? (
-              <CountBadge compact count={changedCount} />
-            ) : undefined,
-          },
-        ]
-      : []),
     {
       value: 'agents',
       text: t('agentView.tab'),
       label: t('agentView.tab'),
       icon: <Network aria-hidden="true" />,
       pinned: true,
-      // The session and the agents it spawned, counted together; a live mark while one works.
+      // The session and the agents it spawned, counted together; a live mark while one works,
+      // after the words, which finish the count in the tab's name.
       badge: agents.length ? (
         <span
           data-testid="agents-tab-badge"
@@ -414,10 +421,10 @@ export function SessionContextPane({
           <CountBadge compact count={formatInt(agents.length + 1)} />
           {working ? (
             <>
-              <StatusDot tone="ok" ring />
               <span className="sr-only">
                 {`, ${t('lineage.working', { count: working, n: formatInt(working) })}`}
               </span>
+              <StatusDot tone="ok" ring />
             </>
           ) : null}
         </span>
@@ -475,6 +482,21 @@ export function SessionContextPane({
             ),
             icon: <AppWindow aria-hidden="true" />,
             pinned: true,
+          },
+        ]
+      : []),
+    // It stands for Changes for a person without Git, so it too is always on the strip.
+    ...(showResults
+      ? [
+          {
+            value: 'results',
+            text: t('context.tabResults'),
+            label: t('context.tabResults'),
+            icon: <Download aria-hidden="true" />,
+            pinned: true,
+            badge: changedCount ? (
+              <CountBadge compact count={changedCount} />
+            ) : undefined,
           },
         ]
       : []),
@@ -1136,8 +1158,17 @@ export function SessionContextPane({
           {t('context.noChanges')}
         </PaneNote>
       )}
-      {/* What the session changed comes first: it is what a person reviews beside the
-          conversation. The scope it ran under stays one click away. */}
+      {/* What the session changed comes first, each file with its lines under its row: it is
+          what a person reviews beside the conversation. */}
+      {run ? (
+        <SessionChanges
+          key={`changes:${run.run_ref}`}
+          run={run}
+          openRequest={diffRequest}
+        />
+      ) : null}
+      {/* Then what a person does with it, in the order it is done: commit, push, open the
+          pull request. */}
       {run ? (
         <SessionGit
           run={run}
@@ -1150,16 +1181,7 @@ export function SessionContextPane({
           }
         />
       ) : null}
-      {run ? (
-        <SessionChanges
-          key={`changes:${run.run_ref}`}
-          run={run}
-          openRequest={diffRequest}
-        />
-      ) : null}
-      {/* Then what a person does with them: publish the session's commit, when its
-          workspace has a publication target. */}
-      {/* Keyed by run: another session is another decision, never this one's open dialog.
+      {/* And the publication targets of its workspace. Keyed by run: another session is another decision, never this one's open dialog.
           Once the folder's status names its HEAD, the Git panel above pushes and opens the
           pull request on the target it serves, whose row here drops only Publish and keeps
           Ship and its pull request links; every other target keeps its whole row. */}
@@ -1194,19 +1216,20 @@ export function SessionContextPane({
     >
       {/* THE SIDE PANE HAS TABS: Agents (the session and the agents it spawned, as one
           lineage), Changes (what the session changed, and publishing it), Files (the folder
-          it works in), Preview (the app it serves on a local port), Activity (what the tool
-          is doing: its background tasks, files and task list), Details (what the header no
-          longer says, the scope and the references), then whatever a build registers. */}
+          it works in), Preview (the app it serves on a local port), Results (what a person
+          without Git downloads), Activity (what the tool is doing: its background tasks, files
+          and task list), Details (what the header no longer says, the scope and the
+          references), then whatever a build registers. */}
       <div className="shrink-0">
         <PaneTabs
           label={t('context.panels')}
           moreLabel={t('context.morePanels')}
           options={options}
           value={stripTab}
-          onValueChange={(value) => {
-            setLocalTab(value)
-            onPanel?.(value)
-          }}
+          onValueChange={(value) =>
+            // Back on the Agents tab, the agent whose page is open is the one chosen in it.
+            choose(value === 'agents' && agent ? agentPanel(agent) : value)
+          }
         />
       </div>
       {/* THE TAB FILLS THE HEIGHT UNDER THE BAR AND SCROLLS ON ITS OWN: the bar never moves

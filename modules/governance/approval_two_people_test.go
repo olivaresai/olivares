@@ -137,6 +137,40 @@ func TestThePeopleWhoMayApproveCountWithoutBeingAdministrators(t *testing.T) {
 	}
 }
 
+// A rule that refuses the third administrator leaves one person to approve. A rule that fails for
+// them is no such answer, so the request keeps its two approvals: with one it would have gone
+// through although nobody decided that the third administrator may not approve.
+// The rule that fails reads a field that only some requests carry: one with a name that no request
+// has is not published in Olivares AI Business.
+func TestARuleThatFailsForAnApproverKeepsTheApprovals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		when   string
+		want   float64
+		status string
+	}{
+		"a rule refuses them":   {"", 1, "approved"},
+		"a rule fails for them": {` when { resource.run_ref == "x" }`, 2, "pending"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.useApprovers()
+			asking := h.adminLogin()
+			tenant := h.createOrg(asking, "acme")
+			_, second := h.roleUser(asking, tenant, "second@x.io", "admin")
+			third, _ := h.roleUser(asking, tenant, "third@x.io", "admin")
+			h.publishGrant(asking, tenant, `forbid(principal in User::"`+third+`", action == Action::"governance:approval:admin", resource)`+tc.when+`;`)
+
+			r := h.createApproval(asking, tenant, map[string]any{"action": "nhi.rotate", "subject_kind": "nhi", "subject_ref": "s-1"})
+			if r.code != http.StatusCreated || r.body["required_approvals"] != tc.want {
+				t.Fatalf("create = %d %s, want %v approvals", r.code, r.raw, tc.want)
+			}
+			if d := h.decide(second, tenant, r.body["id"].(string), "approve"); d.code != http.StatusOK || d.body["status"] != tc.status {
+				t.Fatalf("the second administrator's approval = %d %s, want %s", d.code, d.raw, tc.status)
+			}
+		})
+	}
+}
+
 // Nothing else waits for fewer than two approvals, however few administrators there are: another
 // critical action, one an approval policy covers, and one of an engine that counts nobody.
 func TestTheFloorOfTwoApprovalsHoldsEverywhereElse(t *testing.T) {

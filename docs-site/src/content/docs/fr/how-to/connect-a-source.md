@@ -45,7 +45,7 @@ Deux entrées d’identité servies par un connecteur (`okta` et `entra`
 partagent `idp`) avec `as_source: true` câblent maintenant les deux. Cela ne
 sépare pas à soi seul deux sessions fournisseur ni homes de configuration de
 bout en bout — c’est
-[Exploiter une session fournisseur](/how-to/operate-provider-sessions/).
+[Exploiter une session fournisseur](/fr/how-to/operate-provider-sessions/).
 
 ## Provenance et confiance : pourquoi la source compte
 
@@ -115,7 +115,7 @@ Choisissez le niveau délibérément. Un store de niveau propre avec une identit
 
 ## Câbler une véritable source
 
-Les sources réelles (non-démo) sont câblées depuis un unique fichier de configuration opérateur nommé par la variable d'environnement `OLIVARES_SOURCES_CONFIG`, lu **avant le démarrage du moteur**. La configuration est un document JSON ; les secrets vivent dans ce fichier (référencés par valeur) et ne sont jamais persistés par le moteur.
+Les sources réelles (non-démo) sont câblées depuis un unique fichier de configuration opérateur nommé par la variable d'environnement `OLIVARES_SOURCES_CONFIG`, lu **avant le démarrage du moteur**. La configuration est un document JSON. Un réglage secret contient une référence, comme `env:NOM` ou `file:/chemin/du/fichier` : le serveur refuse une source qui contient le secret lui-même à cet endroit.
 
 Le document déclare une liste de sources. Chaque entrée de source sélectionne un connecteur par sorte, nomme le tenant auquel ses observations appartiennent, et porte les propres réglages du connecteur. La forme générale est :
 
@@ -134,11 +134,15 @@ Le document déclare une liste de sources. Chaque entrée de source sélectionne
 }
 ```
 
-Les champs au-dessus du bloc `config` par connecteur — un nom de source, la sorte `kind` du connecteur, le `tenant` propriétaire, et un intervalle de polling optionnel pour les sources par lots — sont le contrat de câblage stable.
+Les champs au-dessus du bloc `config` par connecteur — un nom de source, la sorte `kind` du connecteur, le `tenant` propriétaire, et un intervalle de polling optionnel (`poll_seconds`) pour les sources par lots — sont le contrat de câblage stable. Une source par lots sans `poll_seconds` lit une fois, à chaque démarrage du serveur.
 
 :::caution[Les clés de config par connecteur sont décrites génériquement ici à dessein]
 Les clés exactes à l'intérieur du bloc `config` de chaque connecteur (chemins de log, endpoints, références d'identifiants) sont possédées par chaque connecteur et ne sont pas reproduites ici, parce que publier une clé non vérifiée serait pire que de l'omettre. Lisez la propre documentation du connecteur pour ses réglages, ou décrivez-le génériquement jusqu'à avoir confirmé les clés contre le connecteur que vous déployez. Ne copiez pas de schéma que vous n'avez pas vérifié. Voir [Limites](/fr/start/honesty-and-limits/).
 :::
+
+### Le serveur tient sa propre liste
+
+Le serveur copie les `sources` du fichier dans sa propre liste quand il démarre et que cette liste n'a aucune source. Il fait de même avec `documents`, sauf une entrée avec `plugin`, qui reste dans le fichier. Tant que la liste contient des sources, le serveur ignore cette partie du fichier, même après un redémarrage. Si vous retirez la dernière de la liste, retirez-la aussi du fichier, sinon le prochain démarrage importe de nouveau le fichier. Pour ajouter ou modifier une source, utilisez la console ou, serveur arrêté, [`olivares sources set`](/fr/reference/cli/#command-olivares-sources-set). Le serveur lit la partie `identity` à chaque démarrage.
 
 ### Une source non configurée avertit honnêtement
 

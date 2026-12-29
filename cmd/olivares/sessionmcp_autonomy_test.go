@@ -842,10 +842,6 @@ func TestBootstrapSuperadminSessionCanDelegateLaunchAndAutoResume(t *testing.T) 
 	}
 
 	parentRun := launchRun()
-	stoppedTarget := launchRun()
-	if code, _, raw := console(ownerToken, tenantID, "POST", "/v1/m/sessions/runs/"+stoppedTarget+"/stop", nil); code != http.StatusOK {
-		t.Fatalf("stop target = %d %s", code, raw)
-	}
 
 	mu.Lock()
 	parentBearer := mintedBearers[parentRun]
@@ -905,13 +901,23 @@ func TestBootstrapSuperadminSessionCanDelegateLaunchAndAutoResume(t *testing.T) 
 	if status < 200 || status >= 300 {
 		t.Fatalf("olivares_session_launch as bootstrap superadmin = %d %v (must not be 401)", status, launchBody)
 	}
-	if launchedRef, _ := launchBody["run_ref"].(string); launchedRef != "" {
-		t.Cleanup(func() { console(ownerToken, tenantID, "POST", "/v1/m/sessions/runs/"+launchedRef+"/stop", nil) })
+	launchedRef, _ := launchBody["run_ref"].(string)
+	if launchedRef == "" {
+		if runObj, ok := launchBody["run"].(map[string]any); ok {
+			launchedRef, _ = runObj["run_ref"].(string)
+		}
 	}
+	if launchedRef == "" {
+		t.Fatalf("launched run_ref empty: %v", launchBody)
+	}
+	t.Cleanup(func() { console(ownerToken, tenantID, "POST", "/v1/m/sessions/runs/"+launchedRef+"/stop", nil) })
 
-	// 3. olivares_session_send targeting a stopped session (auto-resume via ServeSessionLaunch)
+	// 3. olivares_session_send targeting a stopped session started by parentRun (auto-resume via ServeSessionLaunch)
+	if code, _, raw := console(ownerToken, tenantID, "POST", "/v1/m/sessions/runs/"+launchedRef+"/stop", nil); code != http.StatusOK {
+		t.Fatalf("stop launched target = %d %s", code, raw)
+	}
 	status, sendBody := callTool("olivares_session_send", map[string]any{
-		"run_ref": stoppedTarget, "text": "Wake up and continue",
+		"run_ref": launchedRef, "text": "Wake up and continue",
 	})
 	if status < 200 || status >= 300 {
 		t.Fatalf("olivares_session_send (auto-resume) as bootstrap superadmin = %d %v (must not be 401)", status, sendBody)

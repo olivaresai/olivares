@@ -723,6 +723,22 @@ func (r *genericRepo) filterFragment(f model.Filter) (string, []any, error) {
 		op = ">="
 	case model.OpLike:
 		op = "LIKE ? ESCAPE '\\'"
+	case model.OpLikeFold:
+		pattern, ok := f.Value.(string)
+		if !ok {
+			return "", nil, fmt.Errorf("invalid pattern type %T for column %q", f.Value, f.Column)
+		}
+		if r.dia.Name() == store.EngineSQLite {
+			return f.Column + " LIKE ? ESCAPE '\\'", []any{pattern}, nil // its LIKE ignores the case of A to Z
+		}
+		// The "C" collation lowers A to Z only, so the pattern is lowered the same way.
+		lowered := strings.Map(func(c rune) rune {
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			return c
+		}, pattern)
+		return "lower(" + f.Column + ` COLLATE "C") LIKE ? ESCAPE '\'`, []any{lowered}, nil
 	default:
 		return "", nil, fmt.Errorf("invalid filter operator %q", f.Op)
 	}

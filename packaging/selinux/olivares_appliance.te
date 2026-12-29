@@ -99,7 +99,7 @@ gen_require(`
 	class dir { add_name create getattr ioctl mounton open read remove_name rename rmdir search setattr watch write };
 	class fd { use };
 	class fifo_file { getattr ioctl read write };
-	class file { create execute execute_no_trans getattr ioctl link lock map open read rename setattr unlink write };
+	class file { create execute execute_no_trans getattr ioctl link lock map mounton open read rename setattr unlink write };
 	class filesystem { getattr };
 	class lnk_file { getattr read };
 	class netlink_route_socket { bind create getattr nlmsg_read read setopt write };
@@ -185,6 +185,7 @@ type olivares_port_label_run_t;
 files_type(olivares_port_label_run_t)
 dontaudit olivares_firstboot_t vmtools_unconfined_exec_t:dir search;
 dontaudit olivares_host_admin_t net_conf_t:file read;
+dontaudit olivares_port_label_t self:capability dac_read_search;
 allow olivares_snapshotcore_t init_t:fd use;
 allow olivares_firstboot_t init_t:fd use;
 allow olivares_snapshotcore_t boot_t:dir { getattr search };
@@ -293,7 +294,7 @@ allow olivares_firstboot_t systemd_networkd_unit_file_t:service status;
 allow olivares_firstboot_t systemd_unit_file_t:service status;
 allow olivares_firstboot_t systemd_unit_file_t:dir search;
 type_transition olivares_firstboot_t olivares_var_lib_t:file olivares_setup_token_t;
-allow olivares_firstboot_t olivares_setup_token_t:file { create getattr open read rename setattr unlink write };
+allow olivares_firstboot_t olivares_setup_token_t:file { create getattr link open read rename setattr unlink write };
 allow init_t olivares_firstboot_cred_t:dir { add_name create getattr open read remove_name search setattr write };
 allow init_t olivares_firstboot_cred_t:file { create getattr open read rename setattr unlink write };
 allow olivares_firstboot_t systemd_unit_file_t:file getattr;
@@ -304,7 +305,7 @@ allow olivares_firstboot_t vmtools_exec_t:file { execute execute_no_trans getatt
 allow olivares_firstboot_t self:vsock_socket { bind connect create read write };
 allow olivares_firstboot_t systemd_unit_file_t:lnk_file getattr;
 allow olivares_firstboot_t cert_t:dir { add_name getattr open read remove_name search write };
-allow olivares_firstboot_t cert_t:file { create getattr open read rename setattr unlink write };
+allow olivares_firstboot_t cert_t:file { create getattr link open read rename setattr unlink write };
 allow olivares_firstboot_t firewalld_unit_file_t:service status;
 allow olivares_firstboot_t firewalld_unit_file_t:file getattr;
 allow init_t cert_t:file read;
@@ -451,7 +452,7 @@ allow olivares_firstboot_t firewalld_t:dbus send_msg;
 allow firewalld_t olivares_firstboot_t:dbus send_msg;
 allow olivares_port_label_t cgroup_t:dir search;
 allow olivares_port_label_t sysfs_t:file { open read };
-allow init_t olivares_console_port_state_t:dir { create getattr search setattr };
+allow init_t olivares_console_port_state_t:dir { create getattr mounton search setattr };
 allow init_t olivares_console_port_state_t:file { getattr open read };
 allow olivares_firstboot_t olivares_console_port_state_t:dir { add_name getattr open read remove_name search write };
 allow olivares_firstboot_t olivares_console_port_state_t:file { create getattr open read rename setattr unlink write };
@@ -471,7 +472,7 @@ allow olivares_port_label_t semanage_read_lock_t:file { getattr lock open read w
 allow olivares_port_label_t semanage_store_t:file { create getattr map open read rename setattr unlink write };
 allow olivares_port_label_t olivares_port_label_run_t:dir { add_name getattr open read remove_name search write };
 allow olivares_port_label_t olivares_port_label_run_t:file { create getattr map open read unlink write };
-allow init_t olivares_port_label_run_t:dir { create getattr remove_name rmdir search setattr };
+allow init_t olivares_port_label_run_t:dir { create getattr mounton remove_name rmdir search setattr };
 allow olivares_port_label_t semanage_store_t:dir { add_name create getattr open read remove_name rename rmdir search write };
 allow olivares_port_label_t semanage_trans_lock_t:file { lock open read write };
 allow olivares_port_label_t file_context_t:dir { add_name getattr remove_name search write };
@@ -492,6 +493,9 @@ allow olivares_port_label_t pstore_t:filesystem getattr;
 allow olivares_port_label_t tmpfs_t:filesystem getattr;
 allow olivares_port_label_t tracefs_t:filesystem getattr;
 allow init_t olivares_port_label_run_t:file unlink;
+allow init_t selinux_config_t:dir mounton;
+allow init_t semanage_store_t:dir mounton;
+allow init_t getty_var_run_t:file mounton;
 optional_policy(`
 require {
 type useradd_t, useradd_exec_t;

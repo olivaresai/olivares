@@ -7,12 +7,15 @@ import path from 'node:path'
 import { expect } from '@playwright/test'
 import {
   esperarEncabezado,
-  exigirInstanteLimpio,
   exigirMarcadores,
   exigirPantallaTerminada,
   filasDeDatos,
+  limpiarBordeInferior,
   ocultarFechas,
+  ocultarYExigirInstante,
   ocultarMarcasDeRelease,
+  posiciones,
+  restaurarBordeInferior,
   restaurarFechas,
 } from './capture-target'
 
@@ -58,6 +61,88 @@ const CLAVES_I18N: string[] = (() => {
   }
   return keys
 })()
+
+// The text a capture shows: rendered, and inside the viewport.
+export async function textInCapture(
+  page: import('@playwright/test').Page,
+  pattern: RegExp,
+): Promise<string[]> {
+  return page.evaluate(
+    ([source, flags]) => {
+      const re = new RegExp(source, flags)
+      const found: string[] = []
+      const walker = document.createTreeWalker(
+        document.body,
+        NodeFilter.SHOW_TEXT,
+      )
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? ''
+        const el = node.parentElement
+        if (!el || !re.test(text)) continue
+        const style = getComputedStyle(el)
+        if (style.visibility === 'hidden' || style.display === 'none') continue
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const seen = [...range.getClientRects()].some(
+          (r) =>
+            r.width > 0 &&
+            r.height > 0 &&
+            r.bottom > 0 &&
+            r.right > 0 &&
+            r.top < innerHeight &&
+            r.left < innerWidth,
+        )
+        if (seen) found.push(text.trim())
+      }
+      return found
+    },
+    [pattern.source, pattern.flags] as const,
+  )
+}
+
+// WHAT A PUBLISHED IMAGE MAY NEVER SHOW: the names of earlier demo estates, the model and tool names the estate no
+// longer has, the capture's own fixture names and the retired wording of the console. A docs page keeps its image for
+// many releases, so each shot that a page, a README or the gallery shows is checked here, wherever the text came from.
+const NEVER_PUBLISHED =
+  /Northwind|\bAcme\b|Demo Estate|Docs capture|Full control|Control (?:console|plane)|Gemini CLI|claude-(?:opus|sonnet)-[34]\b|claude-3|gpt-4o/i
+
+// The console captures the pages name, as scripts/docs-captures.sh reads them (referenced_captures in
+// scripts/lib/capture-refs.sh). A run without that script still checks the README and gallery images.
+const REFERENCED_IDS = new Set(
+  (process.env.DOCS_REFERENCED_IDS ?? '').split(/\s+/).filter(Boolean),
+)
+const isPublished = (id: string) =>
+  id.startsWith('gallery-') || REFERENCED_IDS.has(id)
+
+// The smallest rectangle that holds these parts of the page and a margin, inside the viewport. A guide's step reads
+// better framed on the panel it is about than as a whole window. A part cut by the viewport stops the shot.
+export async function cropTo(
+  page: import('@playwright/test').Page,
+  parts: import('@playwright/test').Locator[],
+  margin = 24,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  const view = page.viewportSize()
+  if (!view) throw new Error('docs-captures: a crop needs a viewport')
+  const boxes = []
+  for (const part of parts) {
+    const box = await part.boundingBox()
+    if (!box) throw new Error(`docs-captures: nothing to frame at ${part}`)
+    if (box.y < 0 || box.y + box.height > view.height)
+      throw new Error(`docs-captures: the window cuts what is framed: ${part}`)
+    boxes.push(box)
+  }
+  const x = Math.floor(Math.max(0, Math.min(...boxes.map((b) => b.x)) - margin))
+  const y = Math.floor(Math.max(0, Math.min(...boxes.map((b) => b.y)) - margin))
+  const right = Math.min(
+    view.width,
+    Math.max(...boxes.map((b) => b.x + b.width)) + margin,
+  )
+  const bottom = Math.min(
+    view.height,
+    Math.max(...boxes.map((b) => b.y + b.height)) + margin,
+  )
+  return { x, y, width: Math.ceil(right - x), height: Math.ceil(bottom - y) }
+}
 
 // Write each image and its evidence separately to avoid concurrent workers overwriting
 // a shared manifest. The runner later combines them.
@@ -117,8 +202,12 @@ export async function tomar(
   // Errors, unavailable features, raw markdown and placeholders are checked on the text as the product wrote it;
   // then the dates, which are the day of the capture, are masked, and the check below refuses any left.
   await exigirPantallaTerminada(page, id, { aviso })
-  await ocultarFechas(page, { version })
-  await exigirInstanteLimpio(page, id, { version })
+  await ocultarYExigirInstante(page, id, { version })
+  if (isPublished(id))
+    expect(
+      await textInCapture(page, NEVER_PUBLISHED),
+      `${id}: a published image shows a retired name`,
+    ).toEqual([])
 
   // Record empty-panel counts and main-text size without assigning a cause to empty
   // content.
@@ -166,9 +255,43 @@ export async function tomar(
 
   const png = `playwright-report/docs/${id}-${theme}.png`
   // A declared crop preserves the viewport layout; record its rectangle with the image.
-  const clip = recorte ? await recorte(page) : undefined
-  await page.screenshot(clip ? { path: png, clip } : { path: png })
+  let clip: Awaited<ReturnType<NonNullable<typeof recorte>>> | undefined
+  // An answer that arrives between the cut of the lower edge and the shot moves the page under the cut: a row in the
+  // middle goes blank and one at the edge stays cut. The shot is taken again until the page is at rest.
+  for (let intento = 1; ; intento += 1) {
+    const antes = await posiciones(page)
+    clip = recorte ? await recorte(page) : undefined
+    if (isPublished(id)) await limpiarBordeInferior(page)
+    await page.screenshot(clip ? { path: png, clip } : { path: png })
+    // A date drawn again while the shutter was open is in the image too.
+    const fechas = await ocultarFechas(page, { version })
+    if (!fechas && (!isPublished(id) || (await posiciones(page)) === antes))
+      break
+    expect(
+      intento,
+      `${id}: the page still moves while it is photographed`,
+    ).toBeLessThan(5)
+    await restaurarBordeInferior(page)
+    // At rest is the same place in two reads half a second apart; the first read only fills `previas`.
+    let previas = ''
+    await expect
+      .poll(
+        async () => {
+          const ahora = await posiciones(page)
+          const quieta = ahora === previas
+          previas = ahora
+          return quieta
+        },
+        {
+          intervals: [500],
+          message: `${id}: the page still moves while it is photographed`,
+        },
+      )
+      .toBe(true)
+    await ocultarYExigirInstante(page, id, { version })
+  }
   // The page is reused for the other theme: give the framework its own text nodes back.
+  await restaurarBordeInferior(page)
   await restaurarFechas(page)
   const sha = createHash('sha256').update(fs.readFileSync(png)).digest('hex')
   fs.writeFileSync(

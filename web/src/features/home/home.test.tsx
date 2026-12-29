@@ -56,6 +56,11 @@ vi.mock('@/features/extensions', () => ({
   PANEL_EXTENSIONS: panels,
   FEATURE_EXTENSIONS: [],
 }))
+// The boxes other folders add are read in their own tests; here only the page's own are drawn.
+vi.mock('./overview-figures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./overview-figures')>()),
+  OVERVIEW_BOXES: [],
+}))
 
 const navigate = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/react-router', () => ({
@@ -101,8 +106,8 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** The licensed build at Engineer: the Usage place opens, so the Overview tells its day's cost and
- * draws the Sessions strip. A pending or Community answer closes Usage (a pending licence is closed). */
+/** The licensed build at Engineer: the Usage place opens, so the Overview tells its day's cost.
+ * A pending or Community answer closes Usage (a pending license is closed). */
 const usageOpens = () =>
   vi
     .spyOn(authApi, 'serverInfo')
@@ -206,7 +211,7 @@ describe('Overview: what needs you, what runs, what ended', () => {
     })
   }
 
-  it('Overview is the strip, Needs you, Running and Finished today: no headline, no New session', async () => {
+  it('Overview is the day in a sentence, Needs you, At work now and Finished today', async () => {
     usageOpens()
     estate()
     vi.mocked(agentOpsApi.listRuns).mockResolvedValue(
@@ -221,27 +226,23 @@ describe('Overview: what needs you, what runs, what ended', () => {
       ]),
     )
     renderIntel(<HomeView />)
-    // The strip is the Usage place's (its money is told only where Usage opens): a tree
-    // without the Usage page draws none, under any licence, and the sections tell the work.
-    if (HOLDS_EDITION_FOLDERS) {
-      const strip = await screen.findByRole('navigation', {
-        name: 'Sessions at a glance',
-      })
-      expect(strip).toHaveTextContent('1 working · 1 failed today')
-    } else {
+    const day = await screen.findByTestId('home-day')
+    await waitFor(() => {
+      expect(day).toHaveTextContent('2 things wait for you.')
+      expect(day).toHaveTextContent('1 session is at work.')
+      expect(day).toHaveTextContent('1 session failed today.')
+    })
+    // Money is told only where Usage opens: a tree without the Usage page says none, under
+    // any license.
+    if (HOLDS_EDITION_FOLDERS)
       await waitFor(() =>
-        expect(
-          screen.getByRole('region', { name: 'Finished today' }),
-        ).toHaveTextContent('Cart rounding'),
+        expect(day).toHaveTextContent('Today’s sessions cost $0.10.'),
       )
-      expect(
-        screen.queryByRole('navigation', { name: 'Sessions at a glance' }),
-      ).toBeNull()
-    }
+    else expect(day).not.toHaveTextContent(/cost/)
     expect(
       screen.getByRole('heading', { name: 'Needs you' }),
     ).toBeInTheDocument()
-    const running = screen.getByRole('region', { name: 'Running' })
+    const running = screen.getByRole('region', { name: 'At work now' })
     expect(running).toHaveTextContent('Refactor cart totals')
     const finished = screen.getByRole('region', { name: 'Finished today' })
     expect(finished).toHaveTextContent('Cart rounding')
@@ -263,7 +264,7 @@ describe('Overview: what needs you, what runs, what ended', () => {
     expectNoRawI18nKeys(container)
   })
 
-  it("one filled orange control: New session, the home's verb", async () => {
+  it('one filled orange control: the first request, and New session only when none waits', async () => {
     estate()
     const { container } = renderIntel(<HomeView />)
     await screen.findByTestId('now-flagged-request')
@@ -272,7 +273,24 @@ describe('Overview: what needs you, what runs, what ended', () => {
         el.classList.contains('bg-accent'),
       )
     await waitFor(() => expect(orange()).toHaveLength(1))
-    expect(orange()[0]).toHaveTextContent('New session')
+    expect(orange()[0]).toHaveTextContent('Approve once')
+    expect(screen.getByRole('button', { name: 'New session' })).not.toHaveClass(
+      'bg-accent',
+    )
+  })
+
+  it('with nothing to decide, New session is the filled orange control', async () => {
+    estate()
+    vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(page([]))
+    const { container } = renderIntel(<HomeView />)
+    await within(await screen.findByTestId('now-needs')).findByText(
+      'Nothing waits for you.',
+    )
+    const orange = [...container.querySelectorAll('button, a')].filter((el) =>
+      el.classList.contains('bg-accent'),
+    )
+    expect(orange).toHaveLength(1)
+    expect(orange[0]).toHaveTextContent('New session')
   })
 
   it('a request the person raised steps aside: the next one they may decide carries Approve once', async () => {
@@ -314,7 +332,9 @@ describe('Overview: what needs you, what runs, what ended', () => {
     renderIntel(<HomeView />)
     // Somebody else decides it, in the approval queue: it asks nothing of them here.
     expect(
-      await screen.findByText('Nothing waits for you.'),
+      await within(await screen.findByTestId('now-needs')).findByText(
+        'Nothing waits for you.',
+      ),
     ).toBeInTheDocument()
     expect(screen.queryByTestId('now-approvals')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
@@ -322,7 +342,7 @@ describe('Overview: what needs you, what runs, what ended', () => {
 
   // S1: the bar names the place on every page, so the page's one h1 is «Overview»; the
   // greeting and the sentence are the first lines of the content, a paragraph each.
-  it('names the page Overview in its one h1 and greets the person in the content', () => {
+  it('names the page Overview in its one h1 and greets the person in the content', async () => {
     estate()
     atAfternoon()
     authState.principal = {
@@ -339,8 +359,8 @@ describe('Overview: what needs you, what runs, what ended', () => {
     const greeting = container.querySelector('[data-slot="home-greeting"]')!
     expect(greeting).not.toBeNull()
     expect(greeting).toHaveTextContent('Good afternoon, Ana Beltran')
-    expect(greeting).toHaveTextContent(
-      'What needs you, and what is moving along on its own.',
+    await waitFor(() =>
+      expect(greeting).toHaveTextContent('2 things wait for you.'),
     )
     // The greeting is a line of the page, before its first section, and no heading holds it.
     expect(greeting.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull()
@@ -381,19 +401,59 @@ describe('Overview: what needs you, what runs, what ended', () => {
     expect(screen.queryByRole('button', { name: 'New session' })).toBeNull()
   })
 
-  it('leaves the chain proof to Activity & audit: no proof chip and no ledger read on the first screen', async () => {
+  it('shows the last signed entries, and checks the chain only when the person asks', async () => {
     estate()
-    const recent = vi.spyOn(auditApi, 'recent')
+    vi.mocked(auditApi.recent).mockResolvedValue({
+      items: [
+        {
+          id: 'e-1',
+          seq: 12408,
+          occurred_at: now(),
+          actor: 'session:osn_01a0f8bd-e095-7203-b4fa-2b332c008029',
+          actor_kind: 'agent',
+          action: 'governance.approval.create',
+          prev_hash: 'aaaaaaaaaaaa',
+          hash: '4f9c21d07be3',
+        },
+      ],
+      head_seq: 12408,
+    })
+    const verify = vi.spyOn(auditApi, 'verify').mockResolvedValue({
+      ok: true,
+      chain: { ok: true, checked: 12408 },
+      checkpoints: { status: 'ok', checked: 3, latest_attested_seq: 12400 },
+    } as never)
     renderIntel(<HomeView />)
-    // The runs, which carry the chain verdict, have answered.
-    await screen.findByRole('region', { name: 'Running' })
-    expect(screen.queryByText(/^Chain verified/)).toBeNull()
-    expect(screen.queryByText(/^Chain broken/)).toBeNull()
+    const record = await screen.findByRole('region', { name: 'Signed record' })
+    // The entry of a session names it by its reference, never by what was said in it.
+    expect(
+      await within(record).findByText(/Session …2b332c008029/),
+    ).toBeVisible()
+    expect(within(record).getByText('4f9c21')).toHaveAttribute(
+      'title',
+      '4f9c21d07be3',
+    )
+    expect(verify).not.toHaveBeenCalled()
+    await userEvent.click(
+      within(record).getByRole('button', { name: 'Check it now' }),
+    )
+    expect(await within(record).findByText('Chain verified')).toBeVisible()
+    expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  it('a role that may not read the ledger is shown neither the signed record nor the protection', async () => {
+    estate()
+    const recent = vi.mocked(auditApi.recent)
+    authState.can = (p) => p !== 'audit:read'
+    renderIntel(<HomeView />)
+    await screen.findByRole('region', { name: 'At work now' })
+    expect(screen.queryByTestId('home-signed-record')).toBeNull()
+    expect(screen.queryByTestId('home-protection')).toBeNull()
     expect(recent).not.toHaveBeenCalled()
   })
 
   // The owner's ruling of 2026-11-15 (enterprise, area A2 row 2.4): one admin Overview
-  // holds the license, health, people, sessions, spend and findings. This case once pinned
+  // holds the license, health, people and findings. This case once pinned
   // «Overview reads nothing of health or spend» for every console; that holds now for a
   // Community console and for a role without the reads, and the licensed administrator's
   // Overview reads Health and Security (the case after it).
@@ -465,7 +525,7 @@ describe('Overview: what needs you, what runs, what ended', () => {
           .map(([path]) => String(path))
           .filter((path) => left.some((prefix) => path.startsWith(prefix))),
       ).toEqual([])
-      // Row V5: the Today column compares spend with the daily budget for the administrator
+      // The Today box compares spend with the daily budget for the administrator
       // too, so the only FinOps read is that budget's (the list and a budget's status).
       expect(
         asked.filter(
@@ -477,28 +537,23 @@ describe('Overview: what needs you, what runs, what ended', () => {
     },
   )
 
-  // The Usage page is a licensed-build page: a tree without it draws no spend tile.
+  // The Usage page is a licensed-build page: a tree without it says no cost.
   it.skipIf(!HOLDS_EDITION_FOLDERS)(
-    'shows an administrator the sessions working and the cost of today as tiles of the same Overview',
+    'tells an administrator the sessions working and the cost of today once, in the sentence',
     async () => {
       estate()
-      vi.spyOn(authApi, 'serverInfo').mockResolvedValue({
-        version: '1.0',
-        engine: 'sqlite',
-        setup_required: false,
-        edition: 'enterprise',
-        licensed_edition: 'business',
-        license: { status: 'valid', licensee: 'Acme' },
-      } as never)
+      usageOpens()
       renderIntel(<HomeView />)
+      const day = await screen.findByTestId('home-day')
+      await waitFor(() => {
+        expect(day).toHaveTextContent('3 sessions are at work.')
+        expect(day).toHaveTextContent('Today’s sessions cost $2.42.')
+      })
       expect(
-        await screen.findByRole('link', {
-          name: /^Sessions \d+\s*Working now$/,
-        }),
+        within(day).getByRole('link', { name: '3 sessions are at work.' }),
       ).toHaveAttribute('href', '/sessions')
-      expect(
-        await screen.findByRole('link', { name: /^Spend / }),
-      ).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: /^Sessions \d+/ })).toBeNull()
+      expect(screen.queryByRole('link', { name: /^Spend / })).toBeNull()
     },
   )
 })
@@ -524,7 +579,9 @@ describe('Overview (RBAC gating + honest states)', () => {
     renderIntel(<HomeView />)
     // The request waits for somebody else: it is in the approval queue, not here.
     expect(
-      await screen.findByText('Nothing waits for you.'),
+      await within(await screen.findByTestId('now-needs')).findByText(
+        'Nothing waits for you.',
+      ),
     ).toBeInTheDocument()
     expect(screen.queryByTestId('now-approvals')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
@@ -548,10 +605,10 @@ describe('Overview (RBAC gating + honest states)', () => {
   })
 })
 
-describe('Overview — Running and Recent rows', () => {
+describe('Overview — At work now and Recent rows', () => {
   // Overview reads two pages: the runs Olivares operates and the live sessions it observes.
-  // A live session is a Running row and an ended one a Recent row. The header holds no lone
-  // report button. The person also opens Usage, so the strip is drawn.
+  // A live session is an At work row and an ended one a Recent row. The header holds no lone
+  // report button.
   const role = (p: string) =>
     p === 'sessions:live:read' ||
     p === 'sessions:run:read' ||
@@ -590,11 +647,11 @@ describe('Overview — Running and Recent rows', () => {
     expect(screen.queryByRole('link', { name: /Executive report/ })).toBeNull()
   })
 
-  it('a live session is a Running tile and one that ended today a Finished today row, each once', async () => {
+  it('a live session is an At work row and one that ended today a Finished today row, each once', async () => {
     authState.can = role
     stub([running(), ended()])
     renderIntel(<HomeView />)
-    const live = await screen.findByRole('region', { name: 'Running' })
+    const live = await screen.findByRole('region', { name: 'At work now' })
     expect(
       within(live).getByText('Fix the flaky login test'),
     ).toBeInTheDocument()
@@ -606,7 +663,7 @@ describe('Overview — Running and Recent rows', () => {
     expect(within(finished).queryByText('Fix the flaky login test')).toBeNull()
   })
 
-  it('an idle session is not Running: Running counts what the strip counts, the idle one is Recent', async () => {
+  it('an idle session is not at work: the list counts what the sentence counts, the idle one is Recent', async () => {
     authState.can = role
     stub([
       running(),
@@ -618,7 +675,7 @@ describe('Overview — Running and Recent rows', () => {
       },
     ])
     renderIntel(<HomeView />)
-    const live = await screen.findByRole('region', { name: 'Running' })
+    const live = await screen.findByRole('region', { name: 'At work now' })
     expect(
       within(live).getByText('Fix the flaky login test'),
     ).toBeInTheDocument()
@@ -629,11 +686,11 @@ describe('Overview — Running and Recent rows', () => {
     ).toBeInTheDocument()
   })
 
-  it('when every session is live Running is the one list: no empty Recent, and it links to all', async () => {
+  it('when every session is live At work now is the one list: no empty Recent, and it links to all', async () => {
     authState.can = role
     stub([running()])
     renderIntel(<HomeView />)
-    const live = await screen.findByRole('region', { name: 'Running' })
+    const live = await screen.findByRole('region', { name: 'At work now' })
     expect(
       within(live).getByText('Fix the flaky login test'),
     ).toBeInTheDocument()
@@ -643,7 +700,7 @@ describe('Overview — Running and Recent rows', () => {
     expect(screen.queryByRole('region', { name: 'Recent' })).toBeNull()
   })
 
-  it('a failed Recent read can be retried beside Running', async () => {
+  it('a failed Recent read can be retried beside At work now', async () => {
     authState.can = role
     vi.spyOn(sessionsApi, 'live').mockResolvedValue(
       page([
@@ -668,7 +725,7 @@ describe('Overview — Running and Recent rows', () => {
       .spyOn(agentOpsApi, 'listRuns')
       .mockRejectedValue(new ApiError(500, 'server_error', 'boom'))
     renderIntel(<HomeView />)
-    await screen.findByRole('region', { name: 'Running' })
+    await screen.findByRole('region', { name: 'At work now' })
     expect(
       await screen.findByText('Couldn’t load recent work'),
     ).toBeInTheDocument()
@@ -678,14 +735,16 @@ describe('Overview — Running and Recent rows', () => {
       expect(screen.queryByText('Couldn’t load recent work')).toBeNull(),
     )
     expect(runs).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('region', { name: 'Running' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'At work now' }),
+    ).toBeInTheDocument()
   })
   it.each([
     ['archived', { archived_at: '2026-10-20T09:00:00Z' }],
     ['snoozed', { snoozed_until: '2999-01-01T00:00:00Z' }],
     ['done', { done: true }],
   ] as const)(
-    'leaves a %s session out of Needs you and the strip',
+    'leaves a %s session out of Needs you and the sentence',
     async (_, mark) => {
       authState.can = role
       stub(
@@ -731,11 +790,13 @@ describe('Overview — Running and Recent rows', () => {
       expect(
         within(needs).getByText('Nothing waits for you.'),
       ).toBeInTheDocument()
-      expect(screen.queryByText(/\d+ needs? you/)).toBeNull()
+      expect(screen.getByTestId('home-day')).toHaveTextContent(
+        'Nothing waits for you.',
+      )
     },
   )
 
-  it('the strip and Needs you count the same rows', async () => {
+  it('the sentence and Needs you count the same rows', async () => {
     usageOpens()
     authState.can = () => true
     vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(
@@ -763,40 +824,18 @@ describe('Overview — Running and Recent rows', () => {
     )
     renderIntel(<HomeView />)
     const needs = await screen.findByTestId('now-needs')
-    // Two pending approvals and one silent session: the section's count and the strip's
+    // Two pending approvals and one silent session: the box's count and the sentence's
     // read the same rows, so they say the same number.
     await waitFor(() => {
       const heading = within(needs).getByRole('heading', { name: 'Needs you' })
       expect(heading.nextElementSibling?.textContent).toBe('3')
-      // A tree without the Usage page draws no strip: the section's count is the one count.
-      if (HOLDS_EDITION_FOLDERS) {
-        const strip = screen.getByText(/\d+ needs? you/).textContent ?? ''
-        expect(strip).toMatch(/^3 needs? you$/)
-      } else {
-        expect(screen.queryByText(/\d+ needs? you/)).toBeNull()
-      }
+      expect(screen.getByTestId('home-day')).toHaveTextContent(
+        '3 things wait for you.',
+      )
     })
   })
 
-  // The strip is the Usage place's: a tree without the Usage page draws none (above).
-  it.skipIf(!HOLDS_EDITION_FOLDERS)(
-    'the strip count is plain text, not a link to the Sessions filter, when approvals are in it',
-    async () => {
-      usageOpens()
-      authState.can = () => true
-      vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(
-        page([pendingApproval('ap-one'), pendingApproval('ap-two')]),
-      )
-      vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue(page([]))
-      vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([]))
-      renderIntel(<HomeView />)
-      // Two approvals and no session: the Sessions filter would list nothing for this count.
-      const strip = await screen.findByText(/^2 needs? you$/)
-      expect(strip.closest('a')).toBeNull()
-    },
-  )
-
-  it('the strip prints no needs-you count when the live read fails but runs and approvals answer', async () => {
+  it('the sentence says no waiting count when the live read fails but runs and approvals answer', async () => {
     authState.can = () => true
     vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(
       page([pendingApproval('ap-one'), pendingApproval('ap-two')]),
@@ -809,14 +848,14 @@ describe('Overview — Running and Recent rows', () => {
     const needs = await screen.findByTestId('now-needs')
     await within(needs).findByText('The sessions could not be read.')
     await screen.findByTestId('now-approvals')
-    expect(screen.queryByText(/\d+ needs? you/)).toBeNull()
+    expect(document.querySelector('[data-fact="waiting"]')).toBeNull()
     expect(
       within(needs).getByRole('heading', { name: 'Needs you' })
         .nextElementSibling,
     ).toBeNull()
   })
 
-  it('the strip prints no needs-you count while the approvals read has failed', async () => {
+  it('the sentence says no waiting count while the approvals read has failed', async () => {
     authState.can = () => true
     vi.spyOn(governanceApi, 'listApprovals').mockRejectedValue(
       new ApiError(500, 'server_error', 'boom'),
@@ -842,9 +881,9 @@ describe('Overview — Running and Recent rows', () => {
       ]),
     )
     renderIntel(<HomeView />)
-    // The approvals failed: the strip must not print a count that leaves them out.
+    // The approvals failed: the sentence must not say a count that leaves them out.
     await screen.findByTestId('now-approvals-error')
-    expect(screen.queryByText(/\d+ needs? you/)).toBeNull()
+    expect(document.querySelector('[data-fact="waiting"]')).toBeNull()
   })
 })
 
@@ -903,7 +942,7 @@ describe('Now counts sessions, not the rows each one wrote', () => {
       has_more: false,
     } as never)
     renderIntel(<HomeView />)
-    const live = await screen.findByRole('region', { name: 'Running' })
+    const live = await screen.findByRole('region', { name: 'At work now' })
     await waitFor(() =>
       expect(within(live).getAllByRole('listitem')).toHaveLength(1),
     )
@@ -1176,9 +1215,11 @@ describe('Overview: the folders of a person who is given them', () => {
         <HomeView />
       </main>,
     )
-    const running = await screen.findByRole('region', { name: 'Running' })
-    const facts = await within(running).findByText(/2 tool calls/)
-    expect(facts).toHaveTextContent('2 tool calls · $2.75')
+    const running = await screen.findByRole('region', { name: 'At work now' })
+    await within(running).findByText(/2 tool calls/)
+    expect(within(running).getByTestId('home-running-cost')).toHaveTextContent(
+      '$2.75',
+    )
   })
 
   it("a member's home tells the cost of their own sessions and no figure of the organisation", async () => {
@@ -1191,26 +1232,27 @@ describe('Overview: the folders of a person who is given them', () => {
         <HomeView />
       </main>,
     )
-    const running = await screen.findByRole('region', { name: 'Running' })
+    const running = await screen.findByRole('region', { name: 'At work now' })
     await within(running).findByText(/2 tool calls/)
     const main = screen.getByRole('main')
     // The one amount on the page is that session's own; no spend of the organisation.
     expect(main.textContent?.match(/\$\s?\d[\d.,]*/g)).toEqual(['$2.75'])
-    // The organisation's figures are the strip's: everyone's sessions working, failed
-    // today and spent today. A member reads none of them.
-    expect(main.textContent).not.toMatch(/\d+ working|failed today/)
+    // The sentence counts the sessions the person's own reads hold, and says no cost of theirs
+    // together: that is told only where Usage opens.
+    expect(document.querySelector('[data-fact="cost"]')).toBeNull()
   })
 
-  it('a person without the Usage place meets no Today strip: the sections below tell the work', async () => {
+  it('a person without the Usage place is told no cost of the day: the boxes below tell the work', async () => {
     authState.can = member
     sessions()
     vi.spyOn(agentOpsApi, 'listWorkspaces').mockResolvedValue(page([]))
     renderIntel(<HomeView />)
-    const running = await screen.findByRole('region', { name: 'Running' })
+    const running = await screen.findByRole('region', { name: 'At work now' })
     expect(within(running).getByText('Payment reminders')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('navigation', { name: 'Sessions at a glance' }),
-    ).toBeNull()
+    expect(screen.getByTestId('home-day')).toHaveTextContent(
+      '1 session is at work.',
+    )
+    expect(screen.getByTestId('home-day')).not.toHaveTextContent(/cost/)
   })
 
   it('a person who can open Usage reads what each session cost on its row, as before', async () => {
@@ -1219,9 +1261,14 @@ describe('Overview: the folders of a person who is given them', () => {
     vi.spyOn(sessionsApi, 'live').mockResolvedValue(page([observed()]))
     vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(page([]))
     renderIntel(<HomeView />)
-    const running = await screen.findByRole('region', { name: 'Running' })
+    const running = await screen.findByRole('region', { name: 'At work now' })
+    await within(running).findByText(/2 tool calls/)
     await waitFor(() =>
-      expect(running).toHaveTextContent('2 tool calls · $2.75'),
+      expect(
+        within(running)
+          .getAllByTestId('home-running-cost')
+          .map((cost) => cost.textContent),
+      ).toContain('$2.75'),
     )
   })
 
@@ -1288,20 +1335,16 @@ describe('Overview: the folders of a person who is given them', () => {
     vi.spyOn(governanceApi, 'listApprovals').mockResolvedValue(page([]))
     const list = vi.spyOn(agentOpsApi, 'listWorkspaces')
     renderIntel(<HomeView />)
-    // A tree without the Usage page tells no cost and draws no strip: the Overview is its
-    // sections, still without a folder list.
-    if (HOLDS_EDITION_FOLDERS) {
-      const strip = await screen.findByRole('navigation', {
-        name: 'Sessions at a glance',
-      })
-      await waitFor(() => expect(strip).toHaveTextContent('$1.42 today'))
-    } else {
-      const running = await screen.findByRole('region', { name: 'Running' })
-      await within(running).findByText('Payment reminders')
-      expect(
-        screen.queryByRole('navigation', { name: 'Sessions at a glance' }),
-      ).toBeNull()
-    }
+    const running = await screen.findByRole('region', { name: 'At work now' })
+    await within(running).findByText('Payment reminders')
+    // A tree without the Usage page tells no cost of the day.
+    if (HOLDS_EDITION_FOLDERS)
+      await waitFor(() =>
+        expect(screen.getByTestId('home-day')).toHaveTextContent(
+          'Today’s sessions cost $1.42.',
+        ),
+      )
+    else expect(screen.getByTestId('home-day')).not.toHaveTextContent(/cost/)
     expect(screen.queryByRole('region', { name: 'Your folders' })).toBeNull()
     expect(list).not.toHaveBeenCalled()
   })
@@ -2374,6 +2417,45 @@ describe('Overview: the accounts a person makes their own', () => {
       within(row).queryByRole('link', { name: /Add an API key/ }),
     ).toBeNull()
     expectNoRawI18nKeys(row)
+  })
+
+  it('two accounts of one tool are told apart: each row by its key, each Settings by its account', async () => {
+    ana()
+    quiet()
+    const onKey = (ref: string, name: string) =>
+      account({
+        account_ref: ref,
+        name: ref,
+        display_name: name,
+        driver: 'opencode',
+        owner_id: 'u-ana',
+        auth_source: 'managed_injection',
+        provider_record_ref: `prv_${ref}`,
+        provider_name: name,
+      })
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        onKey('ppf_one', 'Anthropic key'),
+        account({ account_ref: 'ppf_claude', owner_id: 'u-ana' }),
+        onKey('ppf_two', 'DeepSeek key'),
+      ]),
+    )
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const settings = within(list)
+      .getAllByRole('button', { name: /^Settings for/ })
+      .map((button) => button.getAttribute('aria-label'))
+    expect(settings).toEqual([
+      'Settings for OpenCode, Anthropic key',
+      'Settings for OpenCode, DeepSeek key',
+      // One account of its tool needs no more than the tool's name.
+      'Settings for Claude Code',
+    ])
+    // The two of one tool stand together, its name drawn once and said for both.
+    const names = within(list).getAllByText('OpenCode')
+    expect(names).toHaveLength(2)
+    expect(names[0]).not.toHaveClass('sr-only')
+    expect(names[1]).toHaveClass('sr-only')
   })
 
   // At a restart the server names the profiles that have no name, the ones on a key or on a

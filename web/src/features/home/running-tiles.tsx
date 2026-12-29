@@ -2,40 +2,87 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// RUNNING, AS THREE TILES (V3, V25): what is moving along on its own, one tile per
-// session, at most three: its state and tool, its name, its last words on two lines and
-// what it cost. The rest are one link away. A tile is one link to its session, as a row
-// of Recent is; every part is a figure or a sentence the engine sent, and a part it did not
-// send is left out.
-import { useId } from 'react'
+// AT WORK NOW: the sessions moving along on their own, one row each: the tool's mark, the
+// session's name, its state, tool and model, what it says now and what it cost. A row is one
+// link to its session, as a row of Recent is; every part is a figure or a sentence the engine
+// sent, and a part it did not send is left out. More than six are counted, one link away.
+//
+// Another person's session tells no words of theirs (use-work-row.ts): its row shows the
+// folders and hosts it may reach in their place.
 import { Link } from '@tanstack/react-router'
-import { ArrowRight } from 'lucide-react'
+import { Folder, Globe } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/button'
-import { Tag } from '@/components/ui/tag'
+import { ToolMark } from '@/features/agentops/tool-mark'
 import { RunStateBadge } from '@/features/agentops/run-state-badge'
-import { toolName } from '@/lib/api/sessions/engine-tools'
 import { CcStateBadge } from '@/features/sessions/cc-state-badge'
-import { sessionUsage } from '@/features/sessions/session-usage'
-import { formatMicroUsd } from '@/lib/format'
-import { opensInSheet } from '@/features/sessions/opens-in-sheet'
-import {
-  sessionTool,
-  sharedNames,
-  type UnifiedSession,
-} from '@/features/sessions/provenance'
+import { folderName } from '@/features/sessions/folder'
 import {
   sessionFolderRefs,
   useFolderNames,
 } from '@/features/sessions/folder-names'
+import { opensInSheet } from '@/features/sessions/opens-in-sheet'
+import {
+  sessionDriver,
+  sessionTool,
+  sharedNames,
+  type UnifiedSession,
+} from '@/features/sessions/provenance'
 import { addressOf, SESSION_PARAM } from '@/features/sessions/session-address'
+import { sessionUsage } from '@/features/sessions/session-usage'
+import type { RunDTO } from '@/lib/api/sessions/types'
+import { formatMicroUsd } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { HomeBox, HomeBoxLink } from './home-box'
 import { useWorkRow } from './use-work-row'
 import './i18n'
 
-/** How many sessions Running draws as tiles. */
-const RUNNING_TILES = 3
+/** How many sessions the box draws; the rest are counted. */
+const RUNNING_ROWS = 6
+/** How many places a row names before it counts the rest. */
+const PLACES = 3
 
-function Tile({
+/** The folders and hosts a session may reach, by the names a person knows them by. */
+function placesOf(run: RunDTO | undefined, folder: string | null) {
+  const reaches = run?.reaches
+  if (!reaches) return []
+  return [
+    ...reaches.folders.flatMap((f) => {
+      // The session's own folder goes by the name it was registered under; one made for the
+      // session itself has none, and its directory is an id that tells a person nothing.
+      const name = f.path === run.workspace_path ? folder : folderName(f.path)
+      return name ? [{ kind: 'folder' as const, name }] : []
+    }),
+    ...reaches.hosts.map((name) => ({ kind: 'host' as const, name })),
+  ]
+}
+
+function Places({ places }: { places: ReturnType<typeof placesOf> }) {
+  const { t } = useTranslation('home')
+  const more = places.length - PLACES
+  return (
+    <span
+      data-testid="home-running-places"
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-text-2"
+    >
+      <span className="sr-only">{t('atWork.reaches')}</span>
+      {places.slice(0, PLACES).map((place) => {
+        const Icon = place.kind === 'folder' ? Folder : Globe
+        return (
+          <span
+            key={`${place.kind}:${place.name}`}
+            className="flex min-w-0 items-center gap-1"
+          >
+            <Icon aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{place.name}</span>
+          </span>
+        )
+      })}
+      {more > 0 ? <span className="tabular-nums">+{more}</span> : null}
+    </span>
+  )
+}
+
+function RunningRow({
   session,
   shared,
   costs,
@@ -46,34 +93,25 @@ function Tile({
   costs: boolean
   onOpen?: (address: string) => void
 }) {
-  const { live, run, ledger, naming, facts, doing } = useWorkRow(
-    session,
-    shared,
-  )
-  const { t: ts } = useTranslation('sessions')
-  const tool = sessionTool(session)
-  // What a launched session cost, from its runs, told where the page tells money (`costs`).
-  // An observed session's cost is in its facts already. A subtotal of runs that did not all
+  const { live, run, ledger, naming, folder, work, model, doing, wordless } =
+    useWorkRow(session, shared)
+  const { t } = useTranslation('sessions')
+  // What an observed session reported it cost is its own fact. A launched session's is its
+  // runs', told where the page tells money (`costs`); a subtotal of runs that did not all
   // report one says so: it is not the cost.
   const usage = live || !costs ? null : sessionUsage(session.runs, null)
+  const microUsd = live ? live.cost_micro_usd || null : usage?.costMicroUsd
   const cost =
-    usage?.costMicroUsd != null
-      ? formatMicroUsd(usage.costMicroUsd, { compact: true })
-      : null
-  // The last words ( V25): the session's last message, as the engine sent it. Only
-  // while it has sent none yet do its summary, then its goal, stand in. A message the engine
-  // withheld from this caller (`last_message_withheld`) is not «no message yet»: no words
-  // then. Where the words are its name already (an observed session is named by them), they
-  // are the tile's title and the name is not said twice.
-  const words = live?.last_message_withheld
-    ? null
-    : live?.last_message?.trim() ||
-      (doing && (doing.from === 'summary' || doing.from === 'goal')
-        ? doing.text
-        : null)
+    microUsd != null ? formatMicroUsd(microUsd, { compact: true }) : null
+  // What it says now: its last message, as the engine sent it; while it has sent
+  // none yet, its summary, its goal, then the step it is on. Where the words are its name
+  // already (an observed session is named by them), they are not said twice.
+  const words = wordless ? null : live?.last_message?.trim() || doing?.text
   const namedByWords = !!words && words === naming.name
+  const places = wordless ? placesOf(run, folder) : []
+  const facts = [sessionTool(session), model, ...work].filter(Boolean)
   return (
-    <li>
+    <li className="border-t border-line first:border-t-0">
       <Link
         to={'/sessions' as never}
         search={{ [SESSION_PARAM]: addressOf(session) } as never}
@@ -83,57 +121,74 @@ function Tile({
           onOpen(addressOf(session))
         }}
         data-testid="home-running-tile"
-        className="flex h-full min-w-0 flex-col gap-2 rounded-card bg-surface p-3 shadow-[var(--shadow-card)] outline-none transition-colors hover:bg-hover focus-ring"
+        className="flex min-w-0 items-start gap-3 px-4 py-2.5 outline-none transition-colors duration-fast hover:bg-hover active:bg-[var(--pressed)] focus-ring"
       >
-        <span className="flex min-w-0 items-center justify-between gap-2">
-          {run ? (
-            <RunStateBadge
-              run={run}
-              ledger={ledger}
-              className="shrink-0 whitespace-nowrap"
-            />
-          ) : live ? (
-            <CcStateBadge
-              state={live.cc_state}
-              className="shrink-0 whitespace-nowrap"
-            />
+        <ToolMark
+          driver={sessionDriver(session)}
+          size="base"
+          className="mt-0.5"
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 items-baseline gap-3">
+            <span
+              data-testid={namedByWords ? 'home-running-words' : undefined}
+              title={naming.name}
+              className={cn(
+                'min-w-0 flex-1 text-body font-medium text-text',
+                namedByWords
+                  ? 'line-clamp-2 [overflow-wrap:anywhere]'
+                  : 'truncate',
+              )}
+            >
+              {naming.name}
+              {naming.shortId ? (
+                <span className="font-normal text-text-2">
+                  {' '}
+                  {naming.shortId}
+                </span>
+              ) : null}
+            </span>
+            {cost ? (
+              <span
+                data-testid="home-running-cost"
+                className="shrink-0 text-caption text-text tabular-nums"
+              >
+                {usage?.costPartial ? t('meter.costPartial', { cost }) : cost}
+              </span>
+            ) : null}
+          </span>
+          <span className="flex min-w-0 items-center gap-2">
+            {run ? (
+              <RunStateBadge
+                run={run}
+                ledger={ledger}
+                className="shrink-0 whitespace-nowrap"
+              />
+            ) : live ? (
+              <CcStateBadge
+                state={live.cc_state}
+                className="shrink-0 whitespace-nowrap"
+              />
+            ) : null}
+            {facts.length > 0 ? (
+              <span
+                data-testid="home-running-tool"
+                className="min-w-0 truncate text-caption text-text-2"
+              >
+                {facts.join(' · ')}
+              </span>
+            ) : null}
+          </span>
+          {words && !namedByWords ? (
+            <span
+              data-testid="home-running-words"
+              className="line-clamp-2 text-caption text-text-2 [overflow-wrap:anywhere]"
+            >
+              {words}
+            </span>
           ) : null}
-          {tool ? (
-            <Tag data-testid="home-running-tool" className="min-w-0 truncate">
-              {toolName(tool)}
-            </Tag>
-          ) : null}
+          {places.length > 0 ? <Places places={places} /> : null}
         </span>
-        {namedByWords ? null : (
-          <span className="min-w-0 truncate text-body font-medium text-foreground">
-            {naming.name}
-          </span>
-        )}
-        {words ? (
-          <span
-            data-testid="home-running-words"
-            className={
-              namedByWords
-                ? 'line-clamp-2 text-body font-medium text-foreground [overflow-wrap:anywhere]'
-                : 'line-clamp-2 text-caption text-muted-foreground [overflow-wrap:anywhere]'
-            }
-          >
-            {words}
-          </span>
-        ) : null}
-        {facts.length > 0 ? (
-          <span className="mt-auto min-w-0 truncate text-caption text-muted-foreground">
-            {facts.join(' · ')}
-          </span>
-        ) : null}
-        {cost ? (
-          <span
-            data-testid="home-running-cost"
-            className="mt-auto min-w-0 truncate text-caption text-muted-foreground"
-          >
-            {usage?.costPartial ? ts('meter.costPartial', { cost }) : cost}
-          </span>
-        ) : null}
       </Link>
     </li>
   )
@@ -151,29 +206,39 @@ export function RunningTiles({
   /** The way to every session, when it is not carried elsewhere on the page. */
   openAll: boolean
   /** Tell what a launched session cost: only for a person the Usage place opens for, as
-   * the strip and every row of the page. */
+   * every row of the page. */
   costs: boolean
   onOpen?: (address: string) => void
 }) {
   const { t } = useTranslation('home')
-  const headingId = useId()
-  const shown = sessions.slice(0, RUNNING_TILES)
+  const shown = sessions.slice(0, RUNNING_ROWS)
+  const hidden = sessions.length - shown.length
   const folderNames = useFolderNames(sessionFolderRefs(shown))
   const shared = sharedNames(shown, t('recent.untitled'), folderNames)
   return (
-    <section aria-labelledby={headingId} data-testid="home-recent">
-      <h2
-        id={headingId}
-        className="mb-1.5 text-heading font-semibold text-text"
-      >
-        {title}
-      </h2>
-      <ul
-        data-testid="home-running-tiles"
-        className="grid gap-3 sm:grid-cols-2 md:grid-cols-3"
-      >
+    <HomeBox
+      data-testid="home-recent"
+      title={title}
+      count={
+        <span className="text-caption text-text-3 tabular-nums">
+          {sessions.length}
+        </span>
+      }
+      end={
+        openAll || hidden > 0 ? (
+          <HomeBoxLink
+            href="/sessions"
+            // Where another list of the page carries it too, that one is the named one.
+            data-testid={openAll ? 'home-recent-all' : undefined}
+          >
+            {t('recent.openAll')}
+          </HomeBoxLink>
+        ) : undefined
+      }
+    >
+      <ul data-testid="home-running-tiles">
         {shown.map((s) => (
-          <Tile
+          <RunningRow
             key={s.key}
             session={s}
             shared={shared}
@@ -182,16 +247,11 @@ export function RunningTiles({
           />
         ))}
       </ul>
-      {openAll || sessions.length > shown.length ? (
-        <div className="flex h-6 items-center justify-end">
-          <Button asChild variant="ghost" size="sm">
-            <Link to={'/sessions' as never} data-testid="home-recent-all">
-              {t('recent.openAll')}
-              <ArrowRight />
-            </Link>
-          </Button>
-        </div>
+      {hidden > 0 ? (
+        <p className="border-t border-line px-4 py-2 text-caption text-text-2 tabular-nums">
+          {t('atWork.more', { count: hidden })}
+        </p>
       ) : null}
-    </section>
+    </HomeBox>
   )
 }

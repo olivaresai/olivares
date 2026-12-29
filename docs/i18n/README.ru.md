@@ -40,7 +40,7 @@
 curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
 ```
 
-Проверено на AlmaLinux, Rocky Linux и RHEL 10, Fedora 44 и 45, Debian 12 и 13, Ubuntu 24.04 и 26.04 и openSUSE Leap 16 (для неё есть [отдельные шаги](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160)). Команды рассчитаны на `bash`, `sh` и `zsh`. В `fish` сначала запустите `bash`.
+Пакеты проверены на AlmaLinux, Rocky Linux и RHEL 10, Fedora 44 и 45, Debian 12 и 13, Ubuntu 24.04 и 26.04 и openSUSE Leap 16. Команды рассчитаны на `bash`, `sh` и `zsh`. В `fish` сначала запустите `bash`.
 
 Затем откройте `https://<server>:8443` с любого компьютера и перейдите к разделу [Первая сессия](#первая-сессия). Чтобы использовать менеджер пакетов своей системы или другую платформу, откройте нужный блок:
 
@@ -93,7 +93,7 @@ apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL
 
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-img=docker.io/olivaresai/olivares:$tag && apparmor= &&
+img=docker.io/olivaresai/olivares:$tag && { docker pull $img || img=ghcr.io/olivaresai/olivares:$tag; } && apparmor= &&
 docker run --rm --entrypoint cat $img \
   /usr/share/olivares/olivares-sessions.json > olivares-sessions.json &&
 if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
@@ -236,7 +236,7 @@ brew install olivaresai/tap/olivares && olivares quickstart
 
 | | Для кого | Что добавляет |
 |---|---|---|
-| **Olivares&nbsp;AI&nbsp;Community**<br>Бесплатно,&nbsp;AGPL-3.0 | Один человек, семья, первая команда | Всё перечисленное выше |
+| **Olivares&nbsp;AI&nbsp;Community**<br>Бесплатно,&nbsp;AGPL-3.0 | Один человек, семья, первая команда | Сессии, чат, собственные провайдеры, терминал, файлы, Git, согласования и подписанный журнал |
 | **Olivares&nbsp;AI&nbsp;Engineer**<br>19&nbsp;$&nbsp;США&nbsp;в&nbsp;месяц | Опытный пользователь или небольшая команда | Много сессий на одном экране, карта доступа, правила, навыки, знания, память, серверы MCP, расход и лимиты, общие провайдеры, папки, открытые отдельным людям, и секреты, которыми агенты пользуются, но которые никто не читает |
 | **Olivares&nbsp;AI&nbsp;Business**<br>99&nbsp;$&nbsp;США&nbsp;в&nbsp;месяц | Компания | Вход через ваш каталог (LDAP, SAML, OIDC, SCIM), группы и отделы, подключения к вашим серверам, базам данных и API, портал для тех, кто не программирует, расходы по людям и отделам и доказательства для аудита |
 | **Olivares&nbsp;AI&nbsp;Enterprise**<br>По&nbsp;договору | Несколько организаций или площадка без интернета | Много организаций в одном развёртывании и установки, изолированные от сети |

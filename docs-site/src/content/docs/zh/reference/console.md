@@ -61,43 +61,43 @@ description: >-
 
 | 屏幕 | 路径 | 用途 | 需要 | 参考 |
 |---|---|---|---|---|
-| 已配置的资源 | `/estate` | 您已配置的内容，以及各部分（包括工作项）之间的依赖关系。 | `tenant:admin` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
-| 已发现的资源 · **[Engineer](https://olivares.ai/pricing)** | `/inventory` | 连接器观察到的智能体、MCP 服务器和模型，以及各自最后一次出现的时间。 | `inventory:catalog:read` | reference/modules/i-inventory (Olivares AI Engineer) |
+| 资源 | `/estate` | 您已配置的内容，以及各部分（包括工作项）之间的依赖关系。 | `tenant:admin` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
+| 清单 · **[Engineer](https://olivares.ai/pricing)** | `/inventory` | 连接器观察到的智能体、MCP 服务器和模型，以及各自最后一次出现的时间。 | `inventory:catalog:read` | reference/modules/i-inventory (Olivares AI Engineer) |
 | 工作区 | `/workspace` | 限定在一个工作区内的 Agent、会话、资源和活动 | `sessions:workspace:read` | [reference/modules/xx-multi-tenancy](/zh/reference/modules/xx-multi-tenancy/) |
 
 ### AI
 
 | 屏幕 | 路径 | 用途 | 需要 | 参考 |
 |---|---|---|---|---|
-| 智能体工具 | `/agent-tools` | 查看会话所用的账户；安装工具并登录仅限部署管理员 | `sessions:account:read` | [how-to/add-a-provider](/zh/how-to/add-a-provider/) |
+| AI 工具 | `/agent-tools` | 查看会话所用的账户；安装工具并登录仅限部署管理员 | `sessions:account:read` | [how-to/add-a-provider](/zh/how-to/add-a-provider/) |
 | 运营会话 | `/agentops` | 启动会话并跟踪每个会话的工作，包括 Olivares 发现的会话 | `sessions:run:read` | [how-to/run-claude-code-with-olivares](/zh/how-to/run-claude-code-with-olivares/) |
-| 模型运维 · **[Engineer](https://olivares.ai/pricing)** | `/model-operations` | 自有模型、准入和部署 | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
+| 模型运营 · **[Engineer](https://olivares.ai/pricing)** | `/model-operations` | 自有模型、准入和部署 | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
 | 模型 · **[Engineer](https://olivares.ai/pricing)** | `/models` | 模型、路由与治理 | `models:catalog:read` | reference/modules/x-models (Olivares AI Engineer) |
-| 平台 · **[Engineer](https://olivares.ai/pricing)** | `/platforms` | 部署表面、合规矩阵和各平台模型生命周期 | `models:platforms:read` | reference/modules/x-models (Olivares AI Engineer) |
+| 平台 · **[Engineer](https://olivares.ai/pricing)** | `/platforms` | 提供商平台面、合规矩阵与按平台的模型生命周期；仅为参考，并非您的服务器 | `models:platforms:read` | reference/modules/x-models (Olivares AI Engineer) |
 | 提供商账户 | `/provider-accounts` | 列出已命名的提供商账户，并将现有提供商配置文件采纳为账户 | `sessions:account:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 来源绑定 | `/provider-bindings` | 将已配置的来源关联到提供商配置文件 | `sessions:profile-binding:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 提供商配置文件 | `/provider-profiles` | 登记并管理会话启动所依据的提供商主目录，并按需读取其配置 | `sessions:profile:write` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 提供商 | `/providers` | 注册会话启动时使用的 API 密钥与端点；可测试、更换和吊销 | `sessions:provider:read` | [how-to/add-a-provider](/zh/how-to/add-a-provider/) |
-| 速率限制 · **[Engineer](https://olivares.ai/pricing)** | `/rate-limits` | Anthropic 速率限制清单（只读） | `models:ratelimits:read` | reference/modules/x-models (Olivares AI Engineer) |
+| 速率限制 · **[Engineer](https://olivares.ai/pricing)** | `/rate-limits` | Anthropic 速率限制清单及其可用性（只读参考） | `models:ratelimits:read` | reference/modules/x-models (Olivares AI Engineer) |
 | 沙箱 · **[Engineer](https://olivares.ai/pricing)** | `/sandbox` | 隔离的 Agent 测试与重放 | `sandbox:run:read` | reference/modules/xvii-sandbox (Olivares AI Engineer) |
 | 会话 | `/sessions` | 启动会话并跟踪每个会话的工作，包括 Olivares 发现的会话 | `sessions:live:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 语音 · **[Engineer](https://olivares.ai/pricing)** | `/voice` | 语音和实时会话 | `voice:session:read` | reference/modules/xvi-voice (Olivares AI Engineer) |
-| 工作区模板 · **[Engineer](https://olivares.ai/pricing)** | `/workspace-templates` | 可复用的会话配置快照：hook、设置、连接器和策略。 | `sessions:template:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
+| 模板 · **[Engineer](https://olivares.ai/pricing)** | `/workspace-templates` | 可复用的会话配置快照：hook、设置、连接器和策略。 | `sessions:template:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 
 ### 数据与上下文
 
 | 屏幕 | 路径 | 用途 | 需要 | 参考 |
 |---|---|---|---|---|
-| Agent 制品 · **[Engineer](https://olivares.ai/pricing)** | `/agent-artifacts` | 技能、MCP 扩展和指令文件：注册表、状态和供应链 BOM | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
-| MCP 与技能 · **[Engineer](https://olivares.ai/pricing)** | `/capabilities` | 治理 MCP 服务器、技能和工具 | `capabilities:catalog:read` | reference/modules/v-capabilities (Olivares AI Engineer) |
+| 智能体工件 · **[Engineer](https://olivares.ai/pricing)** | `/agent-artifacts` | 技能、MCP 扩展和指令文件：注册表、状态和供应链 BOM | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
+| 扩展 · **[Engineer](https://olivares.ai/pricing)** | `/capabilities` | 治理 MCP 服务器、技能和工具 | `capabilities:catalog:read` | reference/modules/v-capabilities (Olivares AI Engineer) |
 | 目录 · **[Business](https://olivares.ai/pricing)** | `/catalog` | 策展并获批准的 Agent 和能力 | `catalog:entry:read` | reference/modules/xiv-catalog (Olivares AI Business) |
-| 知识 · **[Engineer](https://olivares.ai/pricing)** | `/knowledge` | 知识库、RAG 和数据沿袭 | `knowledge:kb:read` | reference/modules/viii-knowledge (Olivares AI Engineer) |
+| 知识库 · **[Engineer](https://olivares.ai/pricing)** | `/knowledge` | 知识库、RAG 和数据沿袭 | `knowledge:kb:read` | reference/modules/viii-knowledge (Olivares AI Engineer) |
 
 ### 工作与通信
 
 | 屏幕 | 路径 | 用途 | 需要 | 参考 |
 |---|---|---|---|---|
-| 通信 · **[Engineer](https://olivares.ai/pricing)** | `/communications` | 人员与会话之间的消息，以及承载这些消息的频道 | `sessions:channel:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
+| 频道 · **[Engineer](https://olivares.ai/pricing)** | `/communications` | 人员与会话之间的消息，以及承载这些消息的频道 | `sessions:channel:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 频道管理 · **[Engineer](https://olivares.ai/pricing)** | `/communications/administration` | 管理频道及其访问权限；这绝不会让你读取其中的消息 | `sessions:channel:admin` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 交接 · **[Engineer](https://olivares.ai/pricing)** | `/communications/handoffs` | 他人提出交接给你的工作：阅读后接受或拒绝 | `sessions:delivery:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
 | 通信收件箱 · **[Engineer](https://olivares.ai/pricing)** | `/communications/inbox` | 发给您的消息：逐条打开并确认 | `sessions:delivery:read` | [reference/modules/ii-sessions](/zh/reference/modules/ii-sessions/) |
@@ -112,22 +112,22 @@ description: >-
 | 屏幕 | 路径 | 用途 | 需要 | 参考 |
 |---|---|---|---|---|
 | 告警 · **[Engineer](https://olivares.ai/pricing)** | `/alerting` | 将发现项路由到目的地并检查投递 | `notify:route:read` | reference/modules/xv-notify (Olivares AI Engineer) |
-| Webhook 与事件 · **[Engineer](https://olivares.ai/pricing)** | `/eventing` | 出站 webhook 订阅、投递日志和死信队列。 | `eventing:subscription:read` | reference/modules/eventing (Olivares AI Engineer) |
+| Webhook · **[Engineer](https://olivares.ai/pricing)** | `/eventing` | 出站 Webhook 订阅、已捕获的事件日志、投递记录和死信队列 | `eventing:subscription:read` | reference/modules/eventing (Olivares AI Engineer) |
 
 ### 安全与身份
 
 | 屏幕 | 路径 | 用途 | 需要 | 参考 |
 |---|---|---|---|---|
-| 访问图 · **[Engineer](https://olivares.ai/pricing)** | `/access-map` | 每个 Agent 读取和写入的内容（R/RW） | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
+| 访问映射 · **[Engineer](https://olivares.ai/pricing)** | `/access-map` | 每个 Agent 读取和写入的内容（R/RW） | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
 | 策略导出 · **[Business](https://olivares.ai/pricing)** | `/agentcore-export` | 规划、审阅并应用将本租户治理规则投射为 AWS AgentCore Cedar 策略；规划不写入任何内容 | `governance:agentcore-export:admin` | [reference/modules/vi-governance](/zh/reference/modules/vi-governance/) |
 | 托管策略 · **[Engineer](https://olivares.ai/pricing)** | `/claude-policy` | 托管策略、hook、MCP、沙箱和策略即代码 | `governance:claude-policy:read` | [how-to/connectors/claude-code-hooks-pep](/zh/how-to/connectors/claude-code-hooks-pep/) |
 | 智能体风险 | `/agent-risk` | 每个智能体获准执行的操作、相关风险及已作出的决定。 | `governance:agent-risk:read` | [reference/modules/vi-governance](/zh/reference/modules/vi-governance/) |
 | 身份 | `/identities` | 每项操作背后的身份、组和智能体绑定，可手动维护或从目录导入。 | `governance:identity:read` | [reference/modules/vi-governance](/zh/reference/modules/vi-governance/) |
 | 人员 | `/identity` | SSO、SCIM 以及智能体使用的身份 | `user:read` | [reference/modules/vi-governance](/zh/reference/modules/vi-governance/) |
 | 推理代理 · **[Engineer](https://olivares.ai/pricing)** | `/inference-proxy` | 代理门禁、出站 DLP 规则和设备批准 | `inferenceproxy:config:read` | reference/modules/inferenceproxy (Olivares AI Engineer) |
-| 紧急开关 | `/killswitch` | 紧急停止、双人恢复和 guardian 遏制 | `governance:killswitch:admin` | [how-to/cookbook/kill-switch-drill](/zh/how-to/cookbook/kill-switch-drill/) |
+| 紧急关停开关 | `/killswitch` | 紧急停止、双人恢复和 guardian 遏制 | `governance:killswitch:admin` | [how-to/cookbook/kill-switch-drill](/zh/how-to/cookbook/kill-switch-drill/) |
 | 权限 | `/permissions` | 身份、角色和批准 | `governance:identity:read` | [reference/modules/vi-governance](/zh/reference/modules/vi-governance/) |
-| 例行策略 · **[Engineer](https://olivares.ai/pricing)** | `/routine-policies` | Claude Code 例行任务的周期下限、并发上限、批准要求和 cron allowlist。 | `governance:routine:read` | [reference/modules/vi-governance](/zh/reference/modules/vi-governance/) |
+| 例行任务策略 · **[Engineer](https://olivares.ai/pricing)** | `/routine-policies` | Claude Code 例程的执行间隔下限、并发上限、审批要求、cron 允许列表和被阻止的环境 | `governance:routine:read` | [reference/modules/vi-governance](/zh/reference/modules/vi-governance/) |
 | 安全 · **[Engineer](https://olivares.ai/pricing)** | `/security` | 护栏、取证和异常 | `security:finding:read` | reference/modules/ix-security (Olivares AI Engineer) |
 
 ### 交付
@@ -142,12 +142,12 @@ description: >-
 |---|---|---|---|---|
 | 采用情况 · **[Business](https://olivares.ai/pricing)** | `/adoption` | 生产力、接受率和模型组合 | `adoption:metrics:read` | reference/modules/claudeadoption (Olivares AI Business) |
 | 供应链 | `/attestation` | 发布证明：SLSA、SBOM、VEX 和 Scorecard | `observability:attestation:read` | [how-to/verify-a-release](/zh/how-to/verify-a-release/) |
-| 审计账本 | `/audit` | 可检测篡改的证据账本 | `audit:read` | reference/modules/ix-security (Olivares AI Engineer) |
+| 账本 | `/audit` | 可检测篡改的证据账本 | `audit:read` | reference/modules/ix-security (Olivares AI Engineer) |
 | 仪表板 · **[Business](https://olivares.ai/pricing)** | `/dashboards` | 管理层 KPI 和报告 | `tenant:admin` | reference/modules/xxi-executive-dashboards (Olivares AI Business) |
 | 评估 · **[Engineer](https://olivares.ai/pricing)** | `/evals` | 质量、评估和回归 | `evals:run:read` | reference/modules/xii-evals (Olivares AI Engineer) |
-| 健康与 SLA · **[Engineer](https://olivares.ai/pricing)** | `/health` | Agent 和 MCP 的运行时间及 SLA | `health:status:read` | reference/modules/xxii-health (Olivares AI Engineer) |
+| 健康 · **[Engineer](https://olivares.ai/pricing)** | `/health` | Agent 和 MCP 的运行时间及 SLA | `health:status:read` | reference/modules/xxii-health (Olivares AI Engineer) |
 | 可观测性 · **[Engineer](https://olivares.ai/pricing)** | `/observability` | 按标准查看摄取健康状况和追踪下钻 | `health:status:read` | reference/modules/observability (Olivares AI Engineer) |
-| 运维 | `/operations` | 主机、它的磁盘、正在运行的会话及其用量，按 24 小时、7 天或 30 天查看。 | `health:status:read` | [reference/console](/zh/reference/console/) |
+| 运维 | `/operations` | 主机、它的磁盘、正在运行的会话及其用量，按 24 小时、7 天或 30 天查看。 | `health:read` | [reference/console](/zh/reference/console/) |
 | 覆盖范围 · **[Engineer](https://olivares.ai/pricing)** | `/reach` | 查看每个工具可以访问哪些目标，以及哪些正在等待批准。 | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
 | 保留策略 · **[Business](https://olivares.ai/pricing)** | `/retention` | 每类记录的保留期限、执行保留的清理以及已封存的证书 | `compliance:retention:read` | reference/modules/xiii-compliance (Olivares AI Business) |
 | 预算 · **[Business](https://olivares.ai/pricing)** | `/stored-budgets` | 针对每个已保存限额的消耗情况。预留容量计入限额。 | `finops:budget:read` | reference/modules/xi-finops (Olivares AI Business) |
@@ -157,12 +157,12 @@ description: >-
 
 | 屏幕 | 路径 | 用途 | 需要 | 参考 |
 |---|---|---|---|---|
-| API Playground | `/api-playground` | 交互式探索和测试服务器的 API | `tenant:admin` | [reference/modules/xix-api-manage-as-code](/zh/reference/modules/xix-api-manage-as-code/) |
+| API 调试台 | `/api-playground` | 交互式探索和测试服务器的 API | `tenant:admin` | [reference/modules/xix-api-manage-as-code](/zh/reference/modules/xix-api-manage-as-code/) |
 | 备份 | `/backups` | 加密的服务器备份：创建、计划、下载和恢复 | `system:admin` | [how-to/backup-and-restore](/zh/how-to/backup-and-restore/) |
 | 管理 | `/console` | 用户、SSO/IdP、工作区、智能体组、角色、密钥、连接器、API 密钥以及此安装的许可证 | `tenant:admin` | [reference/modules/xx-multi-tenancy](/zh/reference/modules/xx-multi-tenancy/) |
 | 源差异 · **[Engineer](https://olivares.ai/pricing)** | `/console/sources/diff` | 逐个文件比较已连接 Git 仓库的基准修订与 head 修订 | `system:admin` | [reference/console](/zh/reference/console/) |
 | 日志 | `/logs` | 实时引擎日志流，可按级别和模块过滤，并支持搜索和暂停。 | `system:admin` | [how-to/troubleshooting](/zh/how-to/troubleshooting/) |
-| 设置向导 | `/onboarding` | 分步部署配置 | `system:admin` | [start/quickstart](/zh/start/quickstart/) |
+| 初始设置 | `/onboarding` | 分步部署配置 | `system:admin` | [start/quickstart](/zh/start/quickstart/) |
 | 更新 | `/updates` | 此引擎正在运行的版本、其通道中最新的已签名版本，以及安装它的一个操作 | `system:admin` | [how-to/upgrade-and-rollback](/zh/how-to/upgrade-and-rollback/) |
 | 保险库 | `/vault` | 您的密码、笔记和验证码 | `tenant:read` | [reference/console](/zh/reference/console/) |
 

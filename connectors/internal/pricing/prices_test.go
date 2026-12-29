@@ -80,6 +80,22 @@ func TestClaudePricingForFallbackBeyondDataset(t *testing.T) {
 	}
 }
 
+// TestDatasetCorrectionsAreStillNeeded: a correction answers instead of the dataset only
+// while the dataset states another price. A module bump that brings the right one fails here
+// until the row is removed.
+func TestDatasetCorrectionsAreStillNeeded(t *testing.T) {
+	for provider, rows := range datasetCorrections {
+		for id, want := range rows {
+			if got, ok := For(provider, id); !ok || got != want {
+				t.Errorf("%s/%s = %+v, %v; want %+v", provider, id, got, ok, want)
+			}
+			if raw, ok := fromDataset(provider, id); ok && raw.InputPerMTokUSD == want.InputPerMTokUSD && raw.OutputPerMTokUSD == want.OutputPerMTokUSD && raw.CacheReadPerMTokUSD == want.CacheReadPerMTokUSD {
+				t.Errorf("%s/%s: the dataset has this price now; remove the correction", provider, id)
+			}
+		}
+	}
+}
+
 // TestForDoesNotGuess guards the never-guess rule at the dataset boundary: an
 // unknown model, an empty id and an unknown or empty provider stay unpriced.
 func TestForDoesNotGuess(t *testing.T) {

@@ -15,8 +15,8 @@ lokalen PEP.
 Diese Seite ist der **Konnektor- und PEP-Hook-Pfad**. Um die offizielle CLI zu
 installieren oder zu verifizieren, eine Probe-Quittung aufzuzeichnen und eine
 gesteuerte Session zu starten oder zu stoppen, verwenden Sie
-[Die Grok-CLI installieren](/how-to/install-grok-cli/). Der Betriebspfad ist
-[Eine Anbieter-Session betreiben](/how-to/operate-provider-sessions/)
+[Die Grok-CLI installieren](/de/how-to/install-grok-cli/). Der Betriebspfad ist
+[Eine Anbieter-Session betreiben](/de/how-to/operate-provider-sessions/)
 (`OLIVARES_SESSION_RUNTIME_GROK_BIN` als explizite Auswahl; sonst die neueste verifizierte verwaltete
 Installation, danach `grok` im `PATH` der Engine, plus ein Anbieterprofil). Kompatibilität mit einem authentifizierten
 offiziellen Grok-Konto wird dort nicht behauptet.
@@ -38,16 +38,16 @@ offiziellen Grok-Konto wird dort nicht behauptet.
 Geben Sie für diese Quelle keinen xAI-Key ein. Sie hat kein Secret-Feld und führt keine
 Inference-API-Aufrufe aus.
 
-1. Öffnen Sie **Administration** (`/console`) und wählen Sie den Tab **Connectors**.
+1. Öffnen Sie **Verwaltung** (`/console`) und wählen Sie den Tab **Anbindungen**.
 2. Fügen Sie eine Quelle vom Typ `grok` mit dem Namen `grok-demo` — oder einem stabilen
    Hostnamen —, dem Tenant, einem Batch-Intervall und aktiviertem Status hinzu. `60` Sekunden
    machen Haltungsänderungen in einem Pilotbetrieb sichtbar, ohne lokale Dateizugriffe in eine
    kontinuierliche Schleife zu verwandeln.
-3. Speichern Sie die Quelle, wählen Sie **Test** und laden Sie das Roster neu. Die Zeile bestätigt
+3. Speichern Sie die Quelle, wählen Sie **Verbindung testen** und laden Sie das Roster neu. Die Zeile bestätigt
    den Roster-Eintrag; erst das nächste `Gather` liest die Dateien und gibt Findings aus.
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Konfigurieren Sie, wer Zugang erhält und was verwaltet werden darf: Onboarding von Benutzern, Anbindung von SSO sowie Gestaltung von Arbeitsbereichen und Agent-Gruppen.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Konfigurieren Sie, wer Zugang erhält und was verwaltet werden darf: Onboarding von Benutzern, Anbindung von SSO sowie Gestaltung von Arbeitsbereichen und Agent-Gruppen.">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Der Tab der Konnektoren: die Konnektoren von Claude Code, Codex und Grok Build, jeder mit Modus und Status, über der Liste der unterstützten Konnektoren.">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Der Tab der Konnektoren: die Konnektoren von Claude Code, Codex und Grok Build, jeder mit Modus und Status, über der Liste der unterstützten Konnektoren.">
 
 ## Grok Build konfigurieren
 
@@ -76,7 +76,7 @@ den Netzwerkzugriff gemäß der dokumentierten Linux-Garantie. Derselbe Wert in
 können die Konfiguration beeinflussen, während `requirements.toml` die einschränkende Ebene ist.
 
 Um MCP einzuschränken, deklarieren Sie in `requirements.toml` nur die Tabellen
-`[mcp_servers.<nombre-aprobado>]`, welche die Flotte verwenden darf. Olivares AI inventarisiert die
+`[mcp_servers.<freigegebener-Name>]`, welche die Flotte verwenden darf. Olivares AI inventarisiert die
 Namen, nicht die Befehle, URLs oder Zugangsdaten in diesen Tabellen. Eine fehlende Datei, eine
 nicht lesbare Datei und eine vorhandene Datei ohne `[mcp_servers]` erzeugen unterschiedliche
 Zustände; „nicht gemessen“ wird nie als „keine“ angezeigt.
@@ -132,12 +132,12 @@ Die Erfassung reduziert Traces auf Zuordnung, Span-Namen und `session_id`; Inhal
 gespeichert. In dieser Version gibt der nächste Poll ein aggregiertes Finding mit Span-, Session-
 und Drop-Zahlen aus. Verwenden Sie den Hook für Timeline und Tool-bezogene Kontrolle.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Step-up-Authentifizierung erforderlich: AAL3 (Hardware, phishing-resistent)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Der Dialog zum Bearbeiten eines Konnektors: eine Änderung verlangt einen Passkey oder einen Sicherheitsschlüssel.">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Der Dialog zum Bearbeiten eines Konnektors: eine Änderung verlangt einen Passkey oder einen Sicherheitsschlüssel.">
 
 ## CLI-Nutzung
 
-Die folgenden Beispiele wurden am 30. August 2026 mit dem Worktree-Binary ausgeführt. Allgemeine
+Die folgenden Beispiele wurden am 30. August 2026 ausgeführt. Allgemeine
 Startmeldungen wurden ausgelassen.
 
 ### Lokale Quelle registrieren
@@ -182,7 +182,7 @@ sudo -u olivares olivares sources set \
 
 ### Konnektivitätstest und tatsächliches Lesen der Dateien
 
-Die reproduzierbare Messung auf dem Screenshot-Host am 30. August 2026 ergab folgendes Ergebnis:
+Der Befehl und sein Ergebnis, gemessen am 30. August 2026 auf einem Testserver:
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -232,20 +232,20 @@ stderr, statt Enforcement zu behaupten.
 
 | Ort | Anzeige | Betriebseinschränkung |
 |---|---|---|
-| **Administration > Connectors** (`/console`) | `grok`-Roster, konfigurierte Pfade, Intervall, Modus sowie Test/Save/Reload-Aktionen. | Der Test öffnet und schließt den Connector; er liest die TOML-Dateien nicht. |
-| **Health > Connectors** (`/health`) | Quellenstatus, Meldung, Trend und letzter Poll. | Prozesszustand beweist nicht, dass eine fehlende Datei unter Governance steht. |
-| **Observability > Ingestion** (`/observability`) | Von `olivares.grok` ausgegebene Findings, erster/letzter Datensatz und bei Aktivierung aggregierte OTLP-Aktivität. | Prozessweite Zähler seit dem Start; sie werden zurückgesetzt und sind nicht Tenant-spezifisch. |
-| **Security** (`/security`) | Beobachtetes und durchgesetztes Sandbox-Profil, MCP-Namen, Vorhandensein/Gültigkeit der Anforderungen, Managed-Settings-Kompatibilität und deaktivierte Hook-Namen. | „Nicht lesbar“ bleibt unbekannt und wird nicht zu abwesend. |
-| **Sessions** (`/sessions`) | Session, Aktion, Identität, Berechtigungsmodus, letzte Aktivität und Haltung `enforced` oder `observed`. | Erfordert Hook-Events. Lokales Inventar erzeugt keine Session. |
-| **Audit** (`/audit`) | Zuordenbare PEP-Entscheidungen und verkettete Evidenz. | Existiert nur für Aufrufe, die den PEP erreichten; ein deaktivierter Hook hinterlässt eine Lücke. |
+| **Verwaltung > Anbindungen** (`/console`) | `grok`-Roster, konfigurierte Pfade, Intervall, Modus sowie Test/Save/Reload-Aktionen. | Der Test öffnet und schließt den Connector; er liest die TOML-Dateien nicht. |
+| **Zustand > Konnektoren** (`/health`) | Quellenstatus, Meldung, Trend und letzter Poll. | Prozesszustand beweist nicht, dass eine fehlende Datei unter Governance steht. |
+| **Beobachtbarkeit > Erfassungszustand** (`/observability`) | Von `olivares.grok` ausgegebene Findings, erster/letzter Datensatz und bei Aktivierung aggregierte OTLP-Aktivität. | Prozessweite Zähler seit dem Start; sie werden zurückgesetzt und sind nicht Tenant-spezifisch. |
+| **Sicherheit** (`/security`) | Beobachtetes und durchgesetztes Sandbox-Profil, MCP-Namen, Vorhandensein/Gültigkeit der Anforderungen, Managed-Settings-Kompatibilität und deaktivierte Hook-Namen. | „Nicht lesbar“ bleibt unbekannt und wird nicht zu abwesend. |
+| **Sitzungen** (`/sessions`) | Session, Aktion, Identität, Berechtigungsmodus, letzte Aktivität und Haltung `enforced` oder `observed`. | Erfordert Hook-Events. Lokales Inventar erzeugt keine Session. |
+| **Audit-Hauptbuch** (`/audit`) | Zuordenbare PEP-Entscheidungen und verkettete Evidenz. | Existiert nur für Aufrufe, die den PEP erreichten; ein deaktivierter Hook hinterlässt eine Lücke. |
 
 Erwarten Sie keinen Modellkatalog, keine xAI-Ausgaben und keine Prompts: Diese Quelle verwendet
 die xAI API nicht, und der OTLP-Receiver verwirft Inhalte.
 
-<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Standardbasierte Erfassungszustände und Hauptbuch-korrelierte Trace-Detailanalyse. Die Kennzahlen gelten engine-weit (prozessglobal), nicht pro Mandant; Standards sind auf die Versionen und Reifegrade festgelegt, die die zuständigen Gremien deklarieren.">
-<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Standardbasierte Erfassungszustände und Hauptbuch-korrelierte Trace-Detailanalyse. Die Kennzahlen gelten engine-weit (prozessglobal), nicht pro Mandant; Standards sind auf die Versionen und Reifegrade festgelegt, die die zuständigen Gremien deklarieren.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Befunde der Schutzleitplanken, die Durchsetzungslage, die Anomalie-Warteschlange und manipulationssichere Vorfallforensik. Die Ebene ist standardmäßig detektivisch. Sie zeichnet auf, sie blockiert nicht von sich aus, sofern die Durchsetzung nicht aktiviert und gesteuert ist.">
+<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="Datensätze nach Quelle: wie viele Datensätze jeder Konnektor gesendet hat, nach Signal.">
+<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="Datensätze nach Quelle: wie viele Datensätze jeder Konnektor gesendet hat, nach Signal.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Sicherheit: was jede Sitzung begrenzt, die aktiven Stopps und die Prüfungen, während Agenten arbeiten.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Sicherheit: was jede Sitzung begrenzt, die aktiven Stopps und die Prüfungen, während Agenten arbeiten.">
 
 ## Produktionseinsatz
 

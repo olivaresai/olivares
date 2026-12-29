@@ -388,7 +388,9 @@ func dbInitCmd() *cobra.Command {
 			"  • optionally a SEPARATE owner role (--owner-role) that owns the schema and runs DDL, so\n" +
 			"    the app role becomes a non-owner with only DML grants (ALTER DEFAULT PRIVILEGES) — the\n" +
 			"    least-privilege split that makes --owner-dsn worthwhile;\n" +
-			"  • optionally the cross-tenant admin role (--admin-role, NOSUPERUSER BYPASSRLS) for --admin-dsn;\n" +
+			"  • with --admin-role, the cross-tenant admin role (NOSUPERUSER BYPASSRLS) for --admin-dsn. The\n" +
+			"    server needs it at every start to list the tenants, unless the tenant inventory is installed\n" +
+			"    (--install-directory-inventory), and the console backup reads with it;\n" +
 			"  • the application database, owned by the owner role.\n\n" +
 			"It then reconnects as each provisioned role to verify the engine will accept it. Use\n" +
 			"--print-sql to preview the exact statements (passwords redacted) without connecting.\n\n" +
@@ -403,10 +405,11 @@ func dbInitCmd() *cobra.Command {
 		Example: `  # Preview the SQL without connecting
   olivares db init --print-sql --app-password-file /run/secrets/app-pw
 
-  # Provision with the least-privilege owner/app split
+  # Provision with the least-privilege owner/app split and the role for --admin-dsn
   olivares db init --superuser-dsn "postgres://postgres@db:5432/postgres" \
     --app-role olivares_app --app-password-file /run/secrets/app-pw \
-    --owner-role olivares_owner --owner-password-file /run/secrets/owner-pw`,
+    --owner-role olivares_owner --owner-password-file /run/secrets/owner-pw \
+    --admin-role olivares_admin --admin-password-file /run/secrets/admin-pw`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -539,7 +542,7 @@ func dbInitCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ownerRole, "owner-role", "", "SEPARATE owner role that owns the schema and runs DDL (enables the least-privilege split). Empty = the app role owns the schema; with --data-dir a separate owner is generated unless this is passed empty. Use on a FRESH database; adopting the split on an existing single-role db needs a manual REASSIGN OWNED first (see deploy/postgres/README.md)")
 	cmd.Flags().StringVar(&ownerPassword, "owner-password", "", "owner role password (prefer --owner-password-file)")
 	cmd.Flags().StringVar(&ownerPwFile, "owner-password-file", "", "read the owner role password from a file, or - for stdin")
-	cmd.Flags().StringVar(&adminRole, "admin-role", "", "cross-tenant admin role for --admin-dsn (NOSUPERUSER BYPASSRLS). Empty = not provisioned; with --data-dir on a new installation a name is generated when the superuser DSN can create it")
+	cmd.Flags().StringVar(&adminRole, "admin-role", "", "cross-tenant admin role for --admin-dsn (NOSUPERUSER BYPASSRLS), which the server needs at every start to list the tenants unless the tenant inventory is installed. Empty = not provisioned; with --data-dir on a new installation a name is generated when the superuser DSN can create it")
 	cmd.Flags().StringVar(&adminPassword, "admin-password", "", "admin role password (prefer --admin-password-file)")
 	cmd.Flags().StringVar(&adminPwFile, "admin-password-file", "", "read the admin role password from a file, or - for stdin")
 	cmd.Flags().BoolVar(&printSQL, "print-sql", false, "print the provisioning SQL (passwords redacted) and exit, without connecting")
@@ -630,6 +633,10 @@ func renderDBInitPreview(cmd *cobra.Command, spec store.PgProvisionSpec, steps [
 func renderDBInitResult(cmd *cobra.Command, spec store.PgProvisionSpec, res store.PgProvisionResult, dataDir string) error {
 	return renderOut(cmd, func(out io.Writer) error {
 		printInitResult(out, spec, res, dataDir)
+		if dataDir == "" && spec.Admin == nil && !spec.InstallDirectoryInventory {
+			// On stderr: scripts read stdout, which stays as it was.
+			fmt.Fprintln(cmd.ErrOrStderr(), dbInitNoAdminRoleLine)
+		}
 		return nil
 	}, newDBInitResult(spec, res))
 }
@@ -644,6 +651,10 @@ func printSteps(out io.Writer, steps []store.PgProvisionStep) {
 // dbInitInventoryInstalledLine is what db init says when it installed the tenant
 // inventory on the database it provisioned.
 const dbInitInventoryInstalledLine = "Tenant inventory installed and attested: the jobs that cover every tenant run without an administration role"
+
+// dbInitNoAdminRoleLine closes a db init that provisioned no admin role: the first start is where
+// its absence shows otherwise.
+const dbInitNoAdminRoleLine = "No admin role was provisioned. The server will ask for --admin-dsn at its start, unless the tenant inventory is installed: to add the role, run db init again with --admin-role."
 
 func printInitResult(out io.Writer, spec store.PgProvisionSpec, res store.PgProvisionResult, dataDir string) {
 	if spec.InstallDirectoryInventory {

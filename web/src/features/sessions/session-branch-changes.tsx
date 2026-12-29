@@ -12,7 +12,7 @@
 // shows that folder's uncommitted changes against its last commit
 // (modules/sessions/run_folder_diff.go).
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
@@ -45,6 +45,7 @@ import { useAuth } from '@/lib/auth/context'
 import { useKeptForm } from '@/lib/kept-text'
 import { cn } from '@/lib/utils'
 import { useReviewed } from '@/stores/reviewed'
+import { FileInPlace, FileLines } from './file-in-place'
 import { isLiveRun } from './provenance'
 import { reviewCommentText } from './review-comment'
 import './i18n'
@@ -77,19 +78,58 @@ function linesOf(text: string): string[] {
   return lines
 }
 
+/** The file of a list whose diff a person reads: under its row, or large, over the thread.
+ * The large view closes to where it was opened from: the row, or the list alone. `place` is
+ * the line a comment is about, picked by clicking its number in the large view or typed in
+ * its form; it starts over with each file. */
+export function useOpenFile() {
+  const [open, setOpen] = useState<string | null>(null)
+  const [unfolded, setUnfolded] = useState(false)
+  const [large, setLarge] = useState(false)
+  const [place, setPlace] = useState<CommentPlace>(NO_PLACE)
+  const show = (path: string | null) => {
+    setOpen(path)
+    setPlace(NO_PLACE)
+  }
+  return {
+    open,
+    large,
+    /** The file open under its row; null for none, and while it is read large. */
+    inPlace: unfolded && !large ? open : null,
+    place,
+    setPlace,
+    /** Shows another file where the last one was. */
+    pick: show,
+    /** Opens a file under its row, or folds it. */
+    toggle: (path: string) => {
+      const folds = unfolded && open === path
+      show(folds ? null : path)
+      setUnfolded(!folds)
+      setLarge(false)
+    },
+    enlarge: (path: string) => {
+      show(path)
+      setLarge(true)
+    },
+    shrink: () => {
+      setLarge(false)
+      if (!unfolded) show(null)
+    },
+    close: () => {
+      show(null)
+      setUnfolded(false)
+      setLarge(false)
+    },
+  }
+}
+
 export function SessionBranchChanges({ run }: { run: RunDTO }) {
   const { t } = useTranslation('sessions')
   const { activeTenant, can } = useAuth()
   const canReadFiles =
     !run.workspace_ref || can('sessions:workspace-content:read')
-  const [open, setOpen] = useState<string | null>(null)
-  // The line a comment is about: picked by clicking its number in the diff, or typed in
-  // the comment form. It starts over with each file.
-  const [place, setPlace] = useState<CommentPlace>(NO_PLACE)
-  const openFile = (path: string | null) => {
-    setOpen(path)
-    setPlace(NO_PLACE)
-  }
+  const reading = useOpenFile()
+  const { open, place, setPlace } = reading
   const working = run.state === 'running' || run.state === 'idle'
   // A session with no worktree of its own works in its Git folder: the engine compares
   // the folder as it is now with its last commit, and the view says so in those words.
@@ -162,6 +202,33 @@ export function SessionBranchChanges({ run }: { run: RunDTO }) {
     revision(open) ??
       `length:${file.data?.original.length ?? ''}:${file.data?.modified.length ?? ''}`,
   )
+  const editor =
+    open !== null && run.workspace_path && file.data && !file.data.binary ? (
+      <OpenInEditor
+        root={run.workspace_path}
+        file={open}
+        line={firstChangedLine(file.data.original, file.data.modified)}
+      />
+    ) : null
+  // What the open file says before its lines, under its row and in the large view alike.
+  const unread = file.isPending ? (
+    <p className="text-caption text-muted-foreground">
+      {t('branchChanges.loading')}
+    </p>
+  ) : file.isError ? (
+    <p className="text-caption text-danger">{t('branchChanges.error')}</p>
+  ) : file.data.binary ? (
+    <p className="text-caption text-muted-foreground">
+      {t('branchChanges.binary')}
+    </p>
+  ) : null
+  const cut = file.data?.truncated ? (
+    <p className="text-caption text-muted-foreground">
+      {folder
+        ? t('branchChanges.folder.fileTruncated')
+        : t('branchChanges.fileTruncated')}
+    </p>
+  ) : null
 
   return (
     <section
@@ -189,80 +256,57 @@ export function SessionBranchChanges({ run }: { run: RunDTO }) {
           </p>
         ) : null}
       </div>
-      {open !== null ? (
-        <DiffDialog title={open} onClose={() => openFile(null)}>
+      {open !== null && reading.large ? (
+        <DiffDialog title={open} onClose={reading.shrink}>
           <FilePicker
             files={data?.files ?? []}
             value={open}
-            onValue={openFile}
+            onValue={reading.pick}
           />
           <Button
             variant="ghost"
             size="sm"
             className="self-start"
-            onClick={() => openFile(null)}
+            onClick={reading.close}
             offlineOk
           >
             <ArrowLeft className="size-3.5" />
             {folder ? t('changes.back') : t('branchChanges.back')}
           </Button>
           <PathText value={open} wrap />
-          {run.workspace_path && file.data && !file.data.binary ? (
-            <OpenInEditor
-              root={run.workspace_path}
-              file={open}
-              line={firstChangedLine(file.data.original, file.data.modified)}
-            />
-          ) : null}
-          {file.isPending ? (
-            <p className="text-caption text-muted-foreground">
-              {t('branchChanges.loading')}
-            </p>
-          ) : file.isError ? (
-            <p className="text-caption text-danger">
-              {t('branchChanges.error')}
-            </p>
-          ) : file.data.binary ? (
-            <p className="text-caption text-muted-foreground">
-              {t('branchChanges.binary')}
-            </p>
-          ) : (
-            <>
-              <label className="flex items-center gap-2 text-caption">
-                <Checkbox
-                  checked={reviewed}
-                  onCheckedChange={(checked) => setReviewed(checked === true)}
+          {editor}
+          {unread ??
+            (file.data ? (
+              <>
+                <label className="flex items-center gap-2 text-caption">
+                  <Checkbox
+                    checked={reviewed}
+                    onCheckedChange={(checked) => setReviewed(checked === true)}
+                  />
+                  {t('shared:diff.reviewed')}
+                </label>
+                <CodeDiff
+                  original={file.data.original}
+                  modified={file.data.modified}
+                  language="text"
+                  originalLabel={sides?.original ?? t('branchChanges.original')}
+                  modifiedLabel={sides?.modified ?? t('branchChanges.modified')}
+                  onLineClick={(side, line) =>
+                    setPlace({ side, line: String(line) })
+                  }
                 />
-                {t('shared:diff.reviewed')}
-              </label>
-              <CodeDiff
-                original={file.data.original}
-                modified={file.data.modified}
-                language="text"
-                originalLabel={sides?.original ?? t('branchChanges.original')}
-                modifiedLabel={sides?.modified ?? t('branchChanges.modified')}
-                onLineClick={(side, line) =>
-                  setPlace({ side, line: String(line) })
-                }
-              />
-              {file.data.truncated ? (
-                <p className="text-caption text-muted-foreground">
-                  {folder
-                    ? t('branchChanges.folder.fileTruncated')
-                    : t('branchChanges.fileTruncated')}
-                </p>
-              ) : null}
-              <LineCommentForm
-                run={run}
-                path={open}
-                original={file.data.original}
-                modified={file.data.modified}
-                place={place}
-                onPlace={setPlace}
-                comparison={sides}
-              />
-            </>
-          )}
+                {cut}
+                <LineCommentForm
+                  run={run}
+                  path={open}
+                  original={file.data.original}
+                  modified={file.data.modified}
+                  place={place}
+                  onPlace={setPlace}
+                  comparison={sides}
+                />
+              </>
+            ) : null)}
         </DiffDialog>
       ) : null}
       {diff.isPending ? (
@@ -284,9 +328,31 @@ export function SessionBranchChanges({ run }: { run: RunDTO }) {
       ) : (
         <ChangedFileList
           files={data!.files}
-          hidden={open !== null}
+          hidden={reading.large}
           testId="branch-changes-list"
-          onOpen={canReadFiles ? openFile : undefined}
+          onOpen={canReadFiles ? reading.toggle : undefined}
+          open={reading.inPlace}
+          detail={
+            <FileInPlace
+              reviewed={file.data && !file.data.binary ? reviewed : undefined}
+              onReviewed={setReviewed}
+              editor={editor}
+              onEnlarge={() => open !== null && reading.enlarge(open)}
+            >
+              {unread ??
+                (open !== null && file.data ? (
+                  <>
+                    <FileLines
+                      label={t('git.hunks', { path: open })}
+                      original={file.data.original}
+                      modified={file.data.modified}
+                      onEnlarge={() => reading.enlarge(open)}
+                    />
+                    {cut}
+                  </>
+                ) : null)}
+            </FileInPlace>
+          }
           trailing={(f) => (
             <>
               <ReviewedMark
@@ -306,7 +372,10 @@ export function SessionBranchChanges({ run }: { run: RunDTO }) {
         />
       )}
       {canReadFiles && data && reason === null && !diff.isError ? (
-        <ViewDiffButton files={data.files} onOpen={openFile} />
+        <ViewDiffButton
+          files={data.files}
+          onOpen={(first) => reading.enlarge(open ?? first)}
+        />
       ) : null}
     </section>
   )
@@ -386,12 +455,15 @@ interface ListedFile {
  * The changed files of one scope as one boxed list, named with their count: a row per file
  * with its kind's icon, its path cut in the middle, its line counts and what the caller
  * adds at the end (the reviewed mark, a status, a time). The row is one button, so one
- * tab stop, and Enter or a click opens the file's diff. `foot` says the list was cut; it
- * sits under the list, not in it.
+ * tab stop, and Enter or a click opens the file: under its row where the list says which one
+ * is `open` (null for none) and what is in it (`detail`), elsewhere where the list leaves
+ * both out. `foot` says the list was cut; it sits under the list, not in it.
  */
 export function ChangedFileList<F extends ListedFile>({
   files,
   onOpen,
+  open,
+  detail,
   trailing,
   foot,
   hidden,
@@ -399,12 +471,16 @@ export function ChangedFileList<F extends ListedFile>({
 }: {
   files: F[]
   onOpen?: (path: string) => void
+  open?: string | null
+  detail?: ReactNode
   trailing?: (file: F) => ReactNode
   foot?: string | null
   hidden?: boolean
   testId: string
 }) {
   const { t } = useTranslation('sessions')
+  const detailId = useId()
+  const folds = open !== undefined
   return (
     <div hidden={hidden} className="flex flex-col gap-1.5">
       <BoxedList
@@ -413,6 +489,8 @@ export function ChangedFileList<F extends ListedFile>({
         data-testid={testId}
       >
         {files.map((f) => {
+          const unfolded = folds && open === f.path
+          const Chevron = unfolded ? ChevronDown : ChevronRight
           const content = (
             <>
               <FileTypeIcon
@@ -423,21 +501,41 @@ export function ChangedFileList<F extends ListedFile>({
                   accessible names separated word for word. */}
               <PathText value={f.path} copy={false} className="flex-1" />{' '}
               <LineCounts file={f} /> {trailing?.(f)}
+              {folds && onOpen ? (
+                <Chevron
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-text-3"
+                />
+              ) : null}
             </>
           )
           return onOpen ? (
-            <BoxedListRow key={f.path} role="listitem" interactive>
+            <BoxedListRow
+              key={f.path}
+              role="listitem"
+              interactive={!unfolded}
+              className={unfolded ? 'flex-wrap gap-y-2' : undefined}
+            >
               <button
                 type="button"
                 onClick={() => onOpen(f.path)}
+                aria-expanded={folds ? unfolded : undefined}
+                aria-controls={unfolded ? detailId : undefined}
                 className={cn(
                   'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-ctl text-left outline-none',
-                  "after:absolute after:inset-0 after:content-['']",
+                  // Folded, the whole row is the button; open, its first line is.
+                  !unfolded &&
+                    "after:absolute after:inset-0 after:content-['']",
                   'focus-ring',
                 )}
               >
                 {content}
               </button>
+              {unfolded ? (
+                <div id={detailId} className="min-w-0 basis-full">
+                  {detail}
+                </div>
+              ) : null}
             </BoxedListRow>
           ) : (
             <BoxedListRow key={f.path} role="listitem">

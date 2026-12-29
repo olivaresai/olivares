@@ -85,35 +85,35 @@ Community отвечает на его адрес, называя редакци
 
 | Экран | Путь | Назначение | Требуется | Справка |
 |---|---|---|---|---|
-| Настроенные ресурсы | `/estate` | Что вы настроили и как части зависят друг от друга, включая рабочие элементы. | `tenant:admin` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
-| Обнаруженные ресурсы · **[Engineer](https://olivares.ai/pricing)** | `/inventory` | Агенты, MCP-серверы и модели, замеченные коннекторами, и когда каждый из них был виден в последний раз. | `inventory:catalog:read` | reference/modules/i-inventory (Olivares AI Engineer) |
+| Ресурсы | `/estate` | Что вы настроили и как части зависят друг от друга, включая рабочие элементы. | `tenant:admin` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
+| Инвентаризация · **[Engineer](https://olivares.ai/pricing)** | `/inventory` | Агенты, MCP-серверы и модели, замеченные коннекторами, и когда каждый из них был виден в последний раз. | `inventory:catalog:read` | reference/modules/i-inventory (Olivares AI Engineer) |
 | Рабочая область | `/workspace` | Агенты, сессии, ресурсы и активность в пределах одной рабочей области | `sessions:workspace:read` | [reference/modules/xx-multi-tenancy](/ru/reference/modules/xx-multi-tenancy/) |
 
 ### ИИ
 
 | Экран | Путь | Назначение | Требуется | Справка |
 |---|---|---|---|---|
-| Инструменты агентов | `/agent-tools` | Учётные записи, с которыми работают сессии; устанавливают и подключают инструменты администраторы развёртывания | `sessions:account:read` | [how-to/add-a-provider](/ru/how-to/add-a-provider/) |
+| Инструменты ИИ | `/agent-tools` | Учётные записи, с которыми работают сессии; устанавливают и подключают инструменты администраторы развёртывания | `sessions:account:read` | [how-to/add-a-provider](/ru/how-to/add-a-provider/) |
 | Управление сессиями | `/agentops` | Запускайте сессии и следите за работой каждой, включая те, что находит Olivares | `sessions:run:read` | [how-to/run-claude-code-with-olivares](/ru/how-to/run-claude-code-with-olivares/) |
 | Операции с моделями · **[Engineer](https://olivares.ai/pricing)** | `/model-operations` | Собственные модели, допуск и развёртывания | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
 | Модели · **[Engineer](https://olivares.ai/pricing)** | `/models` | Модели, маршрутизация и управление | `models:catalog:read` | reference/modules/x-models (Olivares AI Engineer) |
-| Платформы · **[Engineer](https://olivares.ai/pricing)** | `/platforms` | Поверхности развёртывания, матрица соответствия и жизненный цикл моделей по платформам | `models:platforms:read` | reference/modules/x-models (Olivares AI Engineer) |
+| Платформы · **[Engineer](https://olivares.ai/pricing)** | `/platforms` | Поверхности платформ провайдеров, матрица соответствия и жизненный цикл моделей по платформам; справочник, а не ваши серверы | `models:platforms:read` | reference/modules/x-models (Olivares AI Engineer) |
 | Аккаунты провайдеров | `/provider-accounts` | Список именованных аккаунтов провайдеров и принятие существующего профиля провайдера как аккаунта | `sessions:account:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Привязки источников | `/provider-bindings` | Связывание настроенных источников с профилями провайдеров | `sessions:profile-binding:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Профили провайдеров | `/provider-profiles` | Регистрация и администрирование домашних каталогов провайдеров, под которыми запускаются сессии, и чтение их конфигурации по запросу | `sessions:profile:write` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Провайдеры | `/providers` | Регистрация API-ключей и конечных точек, с которыми запускаются сессии; их проверка, замена и отзыв | `sessions:provider:read` | [how-to/add-a-provider](/ru/how-to/add-a-provider/) |
-| Ограничения частоты · **[Engineer](https://olivares.ai/pricing)** | `/rate-limits` | Инвентарь ограничений частоты Anthropic (только чтение) | `models:ratelimits:read` | reference/modules/x-models (Olivares AI Engineer) |
+| Ограничения частоты запросов · **[Engineer](https://olivares.ai/pricing)** | `/rate-limits` | Инвентарь лимитов Anthropic и их доступность (справочник только для чтения) | `models:ratelimits:read` | reference/modules/x-models (Olivares AI Engineer) |
 | Песочница · **[Engineer](https://olivares.ai/pricing)** | `/sandbox` | Изолированное тестирование и воспроизведение агентов | `sandbox:run:read` | reference/modules/xvii-sandbox (Olivares AI Engineer) |
 | Сессии | `/sessions` | Запускайте сессии и следите за работой каждой, включая те, что находит Olivares | `sessions:live:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Голос · **[Engineer](https://olivares.ai/pricing)** | `/voice` | Голосовые сессии и сессии реального времени | `voice:session:read` | reference/modules/xvi-voice (Olivares AI Engineer) |
-| Шаблоны рабочих областей · **[Engineer](https://olivares.ai/pricing)** | `/workspace-templates` | Повторно используемые снимки конфигурации сессии: hooks, настройки, коннекторы и политики. | `sessions:template:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
+| Шаблоны · **[Engineer](https://olivares.ai/pricing)** | `/workspace-templates` | Повторно используемые снимки конфигурации сессии: hooks, настройки, коннекторы и политики. | `sessions:template:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 
 ### Данные и контекст
 
 | Экран | Путь | Назначение | Требуется | Справка |
 |---|---|---|---|---|
-| Артефакты агентов · **[Engineer](https://olivares.ai/pricing)** | `/agent-artifacts` | Навыки, расширения MCP и файлы инструкций: реестр, состояние и BOM цепочки поставок | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
-| MCP и навыки · **[Engineer](https://olivares.ai/pricing)** | `/capabilities` | Управление серверами MCP, навыками и инструментами | `capabilities:catalog:read` | reference/modules/v-capabilities (Olivares AI Engineer) |
+| Agent Artifacts · **[Engineer](https://olivares.ai/pricing)** | `/agent-artifacts` | Навыки, расширения MCP и файлы инструкций: реестр, состояние и BOM цепочки поставок | `models:registry:read` | reference/modules/xxiii-model-operations (Olivares AI Engineer) |
+| Расширения · **[Engineer](https://olivares.ai/pricing)** | `/capabilities` | Управление серверами MCP, навыками и инструментами | `capabilities:catalog:read` | reference/modules/v-capabilities (Olivares AI Engineer) |
 | Каталог · **[Business](https://olivares.ai/pricing)** | `/catalog` | Курируемые и одобренные агенты и возможности | `catalog:entry:read` | reference/modules/xiv-catalog (Olivares AI Business) |
 | Знания · **[Engineer](https://olivares.ai/pricing)** | `/knowledge` | Базы знаний, RAG и родословная данных | `knowledge:kb:read` | reference/modules/viii-knowledge (Olivares AI Engineer) |
 
@@ -121,7 +121,7 @@ Community отвечает на его адрес, называя редакци
 
 | Экран | Путь | Назначение | Требуется | Справка |
 |---|---|---|---|---|
-| Коммуникации · **[Engineer](https://olivares.ai/pricing)** | `/communications` | Сообщения между людьми и сессиями и каналы, по которым они идут | `sessions:channel:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
+| Каналы · **[Engineer](https://olivares.ai/pricing)** | `/communications` | Сообщения между людьми и сессиями и каналы, по которым они идут | `sessions:channel:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Администрирование каналов · **[Engineer](https://olivares.ai/pricing)** | `/communications/administration` | Управляйте каналами и доступом к ним; это никогда не даёт права читать их сообщения | `sessions:channel:admin` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Передачи · **[Engineer](https://olivares.ai/pricing)** | `/communications/handoffs` | Работа, которую другие предлагают передать вам: прочитайте её, затем примите или отклоните | `sessions:delivery:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
 | Ящик коммуникаций · **[Engineer](https://olivares.ai/pricing)** | `/communications/inbox` | Сообщения, отправленные вам: откройте каждое и подтвердите его | `sessions:delivery:read` | [reference/modules/ii-sessions](/ru/reference/modules/ii-sessions/) |
@@ -136,7 +136,7 @@ Community отвечает на его адрес, называя редакци
 | Экран | Путь | Назначение | Требуется | Справка |
 |---|---|---|---|---|
 | Оповещения · **[Engineer](https://olivares.ai/pricing)** | `/alerting` | Маршрутизация находок к назначениям и проверка доставок | `notify:route:read` | reference/modules/xv-notify (Olivares AI Engineer) |
-| Webhooks и события · **[Engineer](https://olivares.ai/pricing)** | `/eventing` | Исходящие webhook-подписки, журнал их доставки и очередь недоставленных сообщений. | `eventing:subscription:read` | reference/modules/eventing (Olivares AI Engineer) |
+| Webhooks · **[Engineer](https://olivares.ai/pricing)** | `/eventing` | Исходящие webhook-подписки, журнал перехваченных событий, доставки и очередь недоставленных сообщений | `eventing:subscription:read` | reference/modules/eventing (Olivares AI Engineer) |
 
 ### Безопасность и идентичность
 
@@ -149,9 +149,9 @@ Community отвечает на его адрес, называя редакци
 | Личности | `/identities` | Личности, группы и привязки агентов за каждым действием, заданные вручную или полученные из каталога. | `governance:identity:read` | [reference/modules/vi-governance](/ru/reference/modules/vi-governance/) |
 | Люди | `/identity` | SSO, SCIM и личности, которые используют ваши агенты | `user:read` | [reference/modules/vi-governance](/ru/reference/modules/vi-governance/) |
 | Прокси инференса · **[Engineer](https://olivares.ai/pricing)** | `/inference-proxy` | Шлюзы прокси, правила DLP исходящего трафика и одобрения устройств | `inferenceproxy:config:read` | reference/modules/inferenceproxy (Olivares AI Engineer) |
-| Аварийный выключатель | `/killswitch` | Экстренная остановка, восстановление двумя людьми и локализация guardian | `governance:killswitch:admin` | [how-to/cookbook/kill-switch-drill](/ru/how-to/cookbook/kill-switch-drill/) |
+| Kill switch | `/killswitch` | Экстренная остановка, восстановление двумя людьми и локализация guardian | `governance:killswitch:admin` | [how-to/cookbook/kill-switch-drill](/ru/how-to/cookbook/kill-switch-drill/) |
 | Разрешения | `/permissions` | Идентичности, роли и одобрения | `governance:identity:read` | [reference/modules/vi-governance](/ru/reference/modules/vi-governance/) |
-| Регулярные политики · **[Engineer](https://olivares.ai/pricing)** | `/routine-policies` | Минимальная периодичность, ограничения параллелизма, требования одобрения и allowlist cron для процедур Claude Code. | `governance:routine:read` | [reference/modules/vi-governance](/ru/reference/modules/vi-governance/) |
+| Политики рутин · **[Engineer](https://olivares.ai/pricing)** | `/routine-policies` | Нижние границы периодичности, лимиты параллелизма, требования согласования, разрешённые cron-выражения и заблокированные окружения для рутин Claude Code | `governance:routine:read` | [reference/modules/vi-governance](/ru/reference/modules/vi-governance/) |
 | Безопасность · **[Engineer](https://olivares.ai/pricing)** | `/security` | Ограничители, расследования и аномалии | `security:finding:read` | reference/modules/ix-security (Olivares AI Engineer) |
 
 ### Поставка
@@ -166,12 +166,12 @@ Community отвечает на его адрес, называя редакци
 |---|---|---|---|---|
 | Внедрение · **[Business](https://olivares.ai/pricing)** | `/adoption` | Продуктивность, принятие результатов и состав моделей | `adoption:metrics:read` | reference/modules/claudeadoption (Olivares AI Business) |
 | Цепочка поставок | `/attestation` | Аттестация релиза: SLSA, SBOM, VEX и Scorecard | `observability:attestation:read` | [how-to/verify-a-release](/ru/how-to/verify-a-release/) |
-| Реестр аудита | `/audit` | Журнал свидетельств с обнаружением подмены | `audit:read` | reference/modules/ix-security (Olivares AI Engineer) |
+| Реестр | `/audit` | Журнал свидетельств с обнаружением подмены | `audit:read` | reference/modules/ix-security (Olivares AI Engineer) |
 | Панели · **[Business](https://olivares.ai/pricing)** | `/dashboards` | KPI руководства и отчётность | `tenant:admin` | reference/modules/xxi-executive-dashboards (Olivares AI Business) |
 | Оценки · **[Engineer](https://olivares.ai/pricing)** | `/evals` | Качество, оценки и регрессии | `evals:run:read` | reference/modules/xii-evals (Olivares AI Engineer) |
-| Здоровье и SLA · **[Engineer](https://olivares.ai/pricing)** | `/health` | Время работы и SLA агентов и MCP | `health:status:read` | reference/modules/xxii-health (Olivares AI Engineer) |
+| Состояние · **[Engineer](https://olivares.ai/pricing)** | `/health` | Время работы и SLA агентов и MCP | `health:status:read` | reference/modules/xxii-health (Olivares AI Engineer) |
 | Наблюдаемость · **[Engineer](https://olivares.ai/pricing)** | `/observability` | Здоровье приёма по стандартам и детализация трассировок | `health:status:read` | reference/modules/observability (Olivares AI Engineer) |
-| Операции | `/operations` | Хост, его диски, активные сессии и их использование за 24 часа, 7 или 30 дней. | `health:status:read` | [reference/console](/ru/reference/console/) |
+| Операции | `/operations` | Хост, его диски, активные сессии и их использование за 24 часа, 7 или 30 дней. | `health:read` | [reference/console](/ru/reference/console/) |
 | Охват · **[Engineer](https://olivares.ai/pricing)** | `/reach` | Смотрите, до каких адресов может дотянуться каждый инструмент и какие ждут одобрения. | `accessmap:graph:read` | reference/modules/iii-access-map (Olivares AI Engineer) |
 | Хранение · **[Business](https://olivares.ai/pricing)** | `/retention` | Срок хранения каждого класса записей, проход, который его применяет, и его запечатанные сертификаты | `compliance:retention:read` | reference/modules/xiii-compliance (Olivares AI Business) |
 | Бюджеты · **[Business](https://olivares.ai/pricing)** | `/stored-budgets` | Потребление относительно каждого сохранённого лимита. Зарезервированная ёмкость засчитывается в лимит. | `finops:budget:read` | reference/modules/xi-finops (Olivares AI Business) |
@@ -181,12 +181,12 @@ Community отвечает на его адрес, называя редакци
 
 | Экран | Путь | Назначение | Требуется | Справка |
 |---|---|---|---|---|
-| Песочница API | `/api-playground` | Интерактивное изучение и тестирование API сервера | `tenant:admin` | [reference/modules/xix-api-manage-as-code](/ru/reference/modules/xix-api-manage-as-code/) |
+| API Playground | `/api-playground` | Интерактивное изучение и тестирование API сервера | `tenant:admin` | [reference/modules/xix-api-manage-as-code](/ru/reference/modules/xix-api-manage-as-code/) |
 | Резервные копии | `/backups` | Зашифрованные резервные копии сервера: создание, планирование, загрузка и восстановление | `system:admin` | [how-to/backup-and-restore](/ru/how-to/backup-and-restore/) |
 | Администрирование | `/console` | Пользователи, SSO/IdP, рабочие пространства, группы агентов, роли, секреты, коннекторы, API-ключи и лицензия этой установки | `tenant:admin` | [reference/modules/xx-multi-tenancy](/ru/reference/modules/xx-multi-tenancy/) |
 | Сравнение источника · **[Engineer](https://olivares.ai/pricing)** | `/console/sources/diff` | Сравнение базовой и head-ревизии подключённого Git-репозитория, файл за файлом | `system:admin` | [reference/console](/ru/reference/console/) |
 | Журналы | `/logs` | Поток журнала движка в реальном времени с фильтрацией по уровню и модулю, поиском и паузой. | `system:admin` | [how-to/troubleshooting](/ru/how-to/troubleshooting/) |
-| Мастер настройки | `/onboarding` | Пошаговая настройка развёртывания | `system:admin` | [start/quickstart](/ru/start/quickstart/) |
+| Начальная настройка | `/onboarding` | Пошаговая настройка развёртывания | `system:admin` | [start/quickstart](/ru/start/quickstart/) |
 | Обновления | `/updates` | Версия, которую выполняет этот движок, самый новый подписанный релиз его канала и одно действие для установки | `system:admin` | [how-to/upgrade-and-rollback](/ru/how-to/upgrade-and-rollback/) |
 | Хранилище | `/vault` | Ваши пароли, заметки и коды аутентификатора | `tenant:read` | [reference/console](/ru/reference/console/) |
 
@@ -197,7 +197,7 @@ Community отвечает на его адрес, называя редакци
 
 | Экран | Путь | Назначение | Требуется | Справка |
 |---|---|---|---|---|
-| Начальная страница | `/` | Открывает сохранённую начальную страницу или раздел «Сессии», если страница не выбрана. | любой вошедший пользователь | нет |
+| Стартовая страница | `/` | Открывает сохранённую стартовую страницу или раздел «Сессии», если страница не выбрана. | любой вошедший пользователь | нет |
 | Принять приглашение | `/accept-invite` | Страница, на которую ведёт приглашение по электронной почте: приглашённый задаёт пароль и присоединяется к рабочему пространству без предварительной сессии. | **вход не требуется** | нет |
 | Выбрать новый пароль | `/choose-password` | Страница, где сессия, всё ещё использующая пароль, заданный администратором, должна прежде всего задать свой; до этого движок отклоняет остальные её запросы. | **вход не требуется** | нет |
 | Войти | `/login` | Страница входа по учётным данным и токену для уже подготовленной учётной записи. | **вход не требуется** | нет |

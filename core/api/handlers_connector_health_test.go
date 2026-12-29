@@ -202,11 +202,13 @@ func TestPublicStatus_NamesTheDataDirectoryWhenThereIsSomethingToSay(t *testing.
 	for _, tc := range []struct {
 		notice             api.DataDirectoryNotice
 		component, overall string
+		reason             string // where the reason says what is wrong
 	}{
-		{"", "", "operational"},
-		{api.DataDirectoryInUse, "degraded", "degraded"},
-		{api.DataDirectoryUnlocked, "outage", "outage"},
-		{api.DataDirectoryApart, "not_configured", "not_configured"},
+		{"", "", "operational", ""},
+		{api.DataDirectoryInUse, "degraded", "degraded", "another server still uses the data directory"},
+		{api.DataDirectorySilent, "degraded", "degraded", "the storage of the data directory does not answer"},
+		{api.DataDirectoryUnlocked, "outage", "outage", "this server cannot lock the data directory"},
+		{api.DataDirectoryApart, "not_configured", "not_configured", "is not the one of the server that leads"},
 	} {
 		notice = tc.notice
 		r := h.do("GET", "/status", "", nil, nil)
@@ -215,6 +217,9 @@ func TestPublicStatus_NamesTheDataDirectoryWhenThereIsSomethingToSay(t *testing.
 		}
 		if got := findComponent(r.body, "data_directory"); got != tc.component {
 			t.Errorf("notice %q: data_directory component = %q, want %q", tc.notice, got, tc.component)
+		}
+		if tc.reason != "" && !strings.Contains(r.raw, tc.reason) {
+			t.Errorf("notice %q: the status does not say %q: %s", tc.notice, tc.reason, r.raw)
 		}
 		if got, _ := r.body["status"].(string); got != tc.overall {
 			t.Errorf("notice %q: overall status = %q, want %q", tc.notice, got, tc.overall)

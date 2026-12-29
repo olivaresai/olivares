@@ -77,7 +77,7 @@ natives Standardmodell verwenden.
    für Sie aus. Lassen Sie ihn für eine Sitzung in einem eigenen Ordner unverändert
    oder wählen Sie **Ordner → Anderer Ordner …** und geben `/project` ein, um den Host-Ordner
    zu verwenden, der mit der [`INSTALL-OTHER-WAYS.md`](https://github.com/olivaresai/olivares/blob/main/docs/INSTALL-OTHER-WAYS.md#docker-compose)-Installation eingebunden wird.
-3. Lassen Sie **First message** leer und drücken Sie **Starten**. Ihre Nachricht
+3. Lassen Sie **Erste Nachricht** leer und drücken Sie **Starten**. Ihre Nachricht
    können Sie nach dem Öffnen in der Unterhaltung eingeben. Profil und Home-Pfade
    füllt die Engine aus; für diese erste Sitzung müssen Sie sie nicht registrieren.
 
@@ -94,7 +94,7 @@ zurück.
 ## 4. Eine Aktion genehmigen
 
 Um eine Genehmigung auszuprobieren, wählen Sie beim Starten der Sitzung
-**Was der Agent tun darf → Vor jeder Aktion nachfragen**. Bitten Sie das Werkzeug, einen
+**Was der Agent tun darf → Beaufsichtigt**. Bitten Sie das Werkzeug, einen
 harmlosen Befehl im Projekt auszuführen. Wenn es eine Berechtigung anfordert,
 öffnen Sie **Regeln**. Die Anfrage, die auf Sie wartet, ist orange markiert und
 steht offen neben der Warteschlange, mit dem Befehl, dem Ziel, das sie erreicht,

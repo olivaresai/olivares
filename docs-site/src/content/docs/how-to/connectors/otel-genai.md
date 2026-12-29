@@ -1,10 +1,8 @@
 ---
 title: "OpenTelemetry GenAI (any instrumented agent)"
 description: >-
-  Feed the access map and FinOps from ANY OTel-instrumented agent (LangChain,
-  LangGraph, CrewAI, AutoGen, Google ADK and peers) via the vendor-neutral
-  gen_ai.* ingest profile: opt-in, pinned to semconv v1.41.1, normalizing the
-  three GenAI dialects that coexist in real fleets.
+  Send Claude Code and any OpenTelemetry GenAI agent telemetry over OTLP to
+  Olivares AI. Opt-in gen_ai.* ingest pinned to semconv v1.41.1.
 sidebar:
   order: 4
 ---
@@ -88,8 +86,8 @@ Instrumented sessions appear in **Sessions** as live activity, attributed to
 the emitting agent; their model calls feed **Budgets**; MCP and tool
 spans contribute edges to the **Access map** (Olivares AI Engineer) like any cooperative source:
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="The Sessions view showing live agent session activity from cooperative telemetry." />
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="The Sessions view showing live agent session activity from cooperative telemetry." />
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="The table of sessions: the state, the model, the tokens and the cost of each one." />
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="The table of sessions: the state, the model, the tokens and the cost of each one." />
 
 ## Limits
 

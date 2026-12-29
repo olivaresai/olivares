@@ -57,6 +57,8 @@
     "lostTouch": "Verbindung zum Server verloren. Die Anmeldung läuft möglicherweise noch.",
     "method": "Anmeldemethode",
     "methods": {
+      "claudeai": "Claude-Abonnement",
+      "console": "Anthropic Console (Abrechnung nach Verbrauch)",
       "opencode": "OpenCode Zen und kostenlose Modelle (API-Schlüssel)",
       "opencode-go": "OpenCode Go (API-Schlüssel)",
       "chatgpt-headless": "ChatGPT Pro/Plus (ohne Browser)",

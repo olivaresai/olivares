@@ -180,6 +180,7 @@
     "modulesOff_other": "Il tuo piano include {{names}}, disattivati su questo server.",
     "modulesOff_many": "Il tuo piano include {{names}}, disattivati su questo server.",
     "modulesOffLink": "Attiva in Impostazioni › Moduli",
+    "modulesWaiting": "Attivato, e in funzione dal prossimo avvio del motore: {{names}}.",
     "key": {
       "title": "Attiva con la tua chiave di attivazione",
       "description": "Incolla la chiave di attivazione ricevuta via e-mail o dal portale clienti. Un clic verifica la licenza e passa questo server all'edizione acquistata.",
@@ -229,6 +230,12 @@
           "failed": "Cambio edizione non riuscito."
         }
       }
+    },
+    "events": {
+      "title": "Gli eventi vengono consegnati all’interno di questo server, non tramite NATS",
+      "expired": "NATS è configurato, ma la licenza di questo server è scaduta. Rinnovala, poi riavvia il server.",
+      "none": "NATS è configurato, ma su questo server non c’è una licenza. Installane una, poi riavvia il server.",
+      "restart": "NATS è configurato, ma questo server non lo sta usando. Riavvia il server per consegnare gli eventi tramite NATS."
     }
   },
   "people": {
@@ -237,7 +244,6 @@
     "pendingCaption": "Inviti in attesa di accettazione. Il link monouso imposta la password e attiva l'account.",
     "email": "Email",
     "role": "Ruolo",
-    "expires": "Scadenza",
     "revoke": "Revoca",
     "revokeTitle": "Revoca invito",
     "revokeBody": "Il link di invito per {{email}} smetterà di funzionare subito.",
@@ -247,7 +253,8 @@
     "resendFailed": "Non è stato possibile recapitare l'invito.",
     "newLink": "Nuovo link",
     "newLinkTitle": "Nuovo link di invito",
-    "newLinkNote": "Il link creato prima non funziona più."
+    "newLinkNote": "Il link creato prima non funziona più.",
+    "until": "Il link vale fino al {{date}}"
   },
   "members": {
     "title": "Membri attivi",
@@ -257,31 +264,25 @@
     "noneHint": "Le persone compaiono qui quando le aggiungi o dopo il primo accesso tramite il tuo identity provider.",
     "user": "Utente",
     "groups": "Gruppi",
-    "status": "Stato",
     "action": "Azione",
     "ssoOnly": "Accesso unico",
     "ssoAccountPassword": "Questa persona accede tramite l'accesso unico dell'organizzazione, quindi non è possibile impostarle una password.",
     "ownCredentialsPassword": "Questa persona ha già un proprio accesso, quindi non è possibile impostarle una password. Invitala invece.",
     "alreadyMemberPassword": "Questa persona è già un membro, quindi qui non le si può impostare una password. Per dargliene una nuova, reimposta la sua password dalla sua riga in Persone.",
-    "signIn": "Accesso",
-    "sessions": "Sessioni",
     "lastActive": "Ultima attività",
     "neverActive": "Mai acceduto",
     "password": "Password",
-    "invited": "Invito in sospeso",
     "externalManagedNotice": "Gli account provisionati dall'IdP possono essere riallineati dall'identity provider dopo un'attivazione o disattivazione locale.",
     "idpManagedConfirm": "Questo account è provisionato da un IdP. L'IdP può riallineare lo stato attivo alla prossima sincronizzazione.",
     "noGroups": "Nessun gruppo",
     "rolesSummary": {
       "title": "Ruoli",
       "caption": "Cosa può fare ogni ruolo.",
-      "role": "Ruolo",
-      "can": "Cosa può fare",
       "sentences": {
         "owner": "Tutto ciò che può fare un amministratore, e modificare o rimuovere altri proprietari.",
         "admin": "Aggiunge e rimuove persone, ne cambia i ruoli e modifica le impostazioni di questa organizzazione.",
         "editor": "Avvia sessioni e lavora con strumenti e cartelle.",
-        "member": "Lavora nelle cartelle che gli sono assegnate, tramite le sessioni e il gestore di file. Nessun terminale, nessun Git, nessuna lettura sull’intera organizzazione.",
+        "member": "Lavora nelle cartelle che gli sono assegnate, tramite le sessioni e il gestore di file. Nessun terminale, nessun Git, nessuna lettura sull’intera organizzazione. Aggiunge le proprie chiavi API per i provider noti.",
         "viewer": "Legge soltanto. Non cambia nulla."
       }
     },
@@ -337,13 +338,13 @@
     "passwordReset": "Reimposta password",
     "passwordResetLabel": "Reimposta la password di {{email}}",
     "passwordResetTitle": "Reimpostare la password di questo membro?",
-    "passwordResetBody": "{{email}} accede con la password temporanea che gli dai e ne sceglie subito una propria. Tutte le sue sessioni terminano ora.",
+    "passwordResetBody": "{{email}} accede con la password temporanea che gli dai e ne sceglie subito una propria. Il ripristino elimina anche le sue passkey, le app di autenticazione e i codici di recupero, da configurare di nuovo, e termina tutte le sue sessioni.",
     "passwordResetField": "Password temporanea",
     "passwordResetHint": "Almeno {{n}} caratteri. Consegnala tu alla persona.",
     "passwordResetShownOnce": "Mostrata solo ora: copiala e consegnala alla persona.",
     "passwordResetGenerate": "Genera",
     "passwordResetCopy": "Copia",
-    "passwordResetDone": "Password reimpostata. {{email}} sceglie la propria al prossimo accesso.",
+    "passwordResetDone": "Password reimpostata; passkey, app di autenticazione e codici di recupero eliminati. {{email}} sceglie la propria al prossimo accesso.",
     "passwordResetSso": "Questa persona accede con il single sign-on dell'organizzazione, quindi la sua password si reimposta lì, non qui.",
     "passwordResetOwnCredentials": "L'accesso di questa persona è suo, non di questa organizzazione, quindi qui non si può reimpostare la sua password.",
     "passwordResetOwn": "La tua password si cambia dal menu Account, con «Cambia password».",
@@ -369,13 +370,14 @@
     "reactivatedToast": "Riattivate: {{n}}",
     "footTotal": "Membri: {{n}}",
     "footState": "{{state}}: {{n}}",
-    "footShown": "Mostrati: {{n}}"
+    "footShown": "Mostrati: {{n}}",
+    "signIns_one": "{{count}} accesso attivo ora",
+    "signIns_many": "{{count}} accessi attivi ora",
+    "signIns_other": "{{count}} accessi attivi ora"
   },
   "superadmins": {
     "title": "Amministratori dell'installazione",
     "caption": "Account che amministrano l'intera installazione. Disattivarne uno lo fa uscire e ne revoca i token; non viene eliminato nulla e l'ultimo non può essere disattivato.",
-    "statusHeader": "Stato",
-    "active": "Attivo",
     "inactive": "Disattivato",
     "enable": "Attiva",
     "disable": "Disattiva",
@@ -1078,7 +1080,8 @@
       "write": "Scrittura",
       "admin": "Amministrazione",
       "notDeclared": "Non dichiarato da nessun modulo montato: {{perm}}",
-      "excludeAria": "escludi {{perm}}"
+      "excludeAria": "escludi {{perm}}",
+      "ownVendorKey": "Chiavi API personali per i provider noti"
     }
   },
   "granular": {

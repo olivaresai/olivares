@@ -229,7 +229,6 @@ export function useViewAccess(): ViewAccess {
         if (isMemberOnly && adminState !== 'allowed') return 'denied'
         return adminState
       }
-      if (isMemberOnly && view.id === 'sessionsInWork') return 'denied'
       // ⛔ THE ONE `can()` OVER THE WHOLE REGISTRY. Every consumer's own
       //    `can(view.permission)` moved here, so the reflection is evaluated once and
       //    identically. `view.permission` still resolves to the registry's literals, which

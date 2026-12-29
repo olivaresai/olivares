@@ -29,8 +29,8 @@
 // read, and any other shape is still refused by name.
 //
 // IT READS EVERY DOOR THE RECORDING REGISTRAR ANSWERS. core/api's recording registrar
-// publishes Handle, HandleEntity and the two governed doors, HandlePolicy and
-// HandleSealed, which a module reaches through a registrar found by type assertion
+// publishes Handle, HandleEntity and the governed doors, HandlePolicy, HandleSealed
+// and HandleSealedEntity, which a module reaches through a registrar found by type assertion
 // (`door, ok := reg.(sealedRegistrar)`). Reading only the first two left a governed
 // route in the document and out of this roster, so the gate stopped at "the document
 // and the routes disagree" instead of naming the handler whose prose was missing.
@@ -95,17 +95,18 @@ func (r moduleRoute) where() string {
 // argument count and the index of the handler it mounts. The method and the pattern
 // are always the first two arguments.
 var registrationShapes = map[string]struct{ args, handler int }{
-	"Handle":       {args: 4, handler: 3},
-	"HandleSystem": {args: 3, handler: 2},
-	"HandleEntity": {args: 5, handler: 4},
-	"HandlePolicy": {args: 5, handler: 4},
-	"HandleSealed": {args: 5, handler: 4},
+	"Handle":             {args: 4, handler: 3},
+	"HandleSystem":       {args: 3, handler: 2},
+	"HandleEntity":       {args: 5, handler: 4},
+	"HandlePolicy":       {args: 5, handler: 4},
+	"HandleSealed":       {args: 5, handler: 4},
+	"HandleSealedEntity": {args: 6, handler: 5},
 }
 
 // governedDoors are the doors a module finds by type assertion. Their names mean a
 // route registration and nothing else, so a call to one that no APIRoutes registrar
 // reaches is refused rather than skipped.
-var governedDoors = map[string]bool{"HandlePolicy": true, "HandleSealed": true, "HandleSystem": true}
+var governedDoors = map[string]bool{"HandlePolicy": true, "HandleSealed": true, "HandleSealedEntity": true, "HandleSystem": true}
 
 // enumerateModuleRoutes reads every module package under dir and returns the routes
 // its APIRoutes methods register.

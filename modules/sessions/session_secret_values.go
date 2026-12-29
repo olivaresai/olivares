@@ -233,19 +233,39 @@ func unattendedSecretStepUp(p auth.Principal) error {
 
 // refuseSecretsWithoutStepUp asks the step-up for the secrets an administrator gives a session.
 func (a callerAsks) refuseSecretsWithoutStepUp(refs []SecretEnvRef) error {
-	if len(refs) == 0 || a.secretStepUp == nil {
+	if len(refs) == 0 {
 		return nil
+	}
+	return a.askSecretStepUp()
+}
+
+// askSecretStepUp asks the step-up of giving a session a secret. A launch that carries no such
+// question gives none: a path that forgot to ask is refused, not waved through.
+func (a callerAsks) askSecretStepUp() error {
+	if a.secretStepUp == nil {
+		return &codedRunErr{&runErr{http.StatusForbidden,
+			"this session is given a secret and nobody was asked for it; a signed-in administrator can start or resume it"}, "step_up_required"}
 	}
 	return a.secretStepUp()
 }
 
 // refuseStoredSecrets asks, before the running session of rec is stopped to be resumed, the
-// step-up its resume asks for the secrets an administrator gave it. The resume answers for
-// everything else.
+// step-up its resume asks for the secrets and the managed credentials an administrator gave
+// it. A row whose names cannot be read is refused here too: its resume would refuse it once
+// the session is stopped. The server's variables it was forwarded are not asked about, since a
+// resume forwards none. The resume answers for everything else.
 func (a callerAsks) refuseStoredSecrets(rec model.Record) error {
-	stored, err := decodeSecretEnv(rec.String(colRunSecretEnv))
-	if refs := ungrantedSecretEnv(stored); err == nil && len(refs) > 0 && a.attachesSecrets != nil && a.attachesSecrets() {
-		return a.refuseSecretsWithoutStepUp(refs)
+	secrets, err := decodeSecretEnv(rec.String(colRunSecretEnv))
+	if err != nil {
+		return err
+	}
+	credentials, err := decodeCredentialNames(rec.String(colRunCredentials))
+	if err != nil {
+		return err
+	}
+	given := len(ungrantedSecretEnv(secrets)) > 0 || len(credentials) > 0
+	if given && a.attachesSecrets != nil && a.attachesSecrets() {
+		return a.askSecretStepUp()
 	}
 	return nil
 }

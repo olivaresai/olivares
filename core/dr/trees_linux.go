@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"runtime"
 	"strconv"
 	"time"
@@ -125,28 +124,4 @@ func writeACL(f *os.File, attr string, value []byte) error {
 		return err
 	}
 	return unix.Setxattr(throughHandle(f), attr, value, 0)
-}
-
-// restorecons are where a host keeps restorecon.
-var restorecons = []string{"/usr/sbin/restorecon", "/sbin/restorecon"}
-
-// restoreDefaultLabels gives each of paths, folders a restore made, the SELinux label the
-// host's policy names for it, as restorecon does, when the host runs SELinux: a label the
-// bundle carries is never written. Without SELinux, or without restorecon, it does nothing
-// and the folders keep the label they were made with.
-func restoreDefaultLabels(paths []string) {
-	if len(paths) == 0 {
-		return
-	}
-	if _, err := os.Stat("/sys/fs/selinux/enforce"); err != nil {
-		return
-	}
-	for _, bin := range restorecons {
-		if _, err := os.Stat(bin); err == nil {
-			// #nosec G204 -- bin is the host's restorecon at a fixed path; paths are the folders
-			// this restore made, after "--".
-			_ = exec.Command(bin, append([]string{"--"}, paths...)...).Run()
-			return
-		}
-	}
 }

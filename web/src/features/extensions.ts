@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import type { ComponentType, ReactNode } from 'react'
+import type { ConsoleLook } from '@/components/layout/console-look'
 import type { WorkspaceDTO, ProviderProfileDTO } from '@/lib/api/sessions/types'
 import type { LaunchIdentityExtension } from './agentops/launch-identity'
 import type { RunOnExtension } from './agentops/run-on'
@@ -21,6 +22,8 @@ export const MODEL_FOR_EXTENSION: ModelForExtension | undefined = undefined
 export const RECORDING_NOTICE_EXTENSION:
   ComponentType<{ namespace: string; fallback?: ReactNode }> | undefined =
   undefined
+/** The look an administrator gives the console, where the edition lets them. */
+export const CONSOLE_LOOK: ConsoleLook | undefined = undefined
 /** Reviewed header absences for additional features, consumed by the action census. */
 export const NO_VERB_EXTENSIONS: ReadonlyArray<{ dir: string; why: string }> =
   Object.freeze([])

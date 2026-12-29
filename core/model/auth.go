@@ -81,6 +81,13 @@ type User struct {
 	// administrator onboarding the person, or resetting it). Until the person
 	// chooses their own, their session reaches nothing but that change.
 	PasswordChangeRequired bool
+	// AddressUnconfirmed marks an Email that a credential below an owner's changed, and
+	// that no owner has confirmed since. False on every address from before it was recorded.
+	AddressUnconfirmed bool
+	// SsoLinkUnconfirmed marks an SsoSubject that was linked through an unconfirmed
+	// address, or was there when such a credential changed the address. It does not open
+	// the account while the person's role is above an administrator's.
+	SsoLinkUnconfirmed bool
 }
 
 // CredentialCustody names who established an account's account-wide credentials.
@@ -428,12 +435,19 @@ type APIToken struct {
 	// BoundTenantID is the only tenant this token may act in. Zero means unbound:
 	// valid only together with IsSuperadmin (a cross-tenant system token).
 	BoundTenantID TenantID
-	// Role is the built-in role the token acts with in its bound tenant.
+	// Role is the built-in role the token was issued with for its bound tenant. It is a
+	// ceiling: at each use the token acts with it or with the role its person has then,
+	// whichever is lower.
 	Role string
-	// GroupDerivedRole marks that Role came from a directory-group elevation at
-	// issue time. Only this role is re-evaluated against the current roster; a role
-	// granted directly to the user remains valid after direct membership removal.
+	// GroupDerivedRole marks that Role came from a directory-group elevation at issue
+	// time. Every token follows its person's current role, so this server decides nothing
+	// with it: it is written for an earlier one on the same database, which follows only
+	// the marked ones.
 	GroupDerivedRole bool
+	// StepUpOwed marks a token whose person still owed the administrative step-up when
+	// they obtained it. It works as any other, except where their session is asked for
+	// the step-up and a token is not. False on every token from before it was recorded.
+	StepUpOwed bool
 	// IsSuperadmin grants the system role (requires BoundTenantID zero).
 	IsSuperadmin bool
 	// ExpiresAt is the optional expiry (nil = no expiry).

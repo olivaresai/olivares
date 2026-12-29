@@ -16,7 +16,7 @@ description: >-
 ```sh
 set -euo pipefail
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```
@@ -83,8 +83,8 @@ sudo olivares doctor --data-dir /var/lib/olivares
 
 ローカル CA を企業証明書または自動 ACME DNS-01 更新へ置き換えるには:
 
-1. **設定 › サインインとセキュリティ › 管理操作の追加確認** で認証コード（`totp`）または `passkey` を有効にします（TLS や ACME の変更前に必須です）。
-2. **設定 › サーバーアドレス** に `https://` アドレスを保存し、CLI からサインインします（`olivares login`）。
+1. **設定 › サインイン › 管理操作の追加確認** で認証コード（`totp`）または `passkey` を有効にします（TLS や ACME の変更前に必須です）。
+2. **設定 › サーバーのアドレス** に `https://` アドレスを保存し、CLI からサインインします（`olivares login`）。
 3. 既存の PEM チェーンと秘密鍵をアップロードするか、ACME DNS-01（公開インバウンドポートを開かずに期限 30 日前に自動更新）を設定します。
 
    ```sh

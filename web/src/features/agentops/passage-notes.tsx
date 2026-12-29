@@ -126,12 +126,18 @@ export function PassageNotes({
     // What was sent, to which session and from which tenant, travels as the
     // mutation's variables: a send paused offline and resumed after a tenant
     // switch still goes there, with the notes it was sent with.
-    mutationFn: (sent: { run: RunDTO; text: string; tenant: string | null }) =>
-      sendTurn(sent.run, sent.text, { tenant: sent.tenant }),
-    // Cleared only once the session took them: a refusal leaves them to send again.
-    onSuccess: () => {
-      kept.forget()
-      setNotes([])
+    mutationFn: (sent: {
+      run: RunDTO
+      text: string
+      notes: readonly PassageNote[]
+      tenant: string | null
+    }) => sendTurn(sent.run, sent.text, { tenant: sent.tenant }),
+    // Cleared only once the session took them: a refusal leaves them to send again, and a
+    // note that was added while these were on their way waits for the next turn.
+    onSuccess: (_answer, sent) => {
+      const rest = notes.filter((n) => !sent.notes.includes(n))
+      kept.field('list').write(rest.length > 0 ? JSON.stringify(rest) : '')
+      setNotes(rest)
       toast.success(t('browser.notes.sent'))
     },
     onError: (err) =>
@@ -295,6 +301,7 @@ export function PassageNotes({
                   send.mutate({
                     run: chosen,
                     text: passageNotesText(path, notes),
+                    notes,
                     tenant,
                   })
                 }

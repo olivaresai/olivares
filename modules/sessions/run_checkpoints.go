@@ -1459,8 +1459,9 @@ func (m *Module) rewind(ctx context.Context, mc api.ModuleContext, rec model.Rec
 // checkpointRestore is what makes a held folder hold what a checkpoint's tree holds at each
 // of files (the diff from the folder now to that tree): a path only the folder has is
 // removed, any other is placed from the copy git materialized in staging, a directory of the
-// engine's own. Git never sees the folder here: its work tree is that directory. Each entry
-// is where files names it, and is to be judged before run.
+// engine's own. Git never sees the folder here: its work tree is that directory. There it
+// writes a link as a file that holds the link's text, so the engine meets no link of its own
+// making. Each entry is where files names it, and is to be judged before run.
 type checkpointRestore struct {
 	root    *os.Root
 	staging string
@@ -1502,7 +1503,7 @@ func prepareRestore(ctx context.Context, dir, repo string, held *resolvedWorkspa
 		return nil, err
 	}
 	for batch := range slices.Chunk(place, checkpointBatch) {
-		args := append([]string{"checkout-index", "-f", "--prefix=" + r.staging + "/", "--"}, batch...)
+		args := append([]string{"-c", "core.symlinks=false", "checkout-index", "-f", "--prefix=" + r.staging + "/", "--"}, batch...)
 		if _, err := shadowGit(ctx, repo, r.staging, args...); err != nil {
 			return nil, err
 		}
@@ -1541,7 +1542,7 @@ func (r *checkpointRestore) run() error {
 	}
 	for i, f := range r.files {
 		if f.Status != "deleted" {
-			failed = append(failed, r.place(filepath.Join(r.staging, filepath.FromSlash(f.Path)), r.entries[i]))
+			failed = append(failed, r.place(filepath.Join(r.staging, filepath.FromSlash(f.Path)), r.entries[i], f.link))
 		}
 	}
 	return errors.Join(failed...)
@@ -1578,8 +1579,9 @@ func (r *checkpointRestore) remove(e *namedEntry) error {
 	return nil
 }
 
-// place puts the file git materialized at staged at the entry, replacing what is there.
-func (r *checkpointRestore) place(staged string, e *namedEntry) error {
+// place puts the file git materialized at staged at the entry, as the link whose text it holds
+// when link is true, replacing what is there.
+func (r *checkpointRestore) place(staged string, e *namedEntry, link bool) error {
 	info, err := os.Lstat(staged)
 	if err != nil {
 		return err
@@ -1604,17 +1606,14 @@ func (r *checkpointRestore) place(staged string, e *namedEntry) error {
 			return err
 		}
 	}
-	tmp := asideName()
-	if info.Mode()&fs.ModeSymlink != 0 {
-		to, err := os.Readlink(staged)
+	if link {
+		to, err := os.ReadFile(staged)
 		if err != nil {
 			return err
 		}
-		if err := unix.Symlinkat(to, int(e.dir.Fd()), tmp); err != nil {
-			return err
-		}
-		return e.putStaged(tmp, false)
+		return e.putLink(string(to))
 	}
+	tmp := asideName()
 	src, err := os.Open(staged)
 	if err != nil {
 		return err

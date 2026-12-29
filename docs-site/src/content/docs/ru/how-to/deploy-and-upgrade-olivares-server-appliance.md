@@ -16,7 +16,7 @@ description: >-
 ```sh
 set -euo pipefail
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```
@@ -83,7 +83,7 @@ sudo olivares doctor --data-dir /var/lib/olivares
 
 Чтобы заменить локальный УЦ корпоративным сертификатом или автоматическим продлением ACME DNS-01:
 
-1. Включите **Настройки › Вход и безопасность › Дополнительная проверка для административных действий** с кодом аутентификатора (`totp`) или `passkey` (обязательно перед изменением TLS или ACME).
+1. Включите **Настройки › Вход › Дополнительная проверка для административных действий** с кодом аутентификатора (`totp`) или `passkey` (обязательно перед изменением TLS или ACME).
 2. Сохраните `https://`-адрес сервера в **Настройки › Адрес сервера** и войдите в CLI (`olivares login`).
 3. Загрузите готовую цепочку PEM и ключ или настройте ACME DNS-01 (продлевается за 30 дней до истечения без открытия входящего публичного порта):
 

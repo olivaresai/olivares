@@ -130,6 +130,12 @@ type Place struct {
 	Names []string
 }
 
+// packageRecord is the install record at the top of the data directory. The package's scripts write it,
+// root:olivares 0640, and `olivares uninstall` accepts it only from root; no command of this program does.
+// Finish leaves it as it finds it: the edition switch that `olivares activate` starts installs the other
+// package while the command waits for it, and that record then looks like one the command wrote.
+const packageRecord = "install-manifest.json"
+
 // Handover is one run's record of what it found, and the account it gives what it
 // writes to. A nil Handover gives nothing away: the command writes as the account that
 // will read the files.
@@ -369,6 +375,23 @@ func (h *Handover) Account() (uid, gid int, ok bool) {
 	return h.uid, h.gid, true
 }
 
+// AccountOf is the account a Handover of dataDir would give entries to, for a command that writes
+// outside it and leaves it as it is; ok is false when this run gives nothing away. A link at dataDir
+// is followed: the account is the one of the directory it leads to.
+func AccountOf(dataDir string) (uid, gid int, ok bool, err error) {
+	if !host.AsRoot() {
+		return 0, 0, false, nil
+	}
+	dir, err := filepath.EvalSymlinks(dataDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, 0, false, nil
+	}
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("read the account that owns the data directory: %w", err)
+	}
+	return decide(dir, "")
+}
+
 // Keep leaves root's the entries at paths, which the command made root's on purpose
 // (a restored tool that root installed where the backup was taken).
 func (h *Handover) Keep(paths ...string) {
@@ -402,7 +425,7 @@ func (h *Handover) Finish(note func(string), result error) error {
 	var syncedRoots []*os.Root
 	dirsByRoot := map[*os.Root]map[string]struct{}{}
 	err := h.walkWithRoot(func(root *os.Root, name string, id fileID, st *syscall.Stat_t) error {
-		if _, ok := h.before[id]; ok {
+		if _, ok := h.before[id]; ok || name == packageRecord {
 			return nil
 		}
 		if st.Mode&syscall.S_IFMT == syscall.S_IFREG && st.Nlink > 1 {

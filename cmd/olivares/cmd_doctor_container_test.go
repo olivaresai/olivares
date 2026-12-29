@@ -7,7 +7,10 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"net"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -116,4 +119,204 @@ func TestDefaultDoctorDepsAskTheRuntimeAboutTheImage(t *testing.T) {
 	if got.Status != "warn" || !strings.Contains(got.Detail, "is not on this host") {
 		t.Fatalf("got %+v, want a warning that the image is not on this host", got)
 	}
+}
+
+// Under the packaged systemd unit (NoNewPrivileges=true), doctor's own process has no
+// NoNewPrivileges, so CheckImage can report the image present while the service still
+// cannot start a container until the account's podman.socket is enabled (issue 420).
+func TestDoctorContainerRuntimeChecksPackagedPodmanService(t *testing.T) {
+	tmp, err := os.MkdirTemp("", "docpod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+	realSock := filepath.Join(tmp, "podman.sock")
+	ln, err := net.Listen("unix", realSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	sockInfo, err := os.Stat(realSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dropInDir := filepath.Join(tmp, "dropins")
+	if err := os.Mkdir(dropInDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dropInFile := filepath.Join(dropInDir, "10-podman.conf")
+	if err := os.WriteFile(dropInFile, []byte("[Service]\nEnvironment=CONTAINER_HOST=unix:///run/user/994/podman/podman.sock\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dropInEntries, err := os.ReadDir(dropInDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nnpOffDir := filepath.Join(tmp, "nnpoff")
+	if err := os.Mkdir(nnpOffDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nnpOffFile := filepath.Join(nnpOffDir, "20-nnp.conf")
+	if err := os.WriteFile(nnpOffFile, []byte("[Service]\nNoNewPrivileges=false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nnpOffEntries, err := os.ReadDir(nnpOffDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	packagedUnit := "[Unit]\nDescription=Olivares AI\n[Service]\nUser=olivares\nNoNewPrivileges=true\nExecStart=/usr/bin/olivares serve\n"
+	opts := doctorOptions{mode: "system", init: "systemd", unit: "/usr/lib/systemd/system/olivares.service", config: "/etc/olivares/olivares.env", dataDir: filepath.Join(tmp, "data")}
+
+	makeDeps := func(unitText string, socketActive bool, dropInKind string) doctorDeps {
+		return doctorDeps{
+			getenv: func(string) string { return "" },
+			lookPath: func(name string) (string, error) {
+				if name == "podman" {
+					return "/usr/bin/podman", nil
+				}
+				return "", errors.New("absent")
+			},
+			readDir: func(path string) ([]fs.DirEntry, error) {
+				if dropInKind == "host" && path == "/etc/systemd/system/olivares.service.d" {
+					return dropInEntries, nil
+				}
+				if dropInKind == "nnp-off" && path == "/run/systemd/system/olivares.service.d" {
+					return nnpOffEntries, nil
+				}
+				return nil, os.ErrNotExist
+			},
+			readFile: func(path string) ([]byte, error) {
+				if path == opts.unit {
+					return []byte(unitText), nil
+				}
+				if dropInKind == "host" && path == "/etc/systemd/system/olivares.service.d/10-podman.conf" {
+					return os.ReadFile(dropInFile)
+				}
+				if dropInKind == "nnp-off" && path == "/run/systemd/system/olivares.service.d/20-nnp.conf" {
+					return os.ReadFile(nnpOffFile)
+				}
+				return nil, os.ErrNotExist
+			},
+			stat: func(path string) (os.FileInfo, error) {
+				if path == "/run/user/994/podman/podman.sock" && socketActive {
+					return sockInfo, nil
+				}
+				return nil, os.ErrNotExist
+			},
+			containerImage: func(_ context.Context, rt sessions.ContainerRuntime) (sessions.RunnerImageState, error) {
+				if rt.ClientDir != filepath.Join(opts.dataDir, "podman-client") {
+					t.Errorf("rt.ClientDir = %q, want %q", rt.ClientDir, filepath.Join(opts.dataDir, "podman-client"))
+				}
+				return sessions.RunnerImagePresent, nil
+			},
+		}
+	}
+
+	t.Run("socket off warns with enable command even when image is present", func(t *testing.T) {
+		got := doctorContainerRuntimeForInstall(context.Background(), makeDeps(packagedUnit, false, ""), opts, 994)
+		if got.Status != "warn" || !strings.Contains(got.Detail, "NoNewPrivileges=true") ||
+			!strings.Contains(got.Remediation, "sudo systemctl --user -M olivares@ enable --now podman.socket") {
+			t.Fatalf("got %+v, want warn naming podman.socket enable command", got)
+		}
+	})
+
+	t.Run("socket active passes and records active podman.socket", func(t *testing.T) {
+		got := doctorContainerRuntimeForInstall(context.Background(), makeDeps(packagedUnit, true, ""), opts, 994)
+		if got.Status != "pass" || !strings.Contains(got.Detail, "account podman.socket is active at /run/user/994/podman/podman.sock") || got.Remediation != "" {
+			t.Fatalf("got %+v, want pass with active podman.socket detail", got)
+		}
+	})
+
+	t.Run("drop-in with explicit CONTAINER_HOST does not warn", func(t *testing.T) {
+		got := doctorContainerRuntimeForInstall(context.Background(), makeDeps(packagedUnit, false, "host"), opts, 994)
+		if got.Status != "pass" || got.Remediation != "" {
+			t.Fatalf("got %+v, want pass when drop-in sets CONTAINER_HOST", got)
+		}
+	})
+
+	t.Run("drop-in disabling NoNewPrivileges does not warn", func(t *testing.T) {
+		got := doctorContainerRuntimeForInstall(context.Background(), makeDeps(packagedUnit, false, "nnp-off"), opts, 994)
+		if got.Status != "pass" || got.Remediation != "" {
+			t.Fatalf("got %+v, want pass when drop-in sets NoNewPrivileges=false", got)
+		}
+	})
+}
+
+// `sudo olivares doctor` answers for the podman that the server's container sessions use: the service account's, with
+// the service's own settings. Root has a podman of its own, whose images no session ever sees.
+func TestDoctorAsRootAsksThePodmanOfTheServicesAccount(t *testing.T) {
+	account := &user.User{Uid: "994", Gid: "991", Username: "olivares", HomeDir: "/var/lib/olivares"}
+	opts := doctorOptions{mode: "system", config: "/etc/olivares/olivares.env", dataDir: "/var/lib/olivares"}
+	ask := func(t *testing.T, euid int, runtime, settings string, accounts, others sessions.RunnerImageState) (doctorCheck, sessions.ContainerRuntime) {
+		t.Helper()
+		var asked sessions.ContainerRuntime
+		got := doctorContainerRuntimeForInstall(context.Background(), doctorDeps{
+			getenv: func(string) string { return "" },
+			euid:   func() int { return euid },
+			lookPath: func(name string) (string, error) {
+				if name == runtime {
+					return "/usr/bin/" + name, nil
+				}
+				return "", errors.New("absent")
+			},
+			readFile: func(path string) ([]byte, error) {
+				if path == opts.config {
+					return []byte(settings), nil
+				}
+				return nil, os.ErrNotExist
+			},
+			stat: func(string) (os.FileInfo, error) { return nil, nil },
+			accountOf: func(uid int) (*user.User, error) {
+				if uid != 994 {
+					t.Errorf("asked for the account of uid %d", uid)
+				}
+				return account, nil
+			},
+			containerImage: func(_ context.Context, rt sessions.ContainerRuntime) (sessions.RunnerImageState, error) {
+				asked = rt
+				if rt.As == account {
+					return accounts, nil
+				}
+				return others, nil
+			},
+		}, opts, 994)
+		return got, asked
+	}
+	const present, missing = sessions.RunnerImagePresent, sessions.RunnerImageMissing
+
+	t.Run("the account has the image and root has not", func(t *testing.T) {
+		got, _ := ask(t, 0, "podman", "", present, missing)
+		if got.Status != "pass" || !strings.Contains(got.Detail, "is on this host for the service's account olivares") ||
+			strings.Contains(got.Detail, "user running doctor") {
+			t.Fatalf("got %+v, want the image of the service's account", got)
+		}
+	})
+	t.Run("root has the image and the account has not", func(t *testing.T) {
+		got, _ := ask(t, 0, "podman", "", missing, present)
+		if got.Status != "warn" || !strings.Contains(got.Detail, "is not on this host for the service's account olivares") ||
+			!strings.HasPrefix(got.Remediation, "cd / && sudo -u olivares podman build -f /usr/share/olivares/session-image/Containerfile") ||
+			strings.Contains(got.Remediation, "as the user") {
+			t.Fatalf("got %+v, want the build command for the service's account", got)
+		}
+	})
+	t.Run("the service's settings name another image", func(t *testing.T) {
+		got, asked := ask(t, 0, "podman", "# note\nOLIVARES_SESSION_CONTAINER_IMAGE=localhost/mine:1\n", present, missing)
+		if got.Status != "pass" || asked.Image != "localhost/mine:1" {
+			t.Fatalf("got %+v for image %q, want the image the service is set to", got, asked.Image)
+		}
+	})
+	t.Run("docker keeps one store for the host", func(t *testing.T) {
+		got, asked := ask(t, 0, "docker", "", missing, present)
+		if got.Status != "pass" || asked.As != nil {
+			t.Fatalf("got %+v asked as %v, want docker asked as root", got, asked.As)
+		}
+	})
+	t.Run("the account itself asks as itself", func(t *testing.T) {
+		got, asked := ask(t, 994, "podman", "", missing, present)
+		if got.Status != "pass" || asked.As != nil || !strings.Contains(got.Detail, "for the user running doctor") {
+			t.Fatalf("got %+v asked as %v, want the user that runs doctor", got, asked.As)
+		}
+	})
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -232,6 +233,59 @@ func TestRegistryConcurrentUpdatesAndScrapes(t *testing.T) {
 	}
 	if !strings.Contains(sb.String(), `olivares_conc_total{worker="a"} 25`) {
 		t.Fatalf("unexpected concurrent counter total:\n%s", sb.String())
+	}
+}
+
+// A page written while requests are observed is of one moment: the buckets of a histogram never pass its count, and
+// the +Inf bucket and _count are the same number. Run with -race, it also fails when a scrape reads what Observe changes.
+func TestAScrapeDuringObserveAddsUp(t *testing.T) {
+	r := New("v1.0.0", time.Unix(1_700_000_000, 0))
+	h := r.HistogramVec("olivares_busy_hist", "busy", []float64{1, 2, 3, 4, 5, 6, 7, 8}, "worker")
+	h.Observe(8, "a")
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					h.Observe(8, "a") // the last bucket, written after the others
+				}
+			}
+		})
+	}
+	defer wg.Wait()
+	defer close(stop)
+
+	for range 500 {
+		var sb strings.Builder
+		if err := r.WritePrometheus(&sb); err != nil {
+			t.Fatal(err)
+		}
+		last, inf, count, sum := "", "", "", ""
+		for line := range strings.Lines(sb.String()) {
+			name, value, _ := strings.Cut(strings.TrimSpace(line), "} ")
+			switch name {
+			case `olivares_busy_hist_bucket{worker="a",le="8"`:
+				last = value
+			case `olivares_busy_hist_bucket{worker="a",le="+Inf"`:
+				inf = value
+			case `olivares_busy_hist_count{worker="a"`:
+				count = value
+			case `olivares_busy_hist_sum{worker="a"`:
+				sum = value
+			}
+		}
+		observed, err := strconv.ParseUint(count, 10, 64)
+		if err != nil {
+			t.Fatalf("no count in\n%s", sb.String())
+		}
+		if last != count || inf != count || sum != formatFloat(8*float64(observed)) {
+			t.Fatalf("the scrape does not add up: le=8 %s, le=+Inf %s, count %s, sum %s", last, inf, count, sum)
+		}
 	}
 }
 

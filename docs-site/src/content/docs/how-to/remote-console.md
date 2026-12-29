@@ -3,7 +3,7 @@ title: Reach the console outside your LAN
 description: Check the console's local exposure facts and use a private tailnet or named tunnel for remote access.
 ---
 
-Open **Settings → Sign-in and security → Console access** as a system administrator.
+Open **Settings → Sign-in → Console access** as a system administrator.
 The card reports the HTTP/HTTPS and gRPC listeners, local addresses, transport,
 public URL and administrative step-up policy. `olivares doctor` adds a
 `console-exposure` check from the saved startup record. With a saved CLI login

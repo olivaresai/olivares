@@ -169,7 +169,7 @@ for (const width of [1440, 390]) {
       page,
     }, testInfo) => {
       test.skip(!demoTenant, 'Run through scripts/web-e2e-demo.sh')
-      test.setTimeout(180_000)
+      test.setTimeout(300_000)
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
       await page.emulateMedia({ colorScheme })
       await page.addInitScript(

@@ -306,6 +306,9 @@ func (r *Refresher) pass(ctx context.Context, force, confirm, superseded bool, c
 		presentedCredential = strings.TrimSpace(req.Key)
 	}
 	ref, err := client.Refresh(ctx, req)
+	// Re-read the clock after the network round-trip so a license or refusal proof signed
+	// across an integer-second boundary during Refresh is not judged against a stale timestamp.
+	now = r.now().UTC()
 	if err != nil {
 		var refused *Refused
 		if errors.As(err, &refused) && IsFinalRefusal(refused.Reason) {

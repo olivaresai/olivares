@@ -3,7 +3,7 @@ title: Die Konsole außerhalb Ihres LANs erreichen
 description: Die lokalen Zugriffsangaben der Konsole prüfen und für den Fernzugriff ein privates Tailnet oder einen benannten Tunnel verwenden.
 ---
 
-Öffnen Sie als Systemadministrator **Einstellungen → Anmeldung und Sicherheit → Konsolenzugriff**.
+Öffnen Sie als Systemadministrator **Einstellungen → Anmeldung → Konsolenzugriff**.
 Die Karte zeigt die HTTP/HTTPS- und gRPC-Listener, die lokalen Adressen, den Transport, die
 öffentliche URL und die Richtlinie der zusätzlichen administrativen Authentifizierung.
 `olivares doctor` ergänzt eine Prüfung `console-exposure` aus dem gespeicherten Startdatensatz.

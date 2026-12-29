@@ -447,11 +447,19 @@ describe('estate list and inspector', () => {
     const [docs, old] = within(sessions).getAllByRole('listitem')
     const mark = docs.querySelector('[data-slot="session-tool-mark"]')
     expect(mark).toHaveAttribute('data-driver', 'claude')
-    expect(within(docs).getByTestId('tool-mark')).toBeInTheDocument()
+    expect(within(docs).getByTestId('tool-mark')).toHaveClass(
+      'size-7',
+      'bg-tile',
+    )
     // Its status stays the word beside it, once.
     expect(docs).toHaveTextContent('Working')
     expect(old.querySelector('[data-slot="session-tool-mark"]')).toBeNull()
-    expect(old.querySelector('svg')).not.toBeNull()
+    // A row with no tool stands its kind's icon in the same tile.
+    expect(old.querySelector('[data-slot="tile"]')).toHaveClass(
+      'size-7',
+      'bg-tile',
+    )
+    expect(old.querySelector('[data-slot="tile"] svg')).not.toBeNull()
   })
 
   it('names an empty estate once instead of an empty list per kind', async () => {

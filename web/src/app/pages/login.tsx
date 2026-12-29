@@ -13,7 +13,7 @@ import { CircleAlert } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { isEngineEmail } from '@/lib/email'
-import { AuthSheet, AuthShell } from '@/components/layout/auth-shell'
+import { AuthSheet, AuthShell, AuthTitle } from '@/components/layout/auth-shell'
 import { Button } from '@/components/ui/button'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -181,9 +181,7 @@ export function LoginPage() {
     <AuthShell>
       <AuthSheet>
         <div className="flex flex-col gap-1">
-          <h1 className="text-[1.375rem]/7 font-extrabold text-balance text-text">
-            {t('login.title')}
-          </h1>
+          <AuthTitle>{t('login.title')}</AuthTitle>
           {/* ⛔ THE SUBTITLE USED TO RESTATE THE TITLE. "Sign in to the control
               plane." under a heading that says "Sign in" tells an operator nothing
               they did not read half a second earlier, and in Spanish it read

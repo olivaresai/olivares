@@ -65,7 +65,7 @@ gobierna/observa por naturaleza y no tiene superficie de actuación.
 | Módulo | Actuar | Propósito |
 |---|---|---|
 | [Identidad, permisos y gobernanza](/es/reference/modules/vi-governance/) | — | Quién y qué puede hacer qué, granular: Cedar RBAC + deny-overlay + grants acotados, reconciliación del roster, admin acotado/roles personalizados, break-glass, kill-switch. |
-| [Identidad (`identity`)](/reference/modules/identity/) | — | Postura de solo lectura de federación de identidad de cargas de trabajo, SSO, claves externas y residencia. |
+| [Identidad (`identity`)](/es/reference/modules/identity/) | — | Postura de solo lectura de federación de identidad de cargas de trabajo, SSO, claves externas y residencia. |
 | Acotamiento de fuentes y credenciales (Olivares AI Engineer) | — | Vincula fuentes a un workspace/grupo-de-agentes; resolver acotado deny-closed + credenciales acotadas en el momento de la resolución. |
 | Despliegue e integración (Olivares AI Business) | Olivares AI Business, on-demand (503) | Función Olivares AI Business: Olivares AI Community responde `501`. Planifica y gobierna despliegues a infraestructura real; el executor es on-demand — `apply`/`retire` en vivo devuelven `503` hasta aprovisionarse. |
 | [Publicación Git gobernada](/es/reference/modules/gitpublish/) | on-demand | Envía commits, abre solicitudes de incorporación y fusiona mediante vínculos aprobados del host Git, con autorización vigente y resultados registrados. |
@@ -81,7 +81,7 @@ gobierna/observa por naturaleza y no tiene superficie de actuación.
 | Módulo | Actuar | Propósito |
 |---|---|---|
 | Política gestionada de Claude Code (`claude-policy`) (Olivares AI Engineer) | — | Valida y previsualiza políticas gestionadas; Olivares AI Business las publica en toda la flota e inspecciona su distribución y la deriva observada. |
-| [Confirmaciones de agentes Claude (`claude-agents`)](/reference/modules/claude-agents/) | — | Lee los eventos de hilos de agentes gestionados y aprueba o rechaza una confirmación de herramienta pendiente. |
+| [Confirmaciones de agentes Claude (`claude-agents`)](/es/reference/modules/claude-agents/) | — | Lee los eventos de hilos de agentes gestionados y aprueba o rechaza una confirmación de herramienta pendiente. |
 | Gestión de modelos y proveedores (Olivares AI Engineer) | on-demand (503) | Gobierna toda la pila de modelos/proveedores: acceso a modelos, ventana de contexto por superficie, gate de grupo de modelos; la *ejecución* de modelos es on-demand — `503` hasta aprovisionar una credencial de inferencia. |
 | Proxy de inferencia inline (Olivares AI Engineer) | PARTIAL | Configuración de egress de inferencia por tenant + DLP para el proxy PEP inline `/v1/messages`; la configuración del módulo está live, el listener es opt-in, loopback por defecto, fail-CLOSED. |
 | Catálogo y marketplace internos (Olivares AI Business) | — | Marketplace curado de agentes, servidores MCP y skills aprobados/firmados. |

@@ -35,7 +35,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { GovernancePanel } from '@/features/agentops/governance-panel'
 import { LiveConsole } from '@/features/agentops/live-console'
 import { EventsPanel, RunInfo } from '@/features/agentops/run-detail'
-import { RunStateBadge } from '@/features/agentops/run-state-badge'
 import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { useAuth } from '@/lib/auth/context'
 import { useViewAccess } from '@/features/navigation/authorization'
@@ -498,7 +497,7 @@ function ProvenanceBlock({
                     reference={r.run_ref}
                     fallback={t('untitled')}
                   />
-                  <RunStateBadge run={r} />
+                  <SessionStateBadge run={r} />
                   <span className="text-muted-foreground">
                     {t(`card.transport.${r.transport}`, {
                       defaultValue: r.transport,

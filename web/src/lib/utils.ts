@@ -49,9 +49,18 @@ export const TYPE_SCALE_STEPS = [
   'metadata-s',
 ] as const
 
-/** tailwind-merge, taught every step of the ladder so they resolve as FONT SIZES. */
+/**
+ * THE CORNERS, AS tailwind-merge SEES THEM: the radii of the token source under a name of
+ * their own (it knows `sm` … `xl`). Unlisted, `cn('rounded-tile', 'rounded-none')` kept both
+ * classes and the stylesheet's alphabetical order chose. `lib/utils.test.ts` holds the list
+ * equal to the source.
+ */
+export const RADIUS_NAMES = ['ctl', 'well', 'tile', 'card', 'panel'] as const
+
+/** tailwind-merge, taught the corners and every step of the ladder, which resolve as FONT SIZES. */
 const twMerge = extendTailwindMerge({
   extend: {
+    theme: { radius: [...RADIUS_NAMES] },
     classGroups: {
       // Extending — not replacing — keeps `text-xs` … `text-3xl` in the same group,
       // so a token and a raw size still resolve against each other and the last one

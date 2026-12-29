@@ -169,6 +169,12 @@ var stableContractPaths = []string{
 	"/v1/console/logs/stream",
 	"/v1/console/logs/buffer",
 	"/v1/console/errors",
+	// How the console looks: its styling, the organization's branding with its images, and the
+	// image that a page shows before a sign-in. Additive stable core operations.
+	"/v1/console/styling",
+	"/v1/console/branding",
+	"/v1/console/branding/assets/{slot}",
+	"/v1/branding/assets/{slot}",
 	"/v1/members",
 	"/v1/members/{id}",
 	"/v1/members/{id}/password",

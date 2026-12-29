@@ -21,17 +21,17 @@ func TestRecordMintCarriesTheBoundProvider(t *testing.T) {
 		want         BoundProvider
 	}{
 		{"anthropic key", providerDriverClaude, CreateProviderRecordInput{Kind: ProviderKindAnthropic, DisplayName: "A", APIKey: testProviderKey}, nil,
-			BoundProvider{ProviderKindAnthropic, "https://api.anthropic.com"}},
+			BoundProvider{Kind: ProviderKindAnthropic, Endpoint: "https://api.anthropic.com"}},
 		{"anthropic key at its own address", providerDriverClaude, CreateProviderRecordInput{Kind: ProviderKindAnthropic, DisplayName: "A", APIKey: testProviderKey, BaseURL: "https://anthropic-gw.example.com/"}, nil,
-			BoundProvider{ProviderKindAnthropic, "https://anthropic-gw.example.com"}},
+			BoundProvider{Kind: ProviderKindAnthropic, Endpoint: "https://anthropic-gw.example.com"}},
 		{"openai key", providerDriverCodex, CreateProviderRecordInput{Kind: ProviderKindOpenAI, DisplayName: "O", APIKey: testProviderKey}, nil,
-			BoundProvider{ProviderKindOpenAI, "https://api.openai.com/v1"}},
+			BoundProvider{Kind: ProviderKindOpenAI, Endpoint: "https://api.openai.com/v1"}},
 		{"xai key", providerDriverOpenCode, CreateProviderRecordInput{Kind: ProviderKindXAI, DisplayName: "X", APIKey: testProviderKey}, nil,
-			BoundProvider{ProviderKindXAI, "https://api.x.ai/v1"}},
+			BoundProvider{Kind: ProviderKindXAI, Endpoint: "https://api.x.ai/v1"}},
 		{"openai-compatible endpoint", providerDriverCodex, CreateProviderRecordInput{Kind: ProviderKindOpenAICompatible, DisplayName: "G", APIKey: testProviderKey, BaseURL: "https://llm.example.com/v1"}, nil,
-			BoundProvider{ProviderKindOpenAICompatible, "https://llm.example.com/v1"}},
+			BoundProvider{Kind: ProviderKindOpenAICompatible, Endpoint: "https://llm.example.com/v1"}},
 		{"local model", providerDriverOpenCode, CreateProviderRecordInput{Kind: ProviderKindOllama, DisplayName: "L", BaseURL: "http://127.0.0.1:11435"}, []string{"qwen3:8b"},
-			BoundProvider{ProviderKindOllama, "http://127.0.0.1:11435/v1"}},
+			BoundProvider{Kind: ProviderKindOllama, Endpoint: "http://127.0.0.1:11435/v1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, _, tenant, _ := newRuntimeHarness(t, WithProviderSecretVault(newFakeVault()),
@@ -86,7 +86,7 @@ func TestTheBoundProviderReachesTheDriver(t *testing.T) {
 		profile ProviderProfile
 		want    BoundProvider
 	}{
-		{bound, BoundProvider{ProviderKindAnthropic, "https://api.anthropic.com"}},
+		{bound, BoundProvider{Kind: ProviderKindAnthropic, Endpoint: "https://api.anthropic.com"}},
 		{own, BoundProvider{}},
 	} {
 		got = DriverLaunch{}

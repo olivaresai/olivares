@@ -116,7 +116,7 @@ escritura que sella un secreto también comprueba la clave con el valor de
 comprobación del almacén en su propia transacción, y la API informa de un rechazo
 como `503 secret_store_key_mismatch`. `olivares doctor` dice la misma frase con su
 comprobación `secret-store-key` y no cambia nada. Sus estados están en
-[Solución de problemas](/how-to/troubleshooting/#secret-store-key-check) (en
+[Solución de problemas](/es/how-to/troubleshooting/#comprobación-secret-store-key) (en
 inglés).
 
 Para cambiar la clave, detén el servidor, haz una copia de seguridad y rota:
@@ -242,7 +242,7 @@ dirección de enlace local. Un rechazo dice cuál de ellos fue. La clave
 del proveedor de la organización nunca entra en una sesión: la sesión tiene un token
 propio, que solo el servidor convierte en la clave, en la dirección del propio
 proveedor. Lo que llama cada herramienta, para tu cortafuegos, figura en
-[Network destinations per tool](/reference/network-destinations/) (en inglés).
+[Network destinations per tool](/es/reference/network-destinations/) (en inglés).
 
 Una sesión conserva una red propia, que pasta (paquete `passt`), o slirp4netns donde
 pasta falta o no puede unirse a una sesión (el pasta antiguo de Debian 12), encamina a la red del servidor; los paquetes exigen uno de

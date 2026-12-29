@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
 )
 
@@ -111,11 +113,32 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 			EnvVar{Name: envOpenCodeDisableAutoUpdate, Value: "1"})
 	}
 	// Only in this server's turn, whose end waits for the tool as for a start's (leaderGate).
+	asked := ctx
 	ctx, left, err := m.rt.leads.enter(ctx, "")
+	if errors.Is(err, store.ErrNotLeader) {
+		return nil, errToolReadNotLeader
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer left()
+	turn, release := ctx, left
+	defer func() {
+		// A process that did not end in time keeps the home and the place in the turn until it has.
+		var unended *unendedToolRead
+		if errors.As(err, &unended) {
+			go func() {
+				_, _ = unended.proc.Wait()
+				release()
+			}()
+		}
+		over := asked.Err() == nil && turn.Err() != nil || errors.Is(err, store.ErrNotLeader)
+		if err != nil && over && !errors.As(err, new(*startReadEndedErr)) {
+			models, err = nil, errToolReadNotLeader
+		}
+		if unended == nil {
+			release()
+		}
+	}()
 	// The list (and Claude Code's sign-in read before it) runs the tool in the account home and
 	// opens its state (OpenCode its database): never while a session's start initializes that
 	// home (start_admission.go). The tool's 15 seconds count from when the read holds the home.
@@ -123,7 +146,7 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 	if err != nil {
 		return nil, err
 	}
-	defer held.release()
+	release = func() { held.release(); left() }
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var program string
@@ -167,6 +190,9 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		Confinement:            policy,
 		ConfinementJudgedHomes: judgedHomeDirs(policy, &home),
 		ConfinementRequired:    m.rt.confineRequired || facts.Installer == driverfacts.InstallPackage || facts.Installer == driverfacts.InstallOriginTarball,
+		// A session writes this home: what it left in the tool's configuration reaches no more
+		// from here than from the session.
+		NetworkPolicy: toolReadNetwork(ctx, "a tool's model list"),
 	}
 	if openCodeLater {
 		remove, err := m.readOpenCodeWithoutPlugins(&spec, home.ConfigHome)
@@ -176,20 +202,20 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		defer remove()
 	}
 	proc, err := m.launch(ctx, m.rt.Runner, spec)
+	if proc != nil {
+		defer func() {
+			if stopErr := stopToolRead(proc, "the model catalog process could not be stopped"); stopErr != nil {
+				models, err = nil, stopErr
+			}
+		}()
+	}
 	if err != nil {
 		var launchErr *runErr
-		if errors.As(err, &launchErr) {
+		if errors.As(err, &launchErr) || errors.Is(err, store.ErrNotLeader) {
 			return nil, err
 		}
 		return nil, errors.New("the tool model catalog could not be started")
 	}
-	defer func() {
-		stopCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
-		defer stop()
-		if stopErr := proc.Stop(stopCtx); stopErr != nil {
-			models, err = nil, errors.New("the model catalog process could not be stopped")
-		}
-	}()
 	if home.Driver == providerDriverCodex {
 		return readCodexModelCatalog(ctx, proc)
 	}
@@ -200,6 +226,40 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		return readStdoutModelCatalog(ctx, proc, parseOpenCodeModelCatalog)
 	}
 	return readClaudeModelCatalog(ctx, proc)
+}
+
+// errToolReadNotLeader is the answer of a read that this server may not start, or that the end of
+// its turn cut off: nothing is wrong with the tool or its sign-in. It is store.ErrNotLeader, as for
+// a start, in words for who asked for the list.
+var errToolReadNotLeader error = &toolReadNotLeaderErr{&runErr{http.StatusServiceUnavailable,
+	"this server does not lead, and the tools run on the server that does; try again in a few seconds"}}
+
+// toolReadNotLeaderErr answers with the code of store.ErrNotLeader on every other route.
+type toolReadNotLeaderErr struct{ *runErr }
+
+func (e *toolReadNotLeaderErr) Unwrap() []error {
+	return []error{store.ErrNotLeader, &codedRunErr{e.runErr, "not_leader"}}
+}
+
+// unendedToolRead is a read whose process had not ended when it answered.
+type unendedToolRead struct {
+	error
+	proc Process
+}
+
+// stopToolRead ends the process of a read. When it does not end in time the answer is an
+// unendedToolRead, with which the read keeps what the process uses (readToolModelCatalog).
+func stopToolRead(proc Process, failed string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	switch err := proc.Stop(ctx); {
+	case err == nil:
+		return nil
+	case childWasReaped(err):
+		return errors.New(failed)
+	default:
+		return &unendedToolRead{errors.New(failed), proc}
+	}
 }
 
 // readStdoutModelCatalog reads a native models command's whole standard output,
@@ -479,23 +539,24 @@ func (m *Module) requireClaudeCatalogLogin(ctx context.Context, home ProviderHom
 	policy := m.sessionConfinement("", &home, PresetNone)
 	spec := LaunchSpec{Program: program, Args: []string{"auth", "status", "--json"}, Dir: home.UserHome,
 		Env: toSessionEnv(cliruntime.HomeEnv(home.Driver, home.UserHome, home.ConfigHome)), Isolation: IsolationNative, WaitDelay: time.Second,
-		Confinement: policy, ConfinementJudgedHomes: judgedHomeDirs(policy, &home), ConfinementRequired: m.rt.confineRequired}
+		Confinement: policy, ConfinementJudgedHomes: judgedHomeDirs(policy, &home), ConfinementRequired: m.rt.confineRequired,
+		NetworkPolicy: toolReadNetwork(ctx, "a tool's sign-in check")}
 	proc, err := m.launch(ctx, m.rt.Runner, spec)
+	if proc != nil {
+		defer func() {
+			if stopErr := stopToolRead(proc, "the tool status process could not be stopped"); stopErr != nil {
+				err = stopErr
+			}
+		}()
+	}
 	if err != nil {
 		// A host that cannot confine the tool says so and names what it lacks.
 		var refused *runErr
-		if errors.As(err, &refused) {
+		if errors.As(err, &refused) || errors.Is(err, store.ErrNotLeader) {
 			return err
 		}
 		return errors.New("tool sign-in status could not be read")
 	}
-	defer func() {
-		stopCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if proc.Stop(stopCtx) != nil {
-			err = errors.New("the tool status process could not be stopped")
-		}
-	}()
 	var data []byte
 	for {
 		select {

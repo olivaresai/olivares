@@ -53,7 +53,8 @@
     "failed": "실패",
     "paused": "일시 중지",
     "cleaned": "정리됨",
-    "queued": "시작 대기"
+    "queued": "시작 대기",
+    "asleep": "잠자는 중"
   },
   "transport": {
     "stream-json": "거버넌스됨(stream-json)",

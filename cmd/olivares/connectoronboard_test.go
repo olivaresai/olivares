@@ -521,9 +521,8 @@ func TestListConnectorsHostingIsDerivedFromTheRealCatalog(t *testing.T) {
 		"local":  api.HostingSelfHosted,
 		"openai": api.HostingVendorHosted,
 		"gemini": api.HostingVendorHosted,
-		// The two kinds an operator mixes up with gemini. Distinct rows, distinct answers.
-		"gemini-cli": api.HostingUnknown,      // a local settings.json observer: no endpoint
-		"vertex":     api.HostingVendorHosted, // Google's cloud
+		// Vertex AI is Google's cloud endpoint, distinct from the direct Gemini API row.
+		"vertex": api.HostingVendorHosted, // Google's cloud
 		// The other measured loopback kind, so the rule cannot quietly narrow to `local`.
 		"vault-audit": api.HostingSelfHosted,
 	}

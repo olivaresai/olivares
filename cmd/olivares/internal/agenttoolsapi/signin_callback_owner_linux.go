@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 const (
@@ -38,6 +40,18 @@ var (
 type signInCallbackOwner struct {
 	pid       int
 	startTime uint64
+	// network is the login's own network, where its callback listener is; nil when it keeps this
+	// server's (sessions.WallToolChild).
+	network *sessions.ToolChildNetwork
+}
+
+// netProcess is the process whose TCP tables hold the login's listener: the login itself in a
+// network of its own, any process of this server's network otherwise.
+func (o signInCallbackOwner) netProcess() string {
+	if o.network != nil {
+		return strconv.Itoa(o.pid)
+	}
+	return "self"
 }
 
 type procStatInfo struct {
@@ -190,10 +204,10 @@ func findOwnedLoopbackTargetsIn(procfs string, owner signInCallbackOwner, pinned
 		return nil, errSignInCallbackListenerMissing
 	}
 
-	rows, err := readProcSelfNetTCP(procfs)
+	rows, err := readProcNetTCP(procfs, owner.netProcess())
 	if err != nil {
-		slog.Warn("sign-in callback: could not read /proc/self/net TCP tables", "err", err)
-		return nil, fmt.Errorf("read /proc/self/net TCP tables: %w", err)
+		slog.Warn("sign-in callback: could not read the login's TCP tables", "process", owner.netProcess(), "err", err)
+		return nil, fmt.Errorf("read /proc/%s/net TCP tables: %w", owner.netProcess(), err)
 	}
 
 	portU16 := uint16(pinnedPort)
@@ -346,7 +360,8 @@ func verifyEstablishedPeerOwnedIn(ctx context.Context, procfs string, owner sign
 // deliverOwnedLoopbackCallback is the shared loopback callback relay for tool sign-ins.
 // On Linux it resolves the listening socket owned by the sign-in child's process tree,
 // dials only that exact address/family, re-verifies the accepted peer's socket owner
-// before writing any HTTP bytes, and never follows redirects.
+// before writing any HTTP bytes, and never follows redirects. A login in a network of its own is
+// dialed inside it, where no process but its own can hold the port.
 // accepted is true only when the verified child responded with 2xx or an unfollowed 3xx.
 func deliverOwnedLoopbackCallback(ctx context.Context, owner signInCallbackOwner, pinnedHost string, pinnedPort int, pinnedPath, code, state string) (bool, error) {
 	if pinnedPort < 1024 || pinnedPort > 65535 {
@@ -364,6 +379,19 @@ func deliverOwnedLoopbackCallback(ctx context.Context, owner signInCallbackOwner
 		Proxy:             nil,
 		DisableKeepAlives: true,
 		DialContext: func(dctx context.Context, _, _ string) (net.Conn, error) {
+			if owner.network != nil {
+				// Only the login and what it started are in this network, and one of them holds
+				// the listener (findOwnedLoopbackTargetsIn): no other peer can answer here.
+				var lastErr error
+				for _, t := range targets {
+					c, derr := owner.network.Dial(dctx, t.addr)
+					if derr == nil {
+						return c, nil
+					}
+					lastErr = derr
+				}
+				return nil, lastErr
+			}
 			var lastErr error
 			for _, t := range targets {
 				c, derr := dialer.DialContext(dctx, t.network, t.addr)

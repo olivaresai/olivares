@@ -21,7 +21,6 @@
 //
 // ⛔ AND THE CLICK REACHES THE SESSION. Every row links to the one session it tells, by the
 //    same address the Sessions page uses (`features/sessions/session-address.ts`).
-import { useId } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -49,6 +48,7 @@ import type { TileState } from './view-state'
 import type { SessionPull } from './use-session-pulls'
 import { useWorkRow } from './use-work-row'
 import { RECENT_WORK_ROWS } from './work-line'
+import { HomeBox } from './home-box'
 import './i18n'
 
 function WorkRow({
@@ -88,7 +88,7 @@ function WorkRow({
     finished && doing && doing.text && doing.text !== name ? doing.text : null
 
   return (
-    <li className="relative border-b border-border last:border-b-0">
+    <li className="relative border-t border-line first:border-t-0">
       {/* THE WHOLE ROW IS THE LINK, and it is one link and not three: a row holding a
           badge link, a text link and a time link is three tab stops saying the same
           thing. The accessible name is the row's own text, state, sentence and age, so
@@ -127,7 +127,7 @@ function WorkRow({
            sentence takes the full width below them — at 320 px it was one word a line
            between the badge and "4 months ago". */
         className={cn(
-          'flex min-h-[var(--console-list-row-height)] min-w-0 items-center gap-2 px-3 py-1.5 outline-none',
+          'flex min-h-[var(--console-list-row-height)] min-w-0 items-center gap-2 px-4 py-1.5 outline-none',
           pull && 'pr-24',
           'transition-colors hover:bg-muted focus-visible:bg-muted max-sm:flex-wrap max-sm:gap-y-1 focus-ring',
         )}
@@ -208,7 +208,6 @@ function WorkRow({
 export function RecentWork({
   sessions,
   state,
-  titled = false,
   title,
   openAll = true,
   finished = false,
@@ -220,16 +219,10 @@ export function RecentWork({
   finished?: boolean
   /** The pull requests the sessions' work opened, by the run's reference. */
   pulls?: ReadonlyMap<string, SessionPull>
-  /** Show the section title (Overview, where the list follows "Needs you"); otherwise it
-   *  is for assistive technology only. */
-  titled?: boolean
   /** The section's name; Recent work when not given. */
   title?: string
-  /** End the rows with the way to every session (one list on a page carries it). */
+  /** Carry the way to every session (one list on a page carries it). */
   openAll?: boolean
-  /** Tell what each session cost: only for a person the Usage place opens for,
-   *  so the rows leave it out when the page does not say. */
-  costs?: boolean
   /** The sessions `home-view` holds (runs and live rows merged), most recent first. */
   sessions: UnifiedSession[] | undefined
   state: TileState
@@ -239,23 +232,32 @@ export function RecentWork({
   retry?: () => void
 }) {
   const { t } = useTranslation('home')
-  const headingId = useId()
   const rows = (sessions ?? []).slice(0, RECENT_WORK_ROWS)
   const folderNames = useFolderNames(sessionFolderRefs(rows))
   const shared = sharedNames(rows, t('recent.untitled'), folderNames)
 
   return (
-    <section aria-labelledby={headingId} data-testid="home-recent">
-      <h2
-        id={headingId}
-        className={
-          titled ? 'mb-1.5 text-heading font-semibold text-text' : 'sr-only'
-        }
-      >
-        {title ?? t('recent.title')}
-      </h2>
+    <HomeBox
+      data-testid="home-recent"
+      title={title ?? t('recent.title')}
+      end={
+        openAll && state === 'ready' && rows.length > 0 ? (
+          <Link
+            to={'/sessions' as never}
+            data-testid="home-recent-all"
+            className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded-sm text-caption text-text-2 outline-none hover:text-text hover:underline focus-ring"
+          >
+            {t('recent.openAll')}
+            <ArrowRight aria-hidden className="size-3.5" />
+          </Link>
+        ) : undefined
+      }
+    >
       {state === 'loading' ? (
-        <div className="flex flex-col gap-3" data-testid="home-recent-loading">
+        <div
+          className="flex flex-col gap-3 px-4 pb-4"
+          data-testid="home-recent-loading"
+        >
           {Array.from({ length: 3 }, (_, i) => (
             <Skeleton key={i} className="h-10 w-full" />
           ))}
@@ -283,33 +285,21 @@ export function RecentWork({
           }
         />
       ) : (
-        <>
-          <ul data-testid="home-recent-rows">
-            {rows.map((s) => (
-              <WorkRow
-                key={s.key}
-                session={s}
-                shared={shared}
-                onOpen={onOpen}
-                finished={finished}
-                pull={s.runs
-                  .map((run) => pulls?.get(run.run_ref))
-                  .find((found) => found !== undefined)}
-              />
-            ))}
-          </ul>
-          {openAll ? (
-            <div className="flex h-6 items-center justify-end">
-              <Button asChild variant="ghost" size="sm">
-                <Link to={'/sessions' as never} data-testid="home-recent-all">
-                  {t('recent.openAll')}
-                  <ArrowRight />
-                </Link>
-              </Button>
-            </div>
-          ) : null}
-        </>
+        <ul data-testid="home-recent-rows">
+          {rows.map((s) => (
+            <WorkRow
+              key={s.key}
+              session={s}
+              shared={shared}
+              onOpen={onOpen}
+              finished={finished}
+              pull={s.runs
+                .map((run) => pulls?.get(run.run_ref))
+                .find((found) => found !== undefined)}
+            />
+          ))}
+        </ul>
       )}
-    </section>
+    </HomeBox>
   )
 }

@@ -5,11 +5,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // The first start of a paid edition prepares the store once. The licensed defaults write the
@@ -114,5 +120,115 @@ func TestReconcileBeforeServingStillRestartsForBootBoundModuleChanges(t *testing
 	err = reconcileBeforeServing(context.Background(), eng, discardLogger())
 	if !errors.As(err, &restart) {
 		t.Fatalf("boot-bound module change returned %v, want selfRestartError", err)
+	}
+}
+
+type standbyActivationStore struct {
+	store.Store
+	leader *electedByTest
+}
+
+func (s *standbyActivationStore) Leader() store.LeaderElector { return s.leader }
+
+func (s *standbyActivationStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+	if !s.leader.leads {
+		return store.ErrNotLeader
+	}
+	return s.Store.Mutate(ctx, tenant, fn)
+}
+
+// A standby whose deployment settings call for another module applies or refuses the
+// change without logging a ledger error, journals the audit record in the data
+// directory, and the server that leads appends it to the ledger once.
+func TestStandbyLiveModuleChangeReachesTheLedgerOnceWhenAServerLeads(t *testing.T) {
+	prepareCompositionTestBoot(t)
+	dir := t.TempDir()
+	if err := saveNodeModuleSelection(dir, standardModuleSelection(), productSettingsT); err != nil {
+		t.Fatal(err)
+	}
+	var said bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&said, nil))
+	eng, err := boot(context.Background(), bootConfig{
+		DataDir:            dir,
+		Engine:             "sqlite",
+		Version:            version,
+		Logger:             log,
+		ApplyModuleProfile: true,
+	})
+	if err != nil {
+		t.Fatalf("boot: %v", err)
+	}
+	defer func() { _ = eng.Close() }()
+
+	// Record a live-applicable module ("notify") in deployment settings while module-profile.json
+	// still holds standardModuleSelection(), simulating a standby starting after another server changed settings.
+	p := newProductSettings(eng.store, dir)
+	if err := p.writeModules(context.Background(), operator(t), "deployment.settings.modules", append(standardModuleSelection(), "notify")); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveNodeModuleSelection(dir, standardModuleSelection(), productSettingsT); err != nil {
+		t.Fatal(err)
+	}
+
+	st := &standbyActivationStore{Store: eng.store, leader: &electedByTest{eng.store.Leader(), false}}
+	eng.store = st
+	if eng.live != nil {
+		eng.live.settings.st = st
+		eng.live.log = log
+	}
+	said.Reset()
+
+	if err := reconcileBeforeServing(context.Background(), eng, log); err != nil {
+		t.Fatalf("standby reconcileBeforeServing = %v, want nil", err)
+	}
+	if !eng.moduleOn("notify") {
+		t.Fatal("standby did not turn on notify")
+	}
+	if strings.Contains(said.String(), "level=ERROR") {
+		t.Fatalf("standby logged an error: %s", said.String())
+	}
+
+	countApplied := func() (int, model.AuditEvent) {
+		t.Helper()
+		var n int
+		var last model.AuditEvent
+		err := st.Custody(context.Background(), model.SystemTenantID, func(sc store.CustodyScope) error {
+			return sc.Audit().Walk(context.Background(), 1, func(ev model.AuditEvent) error {
+				if ev.Action == "deployment.settings.modules.apply.applied" {
+					n++
+					last = ev
+				}
+				return nil
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n, last
+	}
+	if n, _ := countApplied(); n != 0 {
+		t.Fatalf("ledger already has %d applied entries while still on standby", n)
+	}
+
+	// Now a server leads: dataDirectoryWatch drains the journal once, and a second look adds nothing.
+	st.leader.leads = true
+	w := newDataDirectoryWatch(newProductSettings(st, dir), st.Leader(), nil, log)
+	if err := w.look(context.Background()); err != nil {
+		t.Fatalf("leader look: %v", err)
+	}
+	if err := w.look(context.Background()); err != nil {
+		t.Fatalf("second leader look: %v", err)
+	}
+	drainActivationAuditJournal(context.Background(), st, dir, log)
+
+	if strings.Contains(said.String(), "level=ERROR") {
+		t.Fatalf("leader drain logged an error: %s", said.String())
+	}
+	n, ev := countApplied()
+	if n != 1 {
+		t.Fatalf("ledger has %d deployment.settings.modules.apply.applied entries after leading, want 1", n)
+	}
+	if ev.Actor != "system:module-activation" || ev.ActorKind != model.ActorSystem || ev.TargetKind != "core.deployment_settings" {
+		t.Fatalf("ledger event = %+v, want system:module-activation on core.deployment_settings", ev)
 	}
 }

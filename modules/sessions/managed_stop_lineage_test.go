@@ -484,6 +484,49 @@ func TestManagedStopAdmissionTouchesTheQualifiedClaimAndNothingElse(t *testing.T
 	}
 }
 
+// A stop is admitted by the transaction that commits its claim. When the store answers that transaction with an error,
+// the caller gets the error and no stop counts as admitted, while a refusal the transaction had reached stays one: here
+// the same operation again, which the lost answer left claimed.
+func TestManagedStopReturnsTheErrorOfItsTransaction(t *testing.T) {
+	for _, be := range managedStopBackends(t) {
+		t.Run(be.name, func(t *testing.T) {
+			f := newManagedStopFixture(t, be.config(t))
+			op := f.operator("commit@w2.test", auth.RoleEditor, true, 2*time.Minute)
+			dto, lr := f.launch("thread-commit")
+			req := f.requestAsLauncher(op, dto, lr.launchID, "commit-1")
+
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			ports, err := f.m.managedStopReady()
+			if err != nil {
+				t.Fatalf("ports: %v", err)
+			}
+			actx, release, refusal := f.m.managedStopAdmissionContext(ctx, ports)
+			if refusal.Outcome != "" {
+				t.Fatalf("admission context refused: %+v", refusal)
+			}
+			defer release()
+			authority, res, err := f.m.authorizeManagedStop(actx, ctx, f.tenant, req.Question, req.ManagedStopRequest, ports)
+			if err != nil || res.Outcome != "" {
+				t.Fatalf("authorize = %+v, %v", res, err)
+			}
+
+			f.m.Data = commitAnswersData{ModuleData: f.m.Data, err: store.ErrCommitOutcomeUnknown}
+			for _, want := range []ManagedStopOutcome{ManagedStopAuthorityUnavailable, ManagedStopUnknown} {
+				admission, err := f.m.admitManagedStop(actx, f.tenant, req.ManagedStopRequest, authority, lr,
+					managedStopSurfacePrefix+req.OperationID,
+					managedStopSemanticDigest(f.tenant, req.Question, req.ManagedStopRequest))
+				if !errors.Is(err, store.ErrCommitOutcomeUnknown) || admission.result.Outcome != want {
+					t.Errorf("admission = %+v, %v, want %q and the error of its transaction", admission.result, err, want)
+				}
+			}
+			if !processRunning(lr.proc.PID()) {
+				t.Error("an admission that failed ended the session")
+			}
+		})
+	}
+}
+
 // leaderEpoch reads the store elector's own durable fence.
 func (f *managedStopFixture) leaderEpoch() uint64 {
 	f.t.Helper()

@@ -122,20 +122,26 @@ func pacmanOwner(_, stdout string, exit int) (string, bool) {
 // not used: an answer about the installation must not come from a program the caller placed.
 var packageManagerDirs = []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin"}
 
-// runPackageQuery runs one query with a bounded time and a fixed environment. It returns the
+// packageQueryWaitDelay bounds how long a query is waited for after its program ended or was killed: a
+// child that it leaves behind with its output open does not hold the caller.
+const packageQueryWaitDelay = time.Second
+
+// runPackageQuery runs one query with a bounded time and a fixed environment (the C locale and UTC,
+// so an answer reads the same on every host). It returns the
 // combined output, the exit code, and an error only when the program did not run to an exit.
 // Tests replace it.
 var runPackageQuery = func(prog string, args []string) (string, int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, prog, args...) // #nosec G204 -- prog is resolved from fixed root-owned system directories (/usr/bin, /bin, /usr/sbin, /sbin) for the four known package managers only, never caller PATH
-	cmd.Env = []string{"LC_ALL=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+	cmd := exec.CommandContext(ctx, prog, args...) // #nosec G204 -- prog is resolved from fixed root-owned system directories (/usr/bin, /bin, /usr/sbin, /sbin) for the four known package managers and the read-only questions of automatic_updates.go, never caller PATH
+	cmd.Env = []string{"LC_ALL=C", "TZ=UTC", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.WaitDelay = packageQueryWaitDelay
 	err := cmd.Run()
 	var exitErr *exec.ExitError
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
 		return out.String(), 0, nil
 	case errors.As(err, &exitErr) && exitErr.Exited():
 		return out.String(), exitErr.ExitCode(), nil

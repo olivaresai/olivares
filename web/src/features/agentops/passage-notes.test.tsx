@@ -110,6 +110,52 @@ describe('PassageNotes — notes on a Markdown passage, sent to a session', () =
     )
   })
 
+  // A person goes on reading while a turn is on its way. The note that they add then was not
+  // in that turn: it stays in the list and goes with the next one.
+  it('keeps a note that was added while the others were being sent', async () => {
+    vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue({
+      items: [live],
+      has_more: false,
+    })
+    let taken = () => {}
+    const input = vi.spyOn(agentOpsApi, 'input').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          taken = () => resolve({ accepted: true })
+        }),
+    )
+    const user = userEvent.setup()
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <Rendered />
+      </QueryClientProvider>,
+    )
+    const add = async (note: string) => {
+      const range = document.createRange()
+      range.selectNodeContents(
+        screen.getByText('The checkout keeps the old postal rule.'),
+      )
+      window.getSelection()!.removeAllRanges()
+      window.getSelection()!.addRange(range)
+      await user.click(screen.getByRole('button', { name: 'Add a note' }))
+      await user.type(screen.getByRole('textbox', { name: 'Note' }), note)
+      await user.click(screen.getByRole('button', { name: 'Add' }))
+    }
+    await add('The first note.')
+    await user.click(await screen.findByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(input).toHaveBeenCalledTimes(1))
+    await add('The second note.')
+    await act(async () => taken())
+
+    await waitFor(() => expect(screen.queryByText(/The first note/)).toBeNull())
+    expect(screen.getByText(/The second note/)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(input).toHaveBeenCalledTimes(2))
+    const text = JSON.parse(input.mock.calls[1]![1]).message.content as string
+    expect(text).toContain('The second note.')
+    expect(text).not.toContain('The first note.')
+  })
+
   // «Add a note» only reads the browser's text selection, so it is not an action
   // the offline gate turns off; sending the notes is, and stays gated.
   it('keeps «Add a note» on while the engine cannot be reached', async () => {

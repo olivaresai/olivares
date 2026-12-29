@@ -9,11 +9,12 @@
 // connections — even when an agent disables its own telemetry. It runs OUTSIDE
 // the agent's control (docs/SECURITY-HARDENING.md).
 //
-// It imports only the SDK (github.com/olivaresai/olivares/sdk and .../sdk/model)
-// and the Go standard library, never the engine, so it ships under Apache-2.0
-// (LICENSING.md). It is read-first and minimal-data: it emits access relationships,
-// never payloads. It is BLIND TO THE TLS BODY — it never decrypts, never inspects
-// payloads, and is not a content sniffer (docs/SECURITY-HARDENING.md, §3).
+// It imports only the SDK (github.com/olivaresai/olivares/sdk and .../sdk/model),
+// the connectors' own log reader (internal/logtail) and the Go standard library,
+// never the engine, so it ships under Apache-2.0 (LICENSING.md). It is read-first and
+// minimal-data: it emits access relationships, never payloads. It is BLIND TO THE
+// TLS BODY — it never decrypts, never inspects payloads, and is not a content
+// sniffer (docs/SECURITY-HARDENING.md, §3).
 //
 // # Integration: Tetragon, post-kernel
 //

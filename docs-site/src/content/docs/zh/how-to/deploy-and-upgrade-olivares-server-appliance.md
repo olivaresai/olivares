@@ -14,7 +14,7 @@ description: >-
 ```sh
 set -euo pipefail
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```
@@ -81,7 +81,7 @@ sudo olivares doctor --data-dir /var/lib/olivares
 
 如需替换为企业证书或配置 ACME DNS-01 自动续期：
 
-1. 在 **设置 › 登录与安全 › 管理操作的额外验证** 中启用身份验证器代码（`totp`）或 `passkey`（修改 TLS 或 ACME 前必须启用）。
+1. 在 **设置 › 登录 › 管理操作的额外验证** 中启用身份验证器代码（`totp`）或 `passkey`（修改 TLS 或 ACME 前必须启用）。
 2. 在 **设置 › 服务器地址** 中保存服务器的 `https://` 地址，然后通过 CLI 登录（`olivares login`）。
 3. 上传现有的 PEM 证书链与私钥，或配置 ACME DNS-01（无需开放公网入站端口，在到期前 30 天自动续期）：
 

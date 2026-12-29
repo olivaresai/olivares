@@ -1,11 +1,8 @@
 ---
 title: "OpenTelemetry GenAI (tout agent instrumenté)"
 description: >-
-  Alimentez l'access map et le FinOps depuis N'IMPORTE QUEL agent instrumenté
-  OTel — LangChain, LangGraph, CrewAI, AutoGen, Google ADK et leurs pairs — via
-  le profil d'ingestion gen_ai.* neutre vis-à-vis des éditeurs : opt-in, épinglé
-  à semconv v1.41.1, normalisant les trois dialectes GenAI qui coexistent dans
-  les flottes réelles.
+  OpenTelemetry GenAI pour Claude Code et tout agent : envoyez gen_ai.* via OTLP
+  vers la carte d'accès et FinOps (opt-in, semconv v1.41.1).
 sidebar:
   order: 4
 ---
@@ -15,7 +12,7 @@ agent coopératif que vous exécutez. Le même connecteur qui reçoit la
 télémétrie de Claude Code (`kind: claude`) porte un **profil OpenTelemetry
 GenAI opt-in, neutre vis-à-vis des éditeurs** : pointez n'importe quel agent
 ou framework instrumenté OTel vers le même récepteur OTLP, et sa télémétrie
-`gen_ai.*` alimente l'access map (Olivares AI Engineer) et le pipeline de coûts — LangChain,
+`gen_ai.*` alimente la carte d'accès (Olivares AI Engineer) et le pipeline de coûts — LangChain,
 LangGraph, CrewAI, AutoGen, Google ADK et tout autre composant émettant les
 conventions sémantiques GenAI sur des spans ou des événements de log.
 
@@ -95,10 +92,10 @@ port OTLP public.
 Les sessions instrumentées apparaissent dans **Sessions** comme activité en
 direct, attribuées à l'agent émetteur ; leurs appels de modèle alimentent
 **Budgets** ; les spans MCP et d'outils contribuent des arêtes à
-l'**Access map** (Olivares AI Engineer) comme toute source coopérative :
+la **carte d'accès** (Olivares AI Engineer) comme toute source coopérative :
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="La vue Sessions montrant l'activité de session d'agent en direct issue de la télémétrie coopérative." />
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="La vue Sessions montrant l'activité de session d'agent en direct issue de la télémétrie coopérative." />
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="Le tableau des sessions : l’état, le modèle, les tokens et le coût de chacune." />
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="Le tableau des sessions : l’état, le modèle, les tokens et le coût de chacune." />
 
 ## Limites honnêtes
 

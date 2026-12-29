@@ -27,6 +27,7 @@ func BeginNames(string, string, ...string) (*Handover, error) { return nil, nil 
 func Refuse(string, string) error                             { return nil }
 func RefuseRead(string, string) error                         { return nil }
 func StoreFile(string, string) []Place                        { return nil }
+func AccountOf(string) (uid, gid int, ok bool, err error)     { return 0, 0, false, nil }
 func (*Handover) Account() (uid, gid int, ok bool)            { return 0, 0, false }
 func (*Handover) Keep(...string)                              {}
 func (*Handover) Finish(_ func(string), result error) error   { return result }

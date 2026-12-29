@@ -3,8 +3,15 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { CommandKeys } from '@/components/layout/command-keys'
 import { preferenceStorage } from '@/lib/preference-storage'
-import { ArrowLeft, PanelRight, Plus, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, PanelRight, Plus, SquareTerminal, X } from 'lucide-react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter, type AnyRouter } from '@tanstack/react-router'
@@ -56,6 +63,7 @@ import {
 import type { ConversationItem } from './conversation-frames'
 import {
   hostBoundaryBlocked,
+  isAsleepRun,
   operatorName,
   runTitle,
   primaryRun,
@@ -64,8 +72,10 @@ import {
   sessionFolder,
   type UnifiedSession,
 } from './provenance'
+import { useOpenedAgent } from './agent-page'
 import {
   addressOf,
+  agentInAddress,
   BESIDE_PARAM,
   PANE_PARAM,
   SESSION_PARAM,
@@ -92,7 +102,14 @@ import {
   type Facets,
 } from './session-filter'
 import { useStatusWord } from './session-status'
-import { groupOf, groupSessions, inSection, railOrder } from './session-groups'
+import { ConversationApproval, readsRequest } from './conversation-approval'
+import {
+  awaitingRun,
+  groupOf,
+  groupSessions,
+  inSection,
+  railOrder,
+} from './session-groups'
 import { SessionStrip } from './session-strip'
 import {
   TERMINAL_PERMISSION,
@@ -100,11 +117,13 @@ import {
   TerminalDrawer,
   TerminalHost,
   useTerminalDrawer,
+  useTerminalPlace,
 } from './terminal-drawer'
 import { SessionNarrative } from './session-narrative'
 import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { BESIDE_PANE, CONTEXT_PANE, LIST_PANE } from './surface-resize'
 import { useAutoTitle } from './use-auto-title'
+import { useThreadInBar } from './use-thread-in-bar'
 import { useFarSessionHits } from './far-session-hits'
 import type { SessionResolution } from './use-session-resolution'
 import { WorkRail } from './work-rail'
@@ -138,6 +157,8 @@ export interface WorkSurfaceProps {
   onRetry?: () => void
   /** The side pane's tab was chosen (`?panel=`). */
   onPanel?: (panel: string) => void
+  /** Opens an agent's page where the conversation is, or the conversation again. */
+  onAgent?: (toolUseId: string | undefined) => void
   /** The page's heading and verbs (name, count, New session, the views menu). Always the
    * root's first child: it reaches the shell's header from every state of this surface and
    * stays mounted across them, so the focus it restores is not taken again. */
@@ -261,6 +282,18 @@ function FacetChip({
   )
 }
 
+/** A button of the thread's header that shows or hides a part of the surface. */
+function PaneToggle({ className, ...props }: ComponentProps<typeof Button>) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={cn('aria-pressed:bg-active', className)}
+      {...props}
+    />
+  )
+}
+
 export function WorkSurface({
   sessions,
   workspaceNames,
@@ -284,6 +317,7 @@ export function WorkSurface({
   listHeader,
   listFooter,
   onPanel,
+  onAgent,
   strip,
   show,
   embedded = false,
@@ -295,6 +329,8 @@ export function WorkSurface({
   useAutoTitle(primaryRun(besideResolution?.runs ?? []))
   const selected = address.address
   const split = !!address.beside && !!besideResolution?.target
+  // The page's one session has the console's bar for its header (thread-header.tsx).
+  const inBar = useThreadInBar(address, resolution, besideResolution)
   const primaryColumn = useRef<HTMLElement>(null)
   const besideColumn = useRef<HTMLElement>(null)
   // The grids and panes the resize handles measure; each pane's stored width reaches its
@@ -302,6 +338,7 @@ export function WorkSurface({
   const surfaceGrid = useRef<HTMLDivElement>(null)
   const threadsGrid = useRef<HTMLDivElement>(null)
   const contextColumn = useRef<HTMLElement>(null)
+  const detailsButton = useRef<HTMLButtonElement>(null)
   const surfaceVars = usePaneVars(LIST_PANE, CONTEXT_PANE)
   const threadsVars = usePaneVars(BESIDE_PANE)
   const focusedColumn = address.pane === 'beside' ? 'beside' : 'narrative'
@@ -357,6 +394,10 @@ export function WorkSurface({
   const run = can('sessions:run:read')
     ? primaryRun(resolution.session.runs)
     : undefined
+  // The agent whose page takes the conversation's place, while the address names one of this
+  // session's.
+  const agentKey = agentInAddress(address)
+  const opened = useOpenedAgent(run, onAgent ? agentKey : undefined)
   const changes = useQuery({
     queryKey: agentOpsKeys.runChanges(activeTenant, run?.run_ref ?? ''),
     queryFn: ({ signal }) => agentOpsApi.changes(run!.run_ref, { signal }),
@@ -392,6 +433,11 @@ export function WorkSurface({
     setSeenPane(address.pane)
     if (address.pane === 'context') setContextOpenState(true)
   }
+  // A pane that closes with the focus in it gives it to the button that opens it again.
+  const focusToToggle = useCallback(() => {
+    if (contextColumn.current?.contains(document.activeElement))
+      detailsButton.current?.focus()
+  }, [])
   useEffect(() => {
     if (!detailsBeside) return
     const onKey = (e: KeyboardEvent) => {
@@ -405,14 +451,14 @@ export function WorkSurface({
         return
       // A pane closed by Escape is not a choice to remember: the stored state stays.
       setContextOpenState(false)
+      focusToToggle()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [detailsBeside])
+  }, [detailsBeside, focusToToggle])
   // DETAILS: one icon in the thread's header. Where Details fits beside the conversation it
   // shows and hides the pane; narrower, it opens the sheet (`?pane=context`). On a phone the
   // thread's menu holds the same entry, so the header keeps its room for the title.
-  const detailsButton = useRef<HTMLButtonElement>(null)
   const sheetOpener = useRef<Element | null>(null)
   const openSheet = (from: Element | null | undefined) => {
     sheetOpener.current = from ?? null
@@ -438,10 +484,8 @@ export function WorkSurface({
   }, [])
   const contextToggle = (
     <IconTip label={t('surface.details')} command="shell.panel">
-      <Button
+      <PaneToggle
         ref={detailsButton}
-        variant="ghost"
-        size="icon"
         // It names the pane only while the pane is in the document: a closed pane is not
         // rendered, and a reference to a missing id is an invalid ARIA value.
         aria-controls={
@@ -460,17 +504,32 @@ export function WorkSurface({
               onClick: (e: React.MouseEvent<HTMLButtonElement>) =>
                 openSheet(e.currentTarget),
             })}
-        className={cn(
-          'aria-pressed:bg-active',
-          !besideFits && 'max-[760px]:hidden',
-        )}
+        className={besideFits ? undefined : 'max-[760px]:hidden'}
         offlineOk
       >
         <PanelRight />
-      </Button>
+      </PaneToggle>
     </IconTip>
   )
-  // BACK TO THE LIST, in words, at every width: a link to the list's own address, so the
+  // THE TERMINAL: one button in the thread's header, for the drawer the same key opens.
+  const terminalFor = useTerminalPlace(run)?.run.run_ref
+  const terminalOpen = useTerminalDrawer((s) =>
+    terminalFor ? (s.open[terminalFor] ?? false) : false,
+  )
+  const terminalToggle = terminalFor ? (
+    <IconTip label={t('terminal.drawer')} command="surface.terminal">
+      <PaneToggle
+        aria-label={t('terminal.drawer')}
+        aria-pressed={terminalOpen}
+        data-testid="thread-terminal"
+        onClick={() => useTerminalDrawer.getState().toggle(terminalFor)}
+        className="max-[760px]:hidden"
+      >
+        <SquareTerminal />
+      </PaneToggle>
+    </IconTip>
+  ) : null
+  // BACK TO THE LIST, at every width: a link to the list's own address, so the
   // list keeps what it holds (the folder filter in the preferences, the section the strip
   // narrowed it to and the session in front in the address) and Back returns here.
   const listHref = `/sessions?${new URLSearchParams({
@@ -479,11 +538,25 @@ export function WorkSurface({
     ...(show ? { [SHOW_PARAM]: show } : {}),
     [PANE_PARAM]: 'rail',
   })}`
-  const back = (
+  const backLabel = t('surface.backTo', { pane: t('surface.pane.rail') })
+  const back = inBar ? (
+    // The bar already says the place's name: the way back beside it is its arrow.
+    <IconTip label={backLabel}>
+      <Button variant="ghost" size="icon" asChild>
+        <AppLink
+          href={listHref}
+          aria-label={backLabel}
+          data-testid="pane-button-rail"
+        >
+          <ArrowLeft aria-hidden="true" />
+        </AppLink>
+      </Button>
+    </IconTip>
+  ) : (
     <Button variant="ghost" size="sm" asChild className="-ml-1">
       <AppLink
         href={listHref}
-        aria-label={t('surface.backTo', { pane: t('surface.pane.rail') })}
+        aria-label={backLabel}
         data-testid="pane-button-rail"
       >
         <ArrowLeft aria-hidden="true" />
@@ -642,7 +715,8 @@ export function WorkSurface({
       const button = column?.querySelector<HTMLButtonElement>(
         `[data-session-picker="${picker}"]`,
       )
-      if (!button || button.disabled) return
+      // On an agent's page the session's message box is put away, with its pickers.
+      if (!button || button.disabled || button.closest('[hidden]')) return
       e.preventDefault()
       e.stopPropagation()
       if (e.repeat) return
@@ -854,6 +928,17 @@ export function WorkSurface({
       onOpenBeside={selected ? onOpenBeside : undefined}
       pinned={pinned}
       onTogglePin={onTogglePin}
+      viewerId={principal?.user_id}
+      renderRequest={(s, { name, at, lead, onAnswers }) => {
+        const run = awaitingRun(s)
+        return run && readsRequest(run, can, principal) ? (
+          <ConversationApproval
+            run={run}
+            lead={lead}
+            row={{ name, at, onOpen: () => onOpen(s), onAnswers }}
+          />
+        ) : null
+      }}
       rowMenu={(s) =>
         menu.items(s, {
           pinned: isPinned(pinned, s),
@@ -863,6 +948,14 @@ export function WorkSurface({
               : null,
         })
       }
+      rowStep={(s) => {
+        const run = primaryRun(s.runs)
+        return run && isAsleepRun(run)
+          ? menu
+              .verbs(s, { pinned: false, onTogglePin: null })
+              .find((verb) => verb.id === 'wake')
+          : undefined
+      }}
       error={error}
       onRetry={onRetry}
       loading={loading}
@@ -878,17 +971,21 @@ export function WorkSurface({
           ? `${COMPOSER_INPUT_ID}-beside`
           : COMPOSER_INPUT_ID
         : undefined
-    // an Agent row opens that agent's own tab in the side panel, as the panel
-    // keys do (surface.changes): the address names the tab and the panel opens.
-    // An empty toolUseId opens the Agents lineage tab directly.
+    // An Agent row opens that agent's page here, and the Agents tab, where it fits beside,
+    // says what the agent holds. An empty toolUseId opens the Agents tab alone.
     const openAgentHere =
-      beside || !onPanel
+      beside || !onPanel || !onAgent
         ? null
         : (toolUseId: string) => {
-            onPanel(toolUseId ? `agent:${toolUseId}` : 'agents')
+            if (toolUseId) {
+              onAgent(toolUseId)
+              return
+            }
+            onPanel('agents')
             setContextOpen(true)
             if (!besideFits) openSheet(document.activeElement)
           }
+    const page = beside ? null : opened
     // A file chip or Markdown file link opens WorkspaceFileViewer side-by-side in the
     // Files tab at the exact start/end line range.
     const openFileHere =
@@ -962,7 +1059,10 @@ export function WorkSurface({
                     </Button>
                   </IconTip>
                 ) : (
-                  contextToggle
+                  <>
+                    {terminalToggle}
+                    {contextToggle}
+                  </>
                 )
               }
               onOpenContext={
@@ -970,7 +1070,7 @@ export function WorkSurface({
                   ? undefined
                   : () =>
                       openSheet(
-                        primaryColumn.current?.querySelector(
+                        document.querySelector(
                           '[data-testid="narrative-menu"]',
                         ),
                       )
@@ -979,26 +1079,32 @@ export function WorkSurface({
               onUnknownFrames={beside ? undefined : setUnknownFrames}
               onFirstMessage={onFirstMessage}
               back={beside ? undefined : back}
+              inBar={inBar}
               peerSessions={sessions}
+              opened={page}
+              onAgent={onAgent}
             />
           </OpenFileContext.Provider>
         </OpenAgentContext.Provider>
         {currentRun && composerId ? (
-          <WorkComposer
-            key={currentRun.run_ref}
-            inputId={composerId}
-            frame="docked"
-            attached={{
-              run: currentRun,
-              group: groupOf(current.session),
-              firstMessage: !!asksFirst[currentRun.run_ref],
-              title:
-                operatorName(current.session) ??
-                runTitle(current.session) ??
-                sessionPlace(current.session, workspaceNames) ??
-                sessionShortId(current.session),
-            }}
-          />
+          // Nobody writes to an agent: on its page the session's message box is put away,
+          // with everything the person has in it.
+          <div key={currentRun.run_ref} hidden={!!page} className="contents">
+            <WorkComposer
+              inputId={composerId}
+              frame="docked"
+              attached={{
+                run: currentRun,
+                group: groupOf(current.session),
+                firstMessage: !!asksFirst[currentRun.run_ref],
+                title:
+                  operatorName(current.session) ??
+                  runTitle(current.session) ??
+                  sessionPlace(current.session, workspaceNames) ??
+                  sessionShortId(current.session),
+              }}
+            />
+          </div>
         ) : current.loading ? (
           <ComposerResting />
         ) : null}
@@ -1018,6 +1124,8 @@ export function WorkSurface({
       unknownFrames={unknownFrames}
       panel={address.panel}
       onPanel={onPanel}
+      agent={opened ? agentKey : undefined}
+      onAgent={onAgent}
       onTab={setPaneTab}
     />
   )
@@ -1381,7 +1489,10 @@ export function WorkSurface({
                 <Button
                   variant="ghost"
                   size="icon"
-                  onClick={() => setContextOpen(false)}
+                  onClick={() => {
+                    setContextOpen(false)
+                    focusToToggle()
+                  }}
                   aria-label={t('surface.closeContext')}
                   title={t('surface.closeContext')}
                   data-testid="context-close"
@@ -1419,9 +1530,7 @@ export function WorkSurface({
             returnFocus(
               sheetOpener.current,
               detailsButton.current,
-              primaryColumn.current?.querySelector(
-                '[data-testid="narrative-menu"]',
-              ),
+              document.querySelector('[data-testid="narrative-menu"]'),
             )
             sheetOpener.current = null
           }}

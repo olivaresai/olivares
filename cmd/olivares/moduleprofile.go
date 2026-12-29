@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"time"
@@ -110,9 +111,9 @@ func licensedEditionOf(d licenseDisplay) string {
 // an extra Community module like ocr, or upgrading an unlicensed 1.0.0-1.0.3 store, never
 // blocks additive Engineer/Business first-day auto-enablement), and only those it does not
 // already hold. A selection where an administrator changed standard or paid modules is never
-// added to.
-func licensedModulesToAdd(selected []string, licensed string) []string {
-	if thisEdition.freshInstallModules == nil || !isDefaultModuleSelection(selected) {
+// added to; the modules given, which the engine itself added, are no such change.
+func licensedModulesToAdd(selected []string, licensed string, given ...string) []string {
+	if thisEdition.freshInstallModules == nil || !isDefaultModuleSelection(selected, given...) {
 		return nil
 	}
 	var add []string
@@ -125,10 +126,16 @@ func licensedModulesToAdd(selected []string, licensed string) []string {
 }
 
 // isDefaultModuleSelection reports whether selected, ignoring optional Community modules,
-// matches today's standard selection or the default selection saved by 1.0.0-1.0.3.
-func isDefaultModuleSelection(selected []string) bool {
+// matches today's standard selection or the default selection saved by 1.0.0-1.0.3, with the
+// modules given on top.
+func isDefaultModuleSelection(selected []string, given ...string) bool {
 	base := withoutOptionalCommunity(selected)
-	return sameModules(base, standardModuleSelection()) || sameModules(base, published100To103ModuleSelection())
+	for _, published := range [][]string{standardModuleSelection(), published100To103ModuleSelection()} {
+		if sameModules(base, withoutOptionalCommunity(sortedUnion(published, given))) {
+			return true
+		}
+	}
+	return false
 }
 
 // withoutOptionalCommunity drops optional Community modules (such as ocr or claude-agents)
@@ -341,6 +348,29 @@ func bootBoundChange(have, want moduleProfile) []string {
 		out = append(out, "inferenceproxy")
 	}
 	return out
+}
+
+// followNow is the part of the change from have to want that the running engine can follow. A
+// module it cannot turn on or off live (bootBoundChange) keeps the state it has: what requires
+// one that is still off waits with it, and one that is still on keeps what it requires.
+func followNow(have, want moduleProfile) moduleProfile {
+	var stillOff, stillOn []string
+	for _, name := range bootBoundChange(have, want) {
+		if have.Active(name) {
+			stillOn = append(stillOn, name)
+		} else {
+			stillOff = append(stillOff, name)
+		}
+	}
+	waits := func(name string) bool {
+		alone, err := resolveModuleProfile([]string{name})
+		return err != nil || slices.ContainsFunc(stillOff, alone.Active)
+	}
+	activated := maps.Clone(want.activatedBy)
+	maps.DeleteFunc(activated, func(name string, _ []string) bool { return waits(name) })
+	// Every name is one of want's or have's, which the catalog resolved.
+	now, _ := resolveModuleProfileWith(append(slices.DeleteFunc(want.Selected(), waits), stillOn...), activated)
+	return now
 }
 
 // sameActive reports whether two profiles run the same modules.

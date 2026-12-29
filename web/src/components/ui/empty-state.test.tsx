@@ -33,7 +33,7 @@ describe('EmptyState', () => {
     expect(screen.getByRole('button', { name: 'New route' })).toBeTruthy()
   })
 
-  it('shows a 48 px rounded icon tile with the place icon, a real title and the action as a pill', () => {
+  it('shows a 56 px tile with the place icon, a real title and the action as any other button', () => {
     render(
       <EmptyState
         icon={<svg data-testid="place-icon" />}
@@ -45,9 +45,15 @@ describe('EmptyState', () => {
     const state = emptyState()
     // Its words keep the drawing's 480 px measure, centred.
     expect(state).toHaveClass('mx-auto', 'max-w-120')
-    // The tile is 48 px and rounded, quiet, and holds the place's own icon.
+    // The tile is 56 px with the corner of a card, quiet, and holds the place's own icon.
     const tile = state.querySelector('[data-slot="state-tile"]')!
-    expect(tile).toHaveClass('size-12', 'rounded-[14px]', 'bg-active')
+    expect(tile).toHaveClass(
+      'size-14',
+      'rounded-card',
+      'border-line',
+      'bg-tile',
+      'text-text-2',
+    )
     expect(tile).toHaveAttribute('aria-hidden', 'true')
     expect(tile.querySelector('[data-testid="place-icon"]')).not.toBeNull()
     expect(state.querySelector('[data-slot="state-mark"]')).toBeNull()
@@ -59,8 +65,10 @@ describe('EmptyState', () => {
     expect(
       screen.getByText('A session runs an AI tool in one of your folders.'),
     ).toHaveClass('text-body-l', 'text-text-2')
+    // Its action has the corner every button has.
     const button = screen.getByRole('button', { name: 'New session' })
-    expect(button.parentElement).toHaveClass('*:rounded-full')
+    expect(button).toHaveClass('rounded-ctl')
+    expect(button.parentElement!.className).not.toMatch(/rounded-/)
   })
 
   it('names the region it fills with a heading when asked, and is a paragraph otherwise', () => {
@@ -95,7 +103,7 @@ describe('EmptyState', () => {
   it('draws a tile even when the place gives no icon', () => {
     render(<EmptyState title="Nothing yet" description="Nothing to show." />)
     const tile = emptyState().querySelector('[data-slot="state-tile"]')!
-    expect(tile).toHaveClass('size-12')
+    expect(tile).toHaveClass('size-14')
     expect(tile.querySelector('svg')).not.toBeNull()
   })
 
@@ -111,21 +119,21 @@ describe('EmptyState', () => {
     const state = emptyState()
     expect(state).toHaveClass('py-8')
     expect(state).not.toHaveClass('pt-26')
-    // The same tile, at 40 px.
+    // The same tile, at the 38 px it has at the head of a card.
     const tile = state.querySelector('[data-slot="state-tile"]')!
-    expect(tile).toHaveClass('size-10')
-    expect(tile).not.toHaveClass('size-12')
+    expect(tile).toHaveClass('size-9.5', 'rounded-tile')
+    expect(tile).not.toHaveClass('size-14')
     const title = screen.getByText('No revisions yet')
     expect(title).toHaveClass('text-heading', 'font-extrabold')
     expect(title).not.toHaveClass('text-[1.375rem]/7')
-    // Everything else as the page: the sentence and the pill.
+    // Everything else as the page: the sentence and the button.
     expect(screen.getByText('Each saved change appears here.')).toHaveClass(
       'text-body-l',
       'text-text-2',
     )
-    expect(
-      screen.getByRole('button', { name: 'New revision' }).parentElement,
-    ).toHaveClass('*:rounded-full')
+    expect(screen.getByRole('button', { name: 'New revision' })).toHaveClass(
+      'rounded-ctl',
+    )
   })
 
   it('is one quiet line, with no panel and no control, when nothing is owed', () => {

@@ -396,3 +396,33 @@ describe('ApprovalDetailPanel — a request a restart closed', () => {
     expect(screen.queryByText(/restart/i)).toBeNull()
   })
 })
+
+// Several requests may be open at once; only the one that leads is decided by a key.
+describe('ApprovalDetailPanel — a request that does not lead', () => {
+  it('keeps every answer, without the keys, the orange button or a poll of its own', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <ApprovalDetailPanel
+        approvalId={toolApproval.id}
+        approval={toolApproval}
+        lead={false}
+      />,
+      { auth: AUTH },
+    )
+    const request = await screen.findByRole('group', { name: 'Request' })
+    const approve = within(request).getByRole('button', {
+      name: 'Approve once',
+    })
+    expect(approve).not.toHaveClass('bg-accent')
+    expect(approve).not.toHaveAttribute('aria-keyshortcuts')
+    expect(
+      within(request).getByRole('button', { name: 'Deny' }),
+    ).not.toHaveAttribute('aria-keyshortcuts')
+    await user.keyboard('a')
+    expect(api.decide).not.toHaveBeenCalled()
+    expect(api.getApproval).not.toHaveBeenCalled()
+    api.decide.mockResolvedValue({ ...toolApproval, status: 'approved' })
+    await user.click(approve)
+    expect(api.decide).toHaveBeenCalledTimes(1)
+  })
+})

@@ -57,9 +57,10 @@ func TestConfigAndOpenValidationP40(t *testing.T) {
 		t.Errorf("stdin flags = (useStdin=%v, pollOnEOF=%v), want (true, false)", src.useStdin, src.pollOnEOF)
 	}
 
-	// Open missing file fails.
+	// Open missing file fails when the source reads it once.
 	if err := src.Open(context.Background(), sdk.Config{Settings: map[string]string{
 		cfgEventsPath: filepath.Join(t.TempDir(), "missing.jsonl"),
+		cfgFollow:     "false",
 	}}); err == nil {
 		t.Error("Open(missing) expected error")
 	}

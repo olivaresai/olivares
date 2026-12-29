@@ -118,11 +118,8 @@ func literalJSONSecret(text string) bool {
 	if strings.IndexFunc(text, unicode.IsControl) >= 0 {
 		return false
 	}
+	// A private key is not among them: a person is not asked about an argument that hides one.
 	for _, pattern := range wholeMatchPatterns {
-		// This recognizer is only a PEM header, not the complete literal key.
-		if pattern.label == "private-key" {
-			continue
-		}
 		match := pattern.re.FindStringIndex(text)
 		if len(match) == 2 && match[0] == 0 && match[1] == len(text) {
 			return true

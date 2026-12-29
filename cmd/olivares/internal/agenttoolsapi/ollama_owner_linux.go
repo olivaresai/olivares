@@ -36,9 +36,14 @@ type procSelfNetTCPRow struct {
 // tables (never the /proc/net symlink, which SELinux restricts). A missing tcp6 file is
 // ignored when IPv6 is disabled; every other open or read error is returned.
 func readProcSelfNetTCP(procfs string) ([]procSelfNetTCPRow, error) {
+	return readProcNetTCP(procfs, "self")
+}
+
+// readProcNetTCP reads the TCP tables of the network that process (a pid, or "self") is in.
+func readProcNetTCP(procfs, process string) ([]procSelfNetTCPRow, error) {
 	var rows []procSelfNetTCPRow
 	for _, table := range []string{"tcp", "tcp6"} {
-		f, err := os.Open(filepath.Join(procfs, "self", "net", table))
+		f, err := os.Open(filepath.Join(procfs, process, "net", table))
 		if err != nil {
 			if table == "tcp6" && os.IsNotExist(err) {
 				continue // IPv6 is disabled on this host

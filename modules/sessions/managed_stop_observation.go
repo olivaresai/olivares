@@ -82,8 +82,21 @@ func (m *Module) stopAndObserveManagedRun(
 	// The stop and the finalize wait ignore the caller's cancellation: past the
 	// dispatch fence a walked-away caller must not cut the wait short. The wait is
 	// still bounded, by 2×waitDelay inside stopLiveEffect.
-	finalize, stopErr, revokeErr := m.stopLiveEffect(withStopper(context.WithoutCancel(actx), req.Principal), lr, req.Reason, req.Principal.Actor(), timedPhase)
+	sctx := withStopper(context.WithoutCancel(actx), req.Principal)
+	finalize := stopEffectFinalized
+	var stopErr, revokeErr error
+	if lr.engineEndedLaunch(req.ExpectedLaunch) {
+		lr.takeStop(sctx, req.Reason, req.Principal.Actor(), req.Principal.ActorKind())
+		rctx, cancelRevoke := timedPhase()
+		revokeErr = m.revokeLiveRuntimeCredentials(rctx, lr)
+		cancelRevoke()
+	} else {
+		finalize, stopErr, revokeErr = m.stopLiveEffect(sctx, lr, req.Reason, req.Principal.Actor(), req.Principal.ActorKind(), timedPhase)
+	}
 	effectEnded := time.Now()
+	hctx, cancelHold := managedStopStageContext(actx, ports)
+	holdErr := m.holdStop(hctx, lr)
+	cancelHold()
 	m.logManagedStopStage(operationRef, "stop", effectStarted, revocationStarted)
 	m.logManagedStopStage(operationRef, "revocation", revocationStarted, revocationEnded,
 		"failed", revokeErr != nil)
@@ -105,7 +118,11 @@ func (m *Module) stopAndObserveManagedRun(
 		Detail:               "the expected launch's exit was not observed",
 	}
 	state := model.EvidenceOpUnknown
-	if result.ProcessOutcome == managedStopExitObserved {
+	switch {
+	case holdErr != nil:
+		result.Detail = "the stop could not be recorded yet; the server keeps it and records it when it can"
+		m.warnf("sessions: a stop of a session that the server had ended could not be recorded yet", "run_ref", req.RunRef, "err", redactErr(holdErr))
+	case result.ProcessOutcome == managedStopExitObserved:
 		state, result.Outcome, result.Detail = model.EvidenceOpCompleted, ManagedStopStopped, ""
 	}
 	settlementStarted := time.Now()
@@ -114,6 +131,47 @@ func (m *Module) stopAndObserveManagedRun(
 	m.logManagedStopStage(operationRef, "settlement", settlementStarted, time.Now(),
 		"recorded", result.Settlement != "")
 	return result
+}
+
+// holdRefusedManagedStop makes the Stop of a launch that the engine has stopped by itself hold, when it was
+// refused for what that end does: finalize had given back the launch's claim or its work lease, the row
+// already says that the session ended, or the engine took longer to end it than the Stop may wait (late).
+// Phase B decided before the wait that this caller may stop the session, so a refusal for any other reason,
+// such as rights that changed since, is returned as it is. The answer stays the refusal: this Stop ended no
+// process and settles nothing. lr is nil when this runtime has no such launch.
+func (m *Module) holdRefusedManagedStop(
+	actx context.Context,
+	ports *managedStopPorts,
+	req ManagedStopRequest,
+	lr *liveRun,
+	res ManagedStopResult,
+) ManagedStopResult {
+	switch res.Outcome {
+	case ManagedStopLaunchSuperseded, ManagedStopClaimLost, ManagedStopClaimRetired, ManagedStopNotLocallySupervised:
+	case ManagedStopWorkLeaseStale:
+		if res.OperationRef == "" {
+			return res // refused at admission: the lease presented was never the one in force
+		}
+	default:
+		if !res.late {
+			return res
+		}
+	}
+	if lr == nil || !lr.engineStoppedLaunch(req.ExpectedLaunch) {
+		return res
+	}
+	stopper := withStopper(actx, req.Principal)
+	lr.takeStop(stopper, req.Reason, req.Principal.Actor(), req.Principal.ActorKind())
+	m.awaitFinalized(lr)
+	ctx, cancel := managedStopStageContext(stopper, ports)
+	defer cancel()
+	if err := m.holdStop(ctx, lr); err != nil {
+		res.Detail = "the server had stopped the session by itself, but this stop could not be recorded yet; the server keeps it and records it when it can"
+		m.warnf("sessions: a stop of a session that the server had ended could not be recorded yet", "run_ref", req.RunRef, "err", redactErr(err))
+		return res
+	}
+	res.Detail = "the session had ended; this stop keeps the server from continuing it"
+	return res
 }
 
 // managedStopProcessOutcome classifies the process fact from P1 and the Stop

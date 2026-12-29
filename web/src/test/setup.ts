@@ -64,7 +64,7 @@ if (typeof window !== 'undefined') {
   resetQueryManagers()
 
   // ⛔ THE LIMIT THAT TRIGGERS IS NOT THE ONE YOU SEE. `vitest.config.ts` declares
-  // `testTimeout: 30_000`, and that reads as "there are thirty seconds". There are not, for a
+  // `testTimeout: 90_000`, and that reads as "there are ninety seconds". There are not, for a
   // `findBy*`: testing-library brings its OWN clock, `asyncUtilTimeout`, which defaults to
   // **1000 ms**, and that is the one that decides. The two numbers coexist: one is written and the other is not.
   //
@@ -78,14 +78,15 @@ if (typeof window !== 'undefined') {
   // when what happens is that the clock ran out on a loaded machine: several
   // self-hosted runners share a single host.
   //
-  // 5 s instead of 1 s, and still far below the test's 30 s. What it costs is that a test
-  // that REALLY fails takes 5 s to fail instead of 1; what it saves is not reading a timing
+  // 15 s instead of 1 s, and still far below the test's 90 s: 5 s ran out too (2026-12-29, a
+  // view whose module was still loading). What it costs is that a test that REALLY fails
+  // takes 15 s to fail instead of 1; what it saves is not reading a timing
   // flake as a UI regression, which is exactly the trade this tree
   // measured four times the same night with four other badly set limits.
   //
   // It affects the 139 test files that use findBy/waitFor: the defect was of the class, not
   // of this screen.
-  configure({ asyncUtilTimeout: 5_000 })
+  configure({ asyncUtilTimeout: 15_000 })
 
   // The console fetches its non-English dictionaries by URL (lib/i18n/index.ts): the foundation's
   // and each feature's. Served lazily via ./dictionary-fetch so English-only files never parse

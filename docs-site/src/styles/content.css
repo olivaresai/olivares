@@ -1,0 +1,471 @@
+/* SPDX-FileCopyrightText: 2026 Olivares AI */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* What a page says: text, headings, tables, notes, code and screenshots.
+ * Colors come from brand.css and sizes from type.css. `.not-content` marks a component with its own style. */
+
+/* ── Text ───────────────────────────────────────────────────────────────────── */
+
+.sl-markdown-content {
+  line-height: 1.7;
+}
+/* Text keeps a line that is easy to read; tables, code and screenshots use the whole column. */
+:root[data-has-sidebar] .sl-markdown-content > :is(p, ul:not(.olv-links), ol, dl, blockquote, details, .sl-heading-wrapper) {
+  max-width: 43rem;
+}
+.sl-markdown-content :is(h1, h2, h3, h4) {
+  text-wrap: balance;
+}
+.sl-markdown-content p {
+  text-wrap: pretty;
+}
+.sl-markdown-content > .sl-heading-wrapper:is(.level-h2, .level-h3, .level-h4):not(:first-child) {
+  margin-top: 2.25rem;
+}
+.sl-markdown-content > .sl-heading-wrapper.level-h2:not(:first-child) {
+  margin-top: 3rem;
+}
+.sl-markdown-content > .sl-heading-wrapper + .sl-heading-wrapper:not(:first-child) {
+  margin-top: 1.25rem;
+}
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  letter-spacing: -0.015em;
+}
+.sl-markdown-content h3:not(:where(.not-content *)) {
+  letter-spacing: -0.01em;
+}
+.sl-markdown-content a:not(:where(.not-content *)) {
+  text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+.sl-markdown-content a:hover:not(:where(.not-content *)) {
+  text-decoration-color: currentColor;
+}
+.sl-markdown-content li:not(:where(.not-content *))::marker {
+  color: var(--sl-color-gray-3);
+}
+.sl-markdown-content :is(ul, ol) > li + li:not(:where(.not-content *)) {
+  margin-top: 0.375rem;
+}
+.sl-markdown-content :not(pre) > code:not(:where(.not-content *)) {
+  border-radius: var(--olv-radius-sm);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+/* A flag, a path or a name reads as one word: src/inline-code-plugin.mjs marks the code that fits on any line. */
+.sl-markdown-content code.olv-word {
+  white-space: nowrap;
+}
+/* The link to a heading is a target of at least 24 px. */
+.sl-markdown-content .sl-anchor-link {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+}
+/* Characters of these scripts are full width: tight letters would collide. */
+:is(:lang(ja), :lang(zh)) :is(h1#_top, h2, h3) {
+  letter-spacing: 0;
+}
+:lang(ja) :is(h1#_top, h2, h3) {
+  word-break: auto-phrase;
+}
+
+/* ── Tables ─────────────────────────────────────────────────────────────────── */
+
+/* The frame scrolls when the table is wider than the page. The two edge shadows show that there is more:
+ * each one sits under a cover that moves away with the content. */
+.olv-table {
+  --cover: var(--olv-surface);
+  --shade: color-mix(in oklab, var(--sl-color-white) 16%, transparent);
+  overflow-x: auto;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: var(--olv-radius-xl);
+  background:
+    linear-gradient(to right, var(--cover) 40%, transparent) left / 2rem 100% no-repeat local,
+    linear-gradient(to left, var(--cover) 40%, transparent) right / 2rem 100% no-repeat local,
+    linear-gradient(to right, var(--shade), transparent) left / 0.75rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--shade), transparent) right / 0.75rem 100% no-repeat scroll,
+    var(--cover);
+}
+.olv-table:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+.olv-table > table:not(:where(.not-content *)) {
+  display: table;
+  width: 100%;
+  overflow: visible;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+.olv-table :is(th, td):not(:where(.not-content *)) {
+  min-width: 8.5rem;
+  padding: 0.6875rem 1rem;
+  border-color: var(--sl-color-hairline);
+  vertical-align: top;
+}
+.olv-table :is(th, td):is(:first-child, :last-child):not(:where(.not-content *)) {
+  padding-inline: 1rem;
+}
+.olv-table th:not(:where(.not-content *)) {
+  border-color: var(--sl-color-hairline-light);
+  font-size: var(--sl-text-xs);
+  line-height: 1.4;
+  vertical-align: bottom;
+}
+.olv-table tbody tr:last-child > td:not(:where(.not-content *)) {
+  border-bottom: 0;
+}
+.olv-table tbody tr:hover {
+  background: color-mix(in oklab, var(--sl-color-white) 3%, transparent);
+}
+.olv-table code {
+  overflow-wrap: break-word;
+}
+
+/* ── Notes ──────────────────────────────────────────────────────────────────── */
+
+.starlight-aside {
+  padding: 0.875rem 1.125rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--sl-color-asides-border) 35%, transparent);
+  border-radius: var(--olv-radius-xl);
+  line-height: 1.6;
+}
+.starlight-aside__title {
+  font-size: 0.9375rem;
+}
+.starlight-aside__title + .starlight-aside__content {
+  margin-top: 0.375rem;
+}
+/* The title is a colored text already: a second fill under its code takes the contrast away. */
+.starlight-aside .starlight-aside__title code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.9em;
+}
+
+/* ── Code blocks ────────────────────────────────────────────────────────────── */
+
+/* A shell block is text to copy, so it has no title bar of a window. A block with a file name keeps its bar. */
+.expressive-code .frame.is-terminal .header::before {
+  display: none;
+}
+.expressive-code .frame.is-terminal .header {
+  justify-content: flex-start;
+  padding-inline: 1.125rem;
+}
+.expressive-code .frame.is-terminal:not(.has-title) {
+  --button-spacing: 0.4rem;
+}
+.expressive-code .frame.is-terminal:not(.has-title) .header {
+  display: none;
+}
+.expressive-code .frame.is-terminal:not(.has-title) pre {
+  border-top: var(--ec-brdWd) solid var(--ec-brdCol);
+  border-radius: calc(var(--ec-brdRad) + var(--ec-brdWd));
+}
+/* A word that src/code-breaks-plugin.mjs keeps whole: a browser would break it after a hyphen. */
+.expressive-code .olv-word {
+  white-space: nowrap;
+}
+/* The copy button is always in sight, not only under the pointer. */
+.expressive-code .copy button,
+.expressive-code .frame:hover .copy button:not(:hover) {
+  border-radius: var(--olv-radius-md);
+  opacity: 1;
+}
+.expressive-code .copy button::before {
+  opacity: 0;
+}
+.expressive-code .copy button::after {
+  background-color: var(--sl-color-gray-3);
+}
+.expressive-code .copy button:is(:hover, :focus-visible)::after {
+  background-color: var(--sl-color-white);
+}
+@media (max-width: 49.999rem) {
+  .expressive-code pre > code {
+    font-size: var(--sl-text-code-sm);
+  }
+  .expressive-code .ec-line .code {
+    padding-inline-start: calc(var(--ecIndent, 0ch) + 0.875rem);
+    padding-inline-end: 0.875rem;
+  }
+  /* The copy button stands over the first two lines: their text ends before it. */
+  .expressive-code .ec-line:where(:nth-child(-n + 2)) .code {
+    padding-inline-end: 3.125rem;
+  }
+}
+
+/* ── Cards ──────────────────────────────────────────────────────────────────── */
+
+.sl-link-card,
+.card {
+  padding: 1.125rem 1.25rem 1.25rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: var(--olv-radius-xl);
+  background: var(--olv-surface);
+  box-shadow: var(--olv-elev-sm);
+}
+.sl-link-card:hover {
+  border-color: var(--sl-color-accent);
+  background: var(--olv-surface);
+  box-shadow: var(--olv-elev-lg);
+}
+.sl-link-card .stack {
+  gap: 0.375rem;
+}
+.sl-link-card .title {
+  font-size: 1.0625rem;
+}
+.sl-link-card .description {
+  color: var(--sl-color-text);
+  font-size: 0.9375rem;
+}
+.sl-link-card:hover .icon {
+  color: var(--sl-color-text-accent);
+}
+
+/* ── Details, quotes ────────────────────────────────────────────────────────── */
+
+.sl-markdown-content blockquote:not(:where(.not-content *)) {
+  border-inline-start: 2px solid var(--sl-color-hairline-light);
+}
+.sl-markdown-content summary:not(:where(.not-content *)) {
+  min-height: 1.75rem;
+}
+
+/* ── Lists of links ─────────────────────────────────────────────────────────── */
+
+.sl-markdown-content .olv-links {
+  display: grid;
+  gap: 0 2rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  padding: 0;
+  list-style: none;
+}
+.sl-markdown-content .olv-links > li {
+  margin: 0;
+  border-bottom: 1px solid var(--sl-color-hairline);
+}
+.sl-markdown-content .olv-links a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding-block: 0.5rem;
+  color: var(--sl-color-white);
+  line-height: 1.4;
+  text-decoration: none;
+}
+.sl-markdown-content .olv-links a::after {
+  content: '';
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-inline-end: 0.25rem;
+  border: solid var(--sl-color-gray-3);
+  border-width: 1.5px 1.5px 0 0;
+  rotate: 45deg;
+}
+.sl-markdown-content .olv-links a:hover {
+  color: var(--sl-color-text-accent);
+}
+.sl-markdown-content .olv-links a:hover::after {
+  border-color: currentcolor;
+}
+
+/* ── Screenshots and diagrams ───────────────────────────────────────────────── */
+
+/* Do not set `display` on these images or their buttons: the hidden one of the pair depends on it. */
+.olv-shot {
+  margin-inline: 0;
+}
+.sl-markdown-content .olv-shot img {
+  width: 100%;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: var(--olv-radius-xl);
+  background: var(--olv-surface);
+  box-shadow: var(--olv-elev-lg);
+}
+.sl-markdown-content .olv-shot-diagram img {
+  box-shadow: none;
+}
+/* On a phone a diagram keeps a width where its labels are readable, and scrolls in its own frame. */
+@media (max-width: 49.99rem) {
+  .olv-shot-diagram {
+    overflow-x: auto;
+  }
+  .sl-markdown-content .olv-shot-diagram > * {
+    width: 42rem;
+    max-width: none;
+  }
+}
+.sl-markdown-content .olv-shot figcaption {
+  margin-top: 0.875rem;
+  color: var(--sl-color-text);
+  font-size: var(--sl-text-sm);
+  line-height: 1.55;
+}
+.olv-shot figcaption strong {
+  color: var(--sl-color-white);
+  font-weight: 600;
+}
+.sl-markdown-content > .olv-shot:not(:first-child),
+.sl-markdown-content > .olv-shot + * {
+  margin-top: 1.75rem;
+}
+
+/* A screenshot opens at its full size. MarkdownContent.astro puts the image in this button and builds the dialog. */
+.olv-zoom {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--olv-radius-xl);
+  background: none;
+  cursor: zoom-in;
+}
+.olv-zoom:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 3px;
+}
+.olv-lightbox {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  background: var(--sl-color-bg);
+}
+.olv-lightbox::backdrop {
+  background: var(--sl-color-backdrop-overlay);
+}
+.olv-lightbox img {
+  display: block;
+  /* On a wide screen the image fits; on a phone it keeps a size where its text is readable, and scrolls. */
+  width: max(64rem, 100vw);
+  height: auto;
+  margin: 0 auto;
+}
+@media (min-width: 64rem) {
+  .olv-lightbox {
+    padding: 3.5rem 1.5rem 1.5rem;
+  }
+  .olv-lightbox img {
+    width: auto;
+    max-width: 100%;
+    max-height: calc(100dvh - 5rem);
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: var(--olv-radius-xl);
+  }
+}
+.olv-lightbox button {
+  position: fixed;
+  inset-block-start: 0.5rem;
+  inset-inline-end: 0.75rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: var(--olv-radius-lg);
+  background: var(--olv-surface);
+  color: var(--sl-color-white);
+  font: 600 var(--sl-text-sm) / 1 var(--__sl-font);
+  cursor: pointer;
+}
+
+/* ── REST reference ─────────────────────────────────────────────────────────── */
+
+/* The pages of the REST API come from starlight-openapi, whose panels have square corners and lines of their
+ * own. The two extra classes are for its scoped styles. */
+.main-pane .content-panel :is(.sl-openapi-operation-description, .sl-openapi-section-panel) {
+  border-color: var(--sl-color-hairline-light);
+  border-radius: var(--olv-radius-xl);
+  background: var(--olv-surface);
+}
+.main-pane .content-panel .sl-openapi-operation-description {
+  overflow: clip;
+  border-bottom: 1px solid var(--sl-color-hairline-light);
+}
+.main-pane .content-panel .sl-openapi-operation-description-header {
+  align-items: center;
+  border-color: var(--sl-color-hairline);
+}
+/* The path wraps. It scrolled inside its box, where the keyboard could not reach the rest of it. */
+.main-pane .content-panel .sl-openapi-operation-method {
+  align-items: center;
+}
+.main-pane .content-panel .sl-openapi-operation-method-path {
+  display: block;
+  min-width: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+/* On a phone the path has a row of its own, below the method and the choice of language. */
+@media (max-width: 49.999rem) {
+  .main-pane .content-panel .sl-openapi-operation-description .sl-openapi-operation-method {
+    display: contents;
+  }
+  .main-pane .content-panel .sl-openapi-operation-description .sl-openapi-operation-method-badge {
+    justify-self: start;
+  }
+  .main-pane .content-panel .sl-openapi-operation-description .sl-openapi-operation-method-path {
+    grid-area: 2 / 1 / auto / -1;
+    margin-top: 0.75rem;
+  }
+  /* A name stands above its description. Side by side, a nested list left so little room that words broke. */
+  .main-pane .content-panel .sl-openapi-keys {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .main-pane .content-panel .sl-openapi-key-description {
+    grid-column: 1;
+  }
+}
+.main-pane .content-panel .sl-openapi-operation-description:has(.sl-openapi-snippets) .sl-openapi-snippets {
+  border-bottom: 0;
+}
+.main-pane .content-panel .sl-openapi-snippets .expressive-code .frame pre {
+  border: 0;
+  border-radius: 0;
+}
+.main-pane .content-panel .sl-openapi-operation-description-button {
+  height: 1.875rem;
+}
+.main-pane
+  .content-panel
+  :is(
+    .sl-openapi-operation-description-button,
+    .sl-openapi-snippet-picker-value,
+    .sl-openapi-snippet-picker select,
+    .sl-openapi-content-picker-select-value,
+    .sl-openapi-content-picker-select select
+  ) {
+  border-color: var(--sl-color-hairline-light);
+  border-radius: var(--olv-radius-md);
+  background-color: var(--sl-color-bg);
+}
+.main-pane .content-panel :is(.sl-openapi-operation-method-badge, .sl-openapi-tag) {
+  border-radius: var(--olv-radius-sm);
+}
+.main-pane .content-panel .sl-openapi-overview-navigation-link {
+  border-color: var(--sl-color-hairline-light);
+  border-radius: var(--olv-radius-lg);
+  background: var(--olv-surface);
+}
+.main-pane .content-panel .sl-openapi-overview-navigation-link .sl-openapi-operation-method-badge {
+  justify-self: start;
+}
+.main-pane .content-panel .sl-openapi-overview-navigation-link:is(:hover, :focus-within) {
+  border-color: var(--sl-color-accent);
+  background: var(--olv-surface);
+}
+.main-pane .content-panel .sl-openapi-example .expressive-code .frame pre {
+  border-color: var(--sl-color-hairline-light);
+  border-radius: var(--olv-radius-lg);
+  background-color: var(--sl-color-bg);
+}

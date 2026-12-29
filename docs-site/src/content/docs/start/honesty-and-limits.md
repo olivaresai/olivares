@@ -6,7 +6,7 @@ description: >-
 ---
 
 This page says what Olivares AI does not do.
-The current release is **<!-- release -->1.0.6<!-- /release -->**.
+The current release is **<!-- release -->1.0.7<!-- /release -->**.
 
 ## The AI
 

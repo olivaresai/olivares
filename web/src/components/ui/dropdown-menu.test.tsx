@@ -61,13 +61,18 @@ describe('DropdownMenu at 220 px with 32 px items', () => {
     ['menuitemcheckbox', 'Wrap lines'],
     ['menuitemradio', 'Small'],
     ['menuitem', 'More'],
-  ])('a %s row (%s) is 32 px high, 44 px on a phone', (role, name) => {
-    menu()
-    const row = screen.getByRole(role, { name: new RegExp(name) })
-    expect(classes(row)).toContain('h-8')
-    expect(classes(row)).not.toContain('h-[34px]')
-    expect(classes(row)).toContain('max-md:min-h-11')
-  })
+  ])(
+    'a %s row (%s) is 32 px high, 44 px on a phone, and grows to a second line',
+    (role, name) => {
+      menu()
+      const row = screen.getByRole(role, { name: new RegExp(name) })
+      // A least height, never a fixed one: a workspace says its name and its slug under it.
+      expect(classes(row)).toEqual(expect.arrayContaining(['min-h-8', 'py-1']))
+      expect(classes(row)).not.toContain('h-8')
+      expect(classes(row)).not.toContain('h-[34px]')
+      expect(classes(row)).toContain('max-md:min-h-11')
+    },
+  )
 
   it('puts the key hint at the right of its row', () => {
     menu()

@@ -176,37 +176,39 @@ func (s *Server) beginAuthorizationRecording(ctx context.Context) (context.Conte
 		missed, afterMissed := lost, laterLost
 		lost, laterLost = authorizationLoss{}, authorizationLoss{}
 		mu.Unlock()
-		if len(after) != 0 || afterMissed.total() != 0 {
-			// Kept apart from the request, after it was answered: how long the answer takes
-			// depends neither on keeping them nor on shaping them (RecordAfterAnswer). The
-			// server writes the answer once the handler has returned, so they wait
-			// afterAnswerDelay first, not to compete with that write for the processor.
-			s.recordedLater.Add(1)
-			go func() {
-				defer s.recordedLater.Done()
-				time.Sleep(afterAnswerDelay)
-				var shaped []auth.AuthorizationRecord
-				budget := 2 << 20
-				for _, record := range after {
-					kept, size, err := shape(record, budget)
-					if err != nil {
-						afterMissed.add(err)
-						continue
-					}
-					budget -= size
-					shaped = append(shaped, kept)
-				}
-				afterCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 2*time.Second)
-				defer cancel()
-				persist(afterCtx, shaped, afterMissed)
-			}()
+		if len(pending) != 0 || missed.total() != 0 {
+			flushCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 2*time.Second)
+			persist(flushCtx, pending, missed)
+			cancel()
 		}
-		if len(pending) == 0 && missed.total() == 0 {
+		if len(after) == 0 && afterMissed.total() == 0 {
 			return
 		}
-		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 2*time.Second)
-		defer cancel()
-		persist(flushCtx, pending, missed)
+		// Kept apart from the request, after it was answered: how long the answer takes
+		// depends neither on keeping them nor on shaping them (RecordAfterAnswer). The answer
+		// waits for the request's own records, above, so these start only behind them: beside
+		// them they would wait for the same store, and the answer with them. The server writes
+		// the answer once the handler has returned, so they also wait afterAnswerDelay, not to
+		// compete with that write for the processor.
+		s.recordedLater.Add(1)
+		go func() {
+			defer s.recordedLater.Done()
+			time.Sleep(afterAnswerDelay)
+			var shaped []auth.AuthorizationRecord
+			budget := 2 << 20
+			for _, record := range after {
+				kept, size, err := shape(record, budget)
+				if err != nil {
+					afterMissed.add(err)
+					continue
+				}
+				budget -= size
+				shaped = append(shaped, kept)
+			}
+			afterCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 2*time.Second)
+			defer cancel()
+			persist(afterCtx, shaped, afterMissed)
+		}()
 	}
 	return context.WithValue(ctx, authorizationRecordingKey{}, authorizationRecording{
 		flush: flush,

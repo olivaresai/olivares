@@ -99,7 +99,12 @@ def chat_plan(req):
         return (None, (grep, {"pattern": g.group(1)}), prompt) if first else ("Done.", None, prompt)
     gate = gate_call(prompt, first, set(specs), shell, write, path_key)
     if gate and gate[1] == "tool_use":
-        return None, (gate[0][0][1], gate[0][0][2]), prompt
+        _, name, args = gate[0][0]
+        params = (specs.get(name) or {}).get("parameters") or {}
+        if params.get("additionalProperties") is False and params.get("properties"):
+            # Mistral Vibe's bash takes a command alone and refuses a call that carries anything else.
+            args = {k: v for k, v in args.items() if k in params["properties"]}
+        return None, (name, args), prompt
     return (gate[0][0][1] if gate else "All right."), None, prompt
 
 def plan(req):

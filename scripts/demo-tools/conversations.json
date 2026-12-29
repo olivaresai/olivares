@@ -136,7 +136,7 @@
                                 }
                               },
                               {
-                                "say": "The invoice computes tax on the stored, already rounded total in internal/invoices/tax.go line 22, so it rounds a second time only for tax."
+                                "say": "Yes, but only for the tax. The invoice takes the stored total, which the order service has already rounded, and applies the rate to it in `internal/invoices/tax.go`, line 22:\n\n```go\ntax := roundTax(stored.Total * rate)\n```\n\nThis is where each amount of an order is rounded today:\n\n| Amount | Rounded by | Times |\n| --- | --- | --- |\n| Order total | The order service, when it stores the order | 1 |\n| Total on the invoice | Nothing: it prints the stored total | 0 |\n| Tax on the invoice | `roundTax`, on the rounded total | 1 more |\n\nTo round once, store the tax with the order and print it here, as the invoice does with the total. `render.go` needs no change, and one test covers the line: `TestRoundTax`."
                               }
                             ]
                           }
@@ -1342,7 +1342,7 @@
       "tool": "qwen-code",
       "model": "qwen3-coder-plus",
       "folder": "storefront-web",
-      "profile": "qwen-admin",
+      "profile": "qwen-team",
       "ending": "exit",
       "cost_micro_usd": null,
       "turns": [
@@ -1422,7 +1422,7 @@
       "tool": "mistral-vibe",
       "model": "devstral-2",
       "folder": "payments-api",
-      "profile": "mistral-admin",
+      "profile": "mistral-team",
       "ending": "linger",
       "cost_micro_usd": null,
       "turns": [

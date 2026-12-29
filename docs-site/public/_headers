@@ -12,6 +12,26 @@
 /llms-full.txt
   Content-Type: text/plain; charset=utf-8
 
+# Mutually exclusive exact paths so Content-Type is never comma-joined by Cloudflare Workers Assets.
+/llms-start.txt
+  Content-Type: text/plain; charset=utf-8
+
+/llms-tutorials.txt
+  Content-Type: text/plain; charset=utf-8
+
+/llms-how-to.txt
+  Content-Type: text/plain; charset=utf-8
+
+/llms-explanation.txt
+  Content-Type: text/plain; charset=utf-8
+
+/llms-reference.txt
+  Content-Type: text/plain; charset=utf-8
+
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+  X-Robots-Tag: noindex
+
 /*
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff

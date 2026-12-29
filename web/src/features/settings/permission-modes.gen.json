@@ -17,8 +17,8 @@
       "label": "Grok Build"
     },
     {
-      "driver": "gemini-cli",
-      "label": "Gemini CLI"
+      "driver": "antigravity",
+      "label": "Antigravity"
     }
   ],
   "modes": [
@@ -45,8 +45,8 @@
           "receives": ["sandbox read-only", "mode plan"]
         },
         {
-          "driver": "gemini-cli",
-          "receives": ["mode plan"]
+          "driver": "antigravity",
+          "receives": ["mode default"]
         }
       ]
     },
@@ -74,7 +74,7 @@
           "receives": ["sandbox workspace", "mode default"]
         },
         {
-          "driver": "gemini-cli",
+          "driver": "antigravity",
           "receives": ["mode default"]
         }
       ]
@@ -103,7 +103,7 @@
           "receives": ["sandbox workspace", "mode default"]
         },
         {
-          "driver": "gemini-cli",
+          "driver": "antigravity",
           "receives": ["mode default"]
         }
       ]
@@ -136,7 +136,7 @@
           "receives": ["sandbox workspace", "mode default"]
         },
         {
-          "driver": "gemini-cli",
+          "driver": "antigravity",
           "receives": ["mode default"]
         }
       ]
@@ -167,7 +167,7 @@
           "asks_instead": true
         },
         {
-          "driver": "gemini-cli",
+          "driver": "antigravity",
           "receives": ["mode default"],
           "asks_instead": true
         }
@@ -196,7 +196,7 @@
           "receives": ["mode default"]
         },
         {
-          "driver": "gemini-cli",
+          "driver": "antigravity",
           "receives": ["mode default"]
         }
       ]

@@ -8,7 +8,7 @@ description: >-
 
 Чтобы зеркалировать контейнерные образы Olivares AI в приватный реестр без нарушения проверки цепочки поставок, преобразуйте тег релиза в неизменяемый `@sha256:<digest>` в Docker Hub или GHCR, проверьте бесключевую подпись Sigstore, `spdxjson` SBOM, `openvex` и SLSA-provenance по этому digest, скопируйте образ вместе с подписями и аттестациями командой `cosign copy`, убедитесь в побайтовом совпадении digest в приватном реестре и разворачивайте строго по `@sha256:<digest>`.
 
-> Стандартное зеркалирование из Docker Hub или GHCR доступно для любого релиза Olivares AI. Усиленные образы `:<version>-fips` и `:<version>-stig` (только amd64) являются артефактами Olivares AI Business. Полностью изолированная (air-gapped) установка с подписанным офлайн-пакетом и ключом cosign, контролируемым оператором, требует Olivares AI Enterprise (см. [Установка в air-gapped окружении](/ru/how-to/air-gap-install/)).
+> Стандартное зеркалирование из Docker Hub или GHCR доступно для любого релиза Olivares AI. Усиленные контейнерные архивы FIPS 140-3 и STIG (поставляются через `licenses.olivares.ai` для `docker load`, только `linux/amd64`) являются артефактами Olivares AI Business. Полностью изолированная (air-gapped) установка с подписанным офлайн-пакетом и ключом cosign, контролируемым оператором, требует Olivares AI Enterprise (см. [Установка в air-gapped окружении](/ru/how-to/air-gap-install/)).
 
 ## Предварительные требования
 
@@ -24,7 +24,7 @@ Olivares AI публикует идентичные мультиархитект
 |---|---|---|
 | Docker Hub (основной) | `docker.io/olivaresai/olivares:<version>` | Официальный адрес загрузки; на анонимные загрузки действуют лимиты Docker Hub. |
 | GHCR (резервный / сборочный) | `ghcr.io/olivaresai/olivares:<version>` | Идентичный SHA-256 digest, подписи и аттестации (скопированы через `cosign copy`); без лимитов на анонимные загрузки публичных образов. |
-| Усиленные варианты (Business) | `:<version>-fips`, `:<version>-stig` | Только `linux/amd64`; распространяются в составе Olivares AI Business. |
+| Усиленные варианты (Business) | `licenses.olivares.ai` (архивы `docker load`) | Только `linux/amd64`; подписанные контейнерные архивы FIPS 140-3 и STIG распространяются в составе Olivares AI Business вместо публичных тегов реестра. |
 
 Теги релизов **не содержат префикса `v`** (например, `<MAJOR.MINOR.PATCH>`, а не `v<version>`).
 

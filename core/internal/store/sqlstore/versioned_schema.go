@@ -32,6 +32,8 @@ const (
 	coreSecretUseTallyVersion          = 35
 	coreAuditActionTimeIndexVersion    = 36
 	coreRefusalTallyVersion            = 38
+	coreSignInProvenanceVersion        = 39
+	coreAgentExternalIDIndexVersion    = 40
 )
 
 // The deployed prefix keeps its guard-edition barrier. Versions appended here
@@ -301,6 +303,38 @@ func coreUserPasswordChangeMigration(dia dialect.Dialect) migrate.Migration {
 	}}
 }
 
+// signInProvenanceV39 is v39's frozen input: the users and api_tokens relations with
+// only the columns v39 owns.
+func signInProvenanceV39() []model.EntityDescriptor {
+	users, tokens := userDescriptorV39, apiTokenDescriptorV39
+	users.Fields = slices.DeleteFunc(slices.Clone(users.Fields), func(f model.FieldSpec) bool {
+		return f.Name != "address_unconfirmed" && f.Name != "sso_link_unconfirmed"
+	})
+	tokens.Fields = slices.DeleteFunc(slices.Clone(tokens.Fields), func(f model.FieldSpec) bool { return f.Name != "step_up_owed" })
+	users.Indexes, tokens.Indexes = nil, nil
+	return []model.EntityDescriptor{users, tokens}
+}
+
+// coreSignInProvenanceMigration adds where a way in came from: on a user, that an
+// administrator changed the address and that the identity provider link rests on such
+// an address; on an API token, that its person still owed the step-up when they
+// obtained it. Existing rows keep NULL, read as false: every address, link and token
+// from before it works as it did.
+func coreSignInProvenanceMigration(dia dialect.Dialect) migrate.Migration {
+	return migrate.Migration{Version: coreSignInProvenanceVersion, Name: "sign_in_provenance", Exec: func(ctx context.Context, tx *sql.Tx) error {
+		for table, column := range map[string]string{userDescriptor.Table: "password_hash", apiTokenDescriptor.Table: "secret_hash"} {
+			have, err := dia.TableColumns(ctx, tx, table)
+			if err != nil {
+				return fmt.Errorf("introspect %q: %w", table, err)
+			}
+			if !have[column] {
+				return fmt.Errorf("%q is absent or lacks its %s: refusing to record v%d", table, column, coreSignInProvenanceVersion)
+			}
+		}
+		return reconcileColumnsTx(ctx, tx, dia, signInProvenanceV39())
+	}}
+}
+
 func webauthnRPIDV32() model.EntityDescriptor {
 	d := webauthnCredentialDescriptorV32
 	d.Fields = slices.DeleteFunc(slices.Clone(d.Fields), func(f model.FieldSpec) bool { return f.Name != "rp_id" })
@@ -367,6 +401,16 @@ func coreSecretUseTallyMigration(dia dialect.Dialect) migrate.Migration {
 func coreAuditActionTimeIndexMigration(dia dialect.Dialect) migrate.Migration {
 	return migrate.Migration{Version: coreAuditActionTimeIndexVersion, Name: "audit_action_occurred_index", Stmts: []string{
 		"CREATE INDEX IF NOT EXISTS " + dialect.AuditEventsTable + "_action_occurred_idx ON " + dialect.AuditEventsTable + "(tenant_id, action, occurred_at, seq)",
+	}}
+}
+
+// coreAgentExternalIDIndexMigration adds the non-unique (tenant_id, external_id)
+// index on agents so external_id uniqueness checks and fail-closed fan-out lookups
+// seek directly without scanning the tenant's agent rows or breaking upgrades that
+// carry pre-1.0.6 duplicate external_id rows.
+func coreAgentExternalIDIndexMigration(dia dialect.Dialect) migrate.Migration {
+	return migrate.Migration{Version: coreAgentExternalIDIndexVersion, Name: "agents_external_id_index", Stmts: []string{
+		"CREATE INDEX IF NOT EXISTS " + agentDescriptor.Table + "_external_id_idx ON " + agentDescriptor.Table + "(tenant_id, external_id)",
 	}}
 }
 

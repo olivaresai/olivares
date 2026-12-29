@@ -41,6 +41,12 @@ func TestDockerLeavesAForeignContainerAlone(t *testing.T) {
 		{"replace", "postgres:16", true, func(e *Executor) error { _, err := e.Apply(ctx, want); return err }},
 		{"start", "postgres:17", false, func(e *Executor) error { _, err := e.Apply(ctx, want); return err }},
 		{"plan a replace", "postgres:16", true, func(e *Executor) error { _, err := e.Plan(ctx, want); return err }},
+		{"plan a compute update", "postgres:17", true, func(e *Executor) error {
+			withCompute := want
+			withCompute.Resources = map[string]string{"cpu": "500m", "mem": "256Mi"}
+			_, err := e.Plan(ctx, withCompute)
+			return err
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newDockerFakeDaemon(t)

@@ -13,20 +13,19 @@ REUSE.toml	Affaan Mustafa (https://github.com/affaan-m/ECC)	-	third party: the R
 REUSE.toml	Agent Client Protocol registry contributors	-	third party: the REUSE.toml annotation of web/public/licenses/acp-registry/LICENSE.txt (Apache-2.0)
 REUSE.toml	Astral Software Inc.	-	third party: the REUSE.toml annotation of packaging/container/uv-LICENSE-MIT.txt (MIT)
 REUSE.toml	Docker, Inc. (Docker Release (CE rpm) public signing key, unmodified)	-	third party: the REUSE.toml annotation of appliance/images/kiwi/RPM-GPG-KEY-docker (LicenseRef-Third-Party-Public-Key)
-REUSE.toml	Florian Müllner	-	third party: the REUSE.toml annotation of web/src/assets/fonts/adwaita-sans/**, web/src/assets/fonts/adwaita-mono/** (OFL-1.1)
 REUSE.toml	James Halliday, Josh Duff, and other contributors (deepmerge)	-	third party: the REUSE.toml annotation of web/patches/*.patch (MIT)
-REUSE.toml	Jamie Gravendeel (https://jamie.garden)	-	third party: the REUSE.toml annotation of web/src/assets/fonts/adwaita-sans/**, web/src/assets/fonts/adwaita-mono/** (OFL-1.1)
-REUSE.toml	LobeHub	-	third party: the REUSE.toml annotation of web/public/licenses/lobe-icons/LICENSE.txt and .github/assets/tools/* (MIT)
+REUSE.toml	LobeHub	-	third party: the REUSE.toml annotations of web/public/licenses/lobe-icons/LICENSE.txt, web/src/assets/marks/** and .github/assets/tools/* (MIT)
 REUSE.toml	Lucide Contributors	-	third party: the REUSE.toml annotation of .github/assets/marks/{archive,source}.svg (ISC)
 REUSE.toml	Matt Pocock (https://github.com/mattpocock/skills)	-	third party: the REUSE.toml annotation of modules/skills/builtin/mattpocock-*.tar.gz (MIT)
 REUSE.toml	Microsoft Corporation	-	third party: the REUSE.toml annotation of modules/documents/MarkItDown-LICENSE.txt (MIT)
 REUSE.toml	OpenAI	-	third party: the REUSE.toml annotation of web/public/licenses/whisper/Whisper-MIT.txt, web/src/features/dictation/model/** (MIT)
-REUSE.toml	Renzhi Li (aka. Belleve Invis, belleve@typeof.net)	-	third party: the REUSE.toml annotation of web/src/assets/fonts/adwaita-sans/**, web/src/assets/fonts/adwaita-mono/** (OFL-1.1)
 REUSE.toml	Simple Icons contributors	-	third party: the REUSE.toml annotation of web/public/licenses/simple-icons/LICENSE.txt (CC0-1.0)
 REUSE.toml	The Fedora Project (EPEL 10 public signing key, unmodified)	-	third party: the REUSE.toml annotation of appliance/images/toolchain/almalinux10/RPM-GPG-KEY-EPEL-10 (LicenseRef-Third-Party-Public-Key)
-REUSE.toml	The Inter Project Authors (https://github.com/rsms/inter)	-	third party: the REUSE.toml annotation of web/src/assets/fonts/adwaita-sans/**, web/src/assets/fonts/adwaita-mono/** (OFL-1.1)
+REUSE.toml	The Inter Project Authors (https://github.com/rsms/inter)	-	third party: the REUSE.toml annotation of web/src/assets/fonts/inter/** (OFL-1.1)
+REUSE.toml	The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)	-	third party: the REUSE.toml annotation of web/src/assets/fonts/jetbrains-mono/** (OFL-1.1)
 REUSE.toml	The Moby Authors (https://github.com/moby/moby)	-	third party: the REUSE.toml annotation of deploy/apparmor/olivares-sessions.conf (Apache-2.0)
 REUSE.toml	The Moby Authors (https://github.com/moby/profiles)	-	third party: the REUSE.toml annotation of deploy/seccomp/olivares-sessions.json (Apache-2.0)
+REUSE.toml	The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)	-	third party: the REUSE.toml annotation of web/src/assets/fonts/space-grotesk/** (OFL-1.1)
 appliance/server-repo/REUSE.toml	Docker, Inc. (Docker Release (CE rpm) public signing key, unmodified)	-	third party: the REUSE.toml annotation of appliance/images/kiwi/RPM-GPG-KEY-docker (LicenseRef-Third-Party-Public-Key)
 appliance/server-repo/REUSE.toml	The Fedora Project (EPEL 10 public signing key, unmodified)	-	third party: the REUSE.toml annotation of appliance/images/toolchain/almalinux10/RPM-GPG-KEY-EPEL-10 (LicenseRef-Third-Party-Public-Key)
 deploy/apparmor/olivares-sessions.conf	The Moby Authors	-	third party: the Docker default AppArmor policy of moby/moby v26.1.5, profiles/apparmor/template.go (Apache-2.0), with the changes the file lists
@@ -196,7 +195,7 @@ scripts/fixtures/package-upgrade/ccf7ea20/apk-preupgrade.sh	Olivares.AI	973dcb41
 scripts/fixtures/package-upgrade/ccf7ea20/postinstall.sh	Olivares.AI	4b83ee7c5da56bec10fd0bc7fc4bffab3788a7672e64fc3d0fbea7f93d55e75a	frozen: its sha256 is pinned in scripts/test-package-upgrade-matrix.sh
 scripts/fixtures/package-upgrade/ccf7ea20/postremove.sh	Olivares.AI	728bf915d0f42f3e3ac7bb39d413a58df7b8b4aaff74eda89012dcd1fe888a5f	frozen: its sha256 is pinned in scripts/test-package-upgrade-matrix.sh
 scripts/fixtures/package-upgrade/ccf7ea20/preremove.sh	Olivares.AI	489b5be0f670199511eaf5b9263e0dc0f92949d2999c8a4f08a4cb560a70d31a	frozen: its sha256 is pinned in scripts/test-package-upgrade-matrix.sh
-scripts/release/check-generated.py	Olivares.AI	39b2e6398d280294dfe9fe02b52ecd728d11b729af6fae97987d003a2cbcb821	frozen: its sha256 is pinned in scripts/release/export-release.py
+scripts/release/check-generated.py	Olivares.AI	f2af09f3bab440610f9a3450aa04212348cb3b1bafba3eff8a3bb31c1988bb40	frozen: its sha256 is pinned in scripts/release/export-release.py
 sdk/scaffold/templates/check-boundary.sh.tmpl	[[.Year]] <your name>	-	template: `olivares connector init` renders it into the author's own connector repository, whose holder the placeholder becomes
 sdk/scaffold/templates/content_source.go.tmpl	[[.Year]] <your name>	-	template: `olivares connector init` renders it into the author's own connector repository, whose holder the placeholder becomes
 sdk/scaffold/templates/content_source_test.go.tmpl	[[.Year]] <your name>	-	template: `olivares connector init` renders it into the author's own connector repository, whose holder the placeholder becomes

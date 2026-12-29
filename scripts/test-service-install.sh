@@ -1163,7 +1163,7 @@ assert "PrivateIPC=true" in logged, f"template-added directive not passed to sys
 PYR2
 
 mutant="$(make_mutant legacy-loop-missing-template)"
-sed -i 's/for legacy in 1\.0\.5 /for legacy in /' "$mutant/scripts/install-service.sh"
+sed -i 's/for legacy in 1\.0\.6 /for legacy in /' "$mutant/scripts/install-service.sh"
 expect_docs_red 1 "mutant: omitting a frozen template from install-service.sh legacy loop is red" \
   'scripts/install-service.sh legacy list'
 

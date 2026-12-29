@@ -3,7 +3,7 @@ title: Accéder à la console hors de votre réseau local
 description: Vérifier les informations d’exposition locale de la console et utiliser un tailnet privé ou un tunnel nommé pour l’accès à distance.
 ---
 
-Ouvrez **Paramètres → Connexion et sécurité → Accès à la console** en tant qu’administrateur
+Ouvrez **Paramètres → Connexion → Accès à la console** en tant qu’administrateur
 système. La carte indique les listeners HTTP/HTTPS et gRPC, les adresses locales, le transport,
 l’URL publique et la politique d’authentification renforcée administrative. `olivares doctor`
 ajoute un contrôle `console-exposure` à partir de l’enregistrement de démarrage sauvegardé. Avec une

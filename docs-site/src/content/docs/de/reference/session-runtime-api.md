@@ -39,7 +39,7 @@ Bestehende Durchsetzung auf den Modulrouten:
 
 | Berechtigung | Routen |
 |---|---|
-| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}` |
+| `sessions:run:read` | `GET /runs`, `GET /runs/{ref}`, `POST /runs/{ref}/pin`, `DELETE /runs/{ref}/pin`, `GET /push/key`, `POST /push/subscriptions`, `DELETE /push/subscriptions/{id}`, `GET /email` |
 | `sessions:output:read` | `GET /runs/{ref}/events`, `GET /runs/{ref}/attach`, `GET /runs/{ref}/changes`, `GET /runs/{ref}/changes/file`, `GET /runs/{ref}/git`, `GET /runs/{ref}/diff`, `GET /runs/{ref}/diff/file`, `GET /runs/{ref}/checkpoints`, `GET /runs/{ref}/handoff`, `GET /runs/{ref}/activity`, `GET /runs/{ref}/activity/agents/{agent}`, `GET /runs/{ref}/messages`, `GET /runs/{ref}/attachments/{id}` |
 | `sessions:run:write` | `POST /runs`, `POST /runs/{ref}/checkpoints/{seq}/rewind`, `POST /runs/{ref}/input`, `POST /runs/{ref}/interrupt`, `POST /runs/{ref}/resume`, `POST /runs/{ref}/move`, `POST /runs/{ref}/handoff`, `PUT /runs/{ref}/name`, `POST /runs/{ref}/title`, `POST /runs/{ref}/archive`, `DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
@@ -70,6 +70,7 @@ Basis: `/v1/m/sessions`. Authentifizieren. `X-Olivares-Tenant` senden.
 | `GET` | `/push/key` | Der Anwendungsserver-Schlüssel, mit dem sich ein Browser abonniert (`PushManager.subscribe`); antwortet 200 `{public_key}`. 503, wenn diese Engine kein Web Push hat |
 | `POST` | `/push/subscriptions` | Den Browser des Aufrufers für Web Push registrieren: `{endpoint, keys: {p256dh, auth}}`, die Form einer `PushSubscription` des Browsers. Antwortet 200 `{id}`, den hexadezimalen SHA-256 des Endpunkts; registriert sich derselbe Browser erneut, werden seine Schlüssel aktualisiert. Der Endpunkt muss `https` auf Port 443 sein und ein Name, nie eine Adresse (sonst 400). Er gehört dem Aufrufer, wie ein Pin: Eine Sitzung von ihm, die eine Genehmigung anfordert oder endet, außer durch seinen eigenen Stopp, wird an ihn gepusht, an den Browser verschlüsselt (RFC 8291) und mit dem VAPID-Schlüssel der Engine signiert (RFC 8292). Eine Person behält höchstens 10 Browser: Der älteste verschwindet, wenn sich ein 11. registriert. Ein Push-Dienst, der einen Browser nicht mehr kennt (404 oder 410), entfernt ihn |
 | `DELETE` | `/push/subscriptions/{id}` | Einen der eigenen Browser des Aufrufers entfernen, über die `id`, die die Registrierung geantwortet hat. Idempotent: antwortet 204, ob er registriert war, schon weg war oder jemand anderem gehört |
+| `GET` | `/email` | Wohin die Sitzungs-E-Mails des Aufrufers gehen: 200 `{address}`, die Adresse seines eigenen Kontos (leer, wenn das Konto keine hat). Eine seiner Sitzungen, die eine Genehmigung anfragt oder endet, wird für jedes Ereignis dorthin gemeldet, das er in der Spalte E-Mail unter Einstellungen › Benachrichtigungen eingeschaltet hat (standardmäßig aus), nie während seiner Ruhezeiten, über das E-Mail-Ziel, das das Deployment für Einladungen verwendet (`OLIVARES_INVITE_MAIL_DESTINATION`, keinem Mandanten zugeordnet, mit `--public-url`). 503, wenn dieser Server keine E-Mail-Einstellungen hat. Über das Ziel wird nichts geantwortet |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | Sitzung für den Aufrufer bis zu einem Zeitpunkt zurückstellen oder die Zurückstellung beenden. `POST` nimmt `{until}`, eine RFC-3339-Zeit in der Zukunft (sonst 400); ein zweites `POST` verschiebt sie. Die Zurückstellung gehört dem Aufrufer, wie der Pin: Die Konsole nimmt die Sitzung bis `until` aus dessen Liste heraus, und keine andere Liste ändert sich. Beide Aufrufe antworten 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` und `GET /runs/{ref}` tragen das `snoozed_until` des Aufrufers nur, solange die Zurückstellung läuft. Das Freigeben oder Löschen einer Sitzung entfernt jede Zurückstellung darauf. Eine freigegebene Sitzung antwortet 409 |
 | `POST`, `DELETE` | `/runs/{ref}/done` | Sitzung für den Aufrufer als erledigt markieren oder die Markierung entfernen. Die Konsole legt eine erledigte Sitzung in der Liste dieser Person unter Früher ab. Beide Aufrufe sind idempotent und antworten 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` und `GET /runs/{ref}` tragen das `done` des Aufrufers. Das Freigeben oder Löschen einer Sitzung entfernt jede Markierung darauf. Eine freigegebene Sitzung antwortet 409 |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | Sitzung für den Aufrufer als ungelesen (`POST`) oder gelesen (`DELETE`) markieren. Der Lesestatus gehört dem Aufrufer, wie die Anheftung: Eine Sitzung ist ungelesen, wenn sie nach dem Zeitpunkt, an dem der Aufrufer sie zuletzt gesehen hat, etwas getan hat. Die Konsole sendet `DELETE`, wenn sie eine Sitzung öffnet; `POST` lässt die Sitzung ungelesen erscheinen, was auch immer sie getan hat. Beide Aufrufe sind idempotent und antworten 200 `{run_ref, snoozed_until?, done, unread}`. `GET /runs` und `GET /runs/{ref}` tragen das `unread` des Aufrufers. Eine Sitzung, die niemand geöffnet oder markiert hat, hat keine Bezugsmarke und gilt als gelesen. Das Freigeben oder Löschen einer Sitzung entfernt jede Markierung darauf. Eine freigegebene Sitzung antwortet 409 |
@@ -237,7 +238,7 @@ gewährt wurde).
 
 In der CLI sind es `olivares agent workspace add`, `ls`, `rename` und `rm-workspace`. Über
 gRPC sind es `ListFolders`, `RegisterFolder`, `RenameFolder` und `RemoveFolder` von
-`olivares.api.v1.ControlPlane` ([gRPC-Referenz](/reference/grpc/)): Jede wird in der
+`olivares.api.v1.ControlPlane` ([gRPC-Referenz](/de/reference/grpc/)): Jede wird in der
 Engine von ihrem REST-Gegenstück bedient, mit denselben Ablehnungen, demselben Status und
 demselben Eintrag.
 
@@ -480,9 +481,9 @@ HOME und Konfigurations-Home.
 
 ## Verwandt
 
-- [Eine Provider-Session betreiben](/how-to/operate-provider-sessions/)
-- [Modul II — Live-Betrieb](/reference/modules/ii-sessions/)
-- [Claude Code verbinden](/how-to/connect-claude-code/)
+- [Eine Provider-Session betreiben](/de/how-to/operate-provider-sessions/)
+- [Modul II — Live-Betrieb](/de/reference/modules/ii-sessions/)
+- [Claude Code verbinden](/de/how-to/connect-claude-code/)
 - [Beta-OpenAPI](/reference/api-beta/)
 
 ## KI-Unterstützung in Git-Commits

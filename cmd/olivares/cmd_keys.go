@@ -28,12 +28,14 @@ func newKeysCmd() *cobra.Command {
 			"Use status to report declared and configured custody, KEK details and FIPS mode.\n" +
 			"Use rotate-store, with the engine stopped, to change the key the stored secrets are sealed under,\n" +
 			"and reset-store, with the engine stopped, when that key is lost for good.\n" +
+			"Use rotate-totp, with the engine stopped, to change the key of the authenticator app enrollments.\n" +
+			"Use rotate-erasure, with the engine stopped, to change the key of the log of erasures.\n" +
 			"Use reset-sealer, with the engine stopped, when the key of the authenticator app enrollments,\n" +
 			"of the single sign-on secrets or of the event subscriptions is lost for good.",
 		Example: "  olivares keys status\n" +
 			"  olivares keys rotate-store --backup /srv/backups/before-rotation.drbundle --passphrase-file /run/secrets/dr-passphrase --actor ops-oncall --reason scheduled-rotation",
 	}
-	root.AddCommand(keysStatusCmd(), keysRotateStoreCmd(), keysResetStoreCmd(), keysResetSealerCmd())
+	root.AddCommand(keysStatusCmd(), keysRotateStoreCmd(), keysResetStoreCmd(), keysResetSealerCmd(), keysRotateTOTPCmd(), keysRotateErasureCmd())
 	addCMEKCommands(root)
 	return root
 }

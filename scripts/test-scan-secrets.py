@@ -11,9 +11,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 SCRIPT = Path(__file__).with_name("scan-secrets.py")
@@ -161,6 +163,37 @@ class ScanSecrets(unittest.TestCase):
             config.write_text(text)
             run = self.run_script("--source", self.files, "--report", self.report, "--config", config)
             self.assertEqual(run.returncode, 2, text)
+
+    def test_the_exceptions_of_an_imported_repository_hold_for_its_own_files_only(self):
+        subtree = self.root / "imported"
+        subtree.mkdir()
+        self.assertEqual(scan_secrets.subtree_allowlists(subtree), "")
+        own = subtree / ".gitleaks.toml"
+        own.write_text("[extend]\nuseDefault = true\n[[allowlists]]\n  description = \"a \\\"quoted\\\" fixture\"\n"
+                       "  targetRules = [\"generic-api-key\"]\n  condition = \"AND\"\n  regexTarget = \"match\"\n"
+                       "  paths = [\n    # a comment with ]\n    '''^docs/a\\.txt$|^docs/b\\.txt$''',\n  ]\n"
+                       "  regexes = ['''^key[ \\t]*=[ \\t]*\"made-up\"$''']\n")
+        [table] = tomllib.loads(scan_secrets.subtree_allowlists(subtree))["allowlists"]
+        [original] = tomllib.loads(own.read_text())["allowlists"]
+        [path] = table.pop("paths")
+        original.pop("paths")
+        self.assertEqual(table, original)
+        for name, admitted in (("docs/a.txt", True), ("imported/docs/a.txt", True), ("other/docs/a.txt", False),
+                               ("docs/a.txt.go", False), ("imported/docs/axtxt", False)):
+            with self.subTest(name=name):
+                self.assertEqual(bool(re.search(path, name)), admitted)
+        # An exception that is not bound to exact files would reach this repository's own.
+        for text in ("condition = \"OR\"\npaths = ['''^a$''']", "condition = \"AND\"\nregexes = ['''x''']",
+                     "condition = \"AND\"\npaths = ['''a$''']"):
+            own.write_text("[[allowlists]]\n" + text + "\n")
+            with self.subTest(text=text), self.assertRaises(scan_secrets.CannotLook):
+                scan_secrets.subtree_allowlists(subtree)
+
+    def test_a_scan_of_files_takes_no_exception_of_an_imported_repository(self):
+        run = self.run_script("--source", self.files, "--report", self.report, "--config", self.root / "own.toml",
+                              "--subtree", self.root)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn("--subtree goes with --write-config", run.stderr)
 
     def test_what_it_cannot_read_or_run_is_not_a_clean_scan(self):
         self.put("a.txt", "nothing\n")

@@ -168,7 +168,10 @@ func (m *Module) providerReachFor(ctx context.Context, mc api.ModuleContext, rec
 	if reach.Internal || !localModelServer(rec) {
 		return reach
 	}
-	if rec.OwnerRef != "" && rec.OwnerRef == auth.PersonRefOf(mc.Principal).User && m.mayAdministerProviders(ctx, mc) {
+	own := rec.OwnerRef != "" && rec.OwnerRef == auth.PersonRefOf(mc.Principal).User ||
+		// The key of the server's environment that this person took for their own account.
+		rec.OwnerAccountRef != "" && m.ownedRecordRefuses(ctx, mc.Tenant, mc.Principal, rec.Ref) == nil
+	if own && m.mayAdministerProviders(ctx, mc) {
 		reach.Internal = true
 	}
 	return reach

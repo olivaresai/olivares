@@ -36,7 +36,7 @@ l’outil. Il est écrit à partir du code qui construit le lancement, c’est d
 <!-- permission-table:start -->
 | Autorisation | Ce qu’elle fait | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
-| **Lecture seule**<br>`read-only` | Lit et planifie. Toute modification est refusée. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
+| **Lecture seule**<br>`read-only` | Lit et planifie. Toute modification est refusée. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode default` |
 | **Supervisé**<br>`supervised` | Demande avant toute action qui n’est pas une lecture. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Accepter les modifications automatiquement**<br>`auto-accept-edits` | Lit et modifie les fichiers sans demander. Tout le reste demande. | `--permission-mode acceptEdits` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
 | **Modifier les fichiers et exécuter des commandes** (par défaut)<br>`edits-and-commands` | Lit, modifie les fichiers et exécute des commandes sans demander. Les autres outils sont refusés. | `--permission-mode dontAsk`, `--allowedTools Bash,Edit,Glob,Grep,LS,MultiEdit,NotebookEdit,Read,TodoWrite,Write` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |
@@ -67,3 +67,6 @@ l’outil. Il est écrit à partir du code qui construit le lancement, c’est d
 - **Le bac à sable de Codex** est celui que montre le tableau sur un hôte où Codex peut l’exécuter.
   Sur un hôte où il ne le peut pas, Olivares AI confine lui-même la session et démarre Codex sans
   son propre bac à sable ; le tableau ne le montre pas.
+- **Antigravity** n’a pas de mode de lecture seule qui lui soit propre : sa cellule indique donc
+  `mode default` en Lecture seule aussi. Olivares AI refuse les modifications qu’il demande, et la
+  session ne peut pas écrire dans son dossier.

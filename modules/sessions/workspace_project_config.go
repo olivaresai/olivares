@@ -1109,7 +1109,7 @@ type projectConfigDTO struct {
 
 // handleGetProjectConfig lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required. The files are read and never executed.
 func (m *Module) handleGetProjectConfig(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	owner, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, true)
+	_, owner, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, true)
 	if !ok {
 		return
 	}
@@ -1147,7 +1147,8 @@ func (m *Module) handleGetProjectConfig(w http.ResponseWriter, r *http.Request, 
 
 // handleApproveProjectConfig records that a person approved the SHA-256 of a folder's flagged agent configuration, so sessions of the tools that read it may start until one character of it changes. On a person's own folder only its owner may approve; on a shared folder folder administration is required.
 func (m *Module) handleApproveProjectConfig(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false); !ok {
+	ctx, _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -1166,7 +1167,7 @@ func (m *Module) handleApproveProjectConfig(w http.ResponseWriter, r *http.Reque
 		writeRunErr(w, r, forbiddenErr("a person must approve the project configuration"))
 		return
 	}
-	approval, err := m.approveProjectConfig(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), body.SHA256, mc.Principal.Actor(), mc.Principal.ActorKind())
+	approval, err := m.approveProjectConfig(ctx, mc.Tenant, chi.URLParam(r, "ref"), body.SHA256, mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -1183,20 +1184,9 @@ func (m *Module) approveProjectConfig(ctx context.Context, tenant model.TenantID
 		return projectConfigApproval{}, &runErr{http.StatusServiceUnavailable, "workspace registry not available"}
 	}
 	var out projectConfigApproval
-	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(workspaceKind)
+	err := m.Data.Mutate(folderWriteContext(ctx), tenant, func(sc store.Scope) error {
+		repo, rec, err := lockAdmittedFolder(ctx, sc, ref)
 		if err != nil {
-			return err
-		}
-		rec, err := findWorkspaceRec(ctx, repo, ref)
-		if err != nil {
-			return err
-		}
-		locker, ok := repo.(store.RowLocker[model.Record])
-		if !ok {
-			return &runErr{http.StatusServiceUnavailable, "workspace registry cannot lock the folder record"}
-		}
-		if rec, err = locker.Lock(ctx, model.ID(rec.String(model.ColID))); err != nil {
 			return err
 		}
 		out = projectConfigApproval{SHA256: hash, Actor: actor, At: model.NewTimestamp(m.now()).String()}

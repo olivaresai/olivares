@@ -481,7 +481,12 @@ func mountTable() ([]mountEntry, error) {
 // user, its terminals (devpts), control groups and shared memory, are made read-only as any other.
 // A message queue is opened by its name in the IPC namespace (mq_open), not through its mount, so a
 // read-only mqueue would keep nothing from being changed; Landlock covers the path.
-var kernelFilesystems = []string{"proc", "sysfs", "devtmpfs", "securityfs", "selinuxfs", "smackfs", "debugfs", "tracefs",
+//
+// selinuxfs is not among them, and that it is read-only is what a child needs of it: libselinux then
+// answers that SELinux is off, as in a container, and programs leave labels to the policy. Where it
+// answers that SELinux is on, cp -a asks for the label of each file it makes under /proc, which
+// Landlock refuses a child, and ends at the first symbolic link with the rest of the folder not copied.
+var kernelFilesystems = []string{"proc", "sysfs", "devtmpfs", "securityfs", "smackfs", "debugfs", "tracefs",
 	"configfs", "fusectl", "pstore", "efivarfs", "bpf", "binfmt_misc", "autofs", "nsfs", "rpc_pipefs", "nfsd", "mqueue"}
 
 // makeReadOnly remounts m read-only by itself. The mount table says all it needs, and nothing is asked

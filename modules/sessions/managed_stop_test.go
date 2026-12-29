@@ -16,7 +16,6 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -75,7 +74,7 @@ func newManagedStopFixtureWith(t *testing.T, cfg store.Config, opts ...Option) *
 	clk := &testClock{now: time.Now().UTC()}
 	m := New(append([]Option{WithClock(clk), WithManagedStopAdmissionTimeout(30 * time.Second), WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t)}, opts...)...)
 	ctx := context.Background()
-	st, err := engine.Open(ctx, cfg, m.RegisterSchema)
+	st, err := openSessionsTemplateStore(ctx, t, cfg, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

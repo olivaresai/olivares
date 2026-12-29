@@ -408,25 +408,36 @@ test('release container: a fresh administrator reaches a first answer and the co
         // The engine cut the session's title from that first message, and the session is
         // headed by it. Every console error on the way fails the run: a title, attach or
         // queue request the engine refuses is one.
+        // One session open on its own is headed by the console's bar, above the page.
         await expect(
-          page.getByRole('main').getByRole('heading', {
+          page.getByRole('heading', {
             level: 2,
             name: new RegExp(`^${tool.name}: run this command`),
           }),
         ).toBeVisible({ timeout: 30_000 })
+        // What acts on the session is in words in its menu.
+        const menu = page.getByTestId('narrative-menu')
+        await menu.click()
         await page
-          .getByRole('button', { name: 'End session', exact: true })
+          .getByRole('menuitem', { name: 'End session', exact: true })
           .click()
         await page
           .getByRole('dialog', { name: 'End this session?', exact: true })
           .getByRole('button', { name: 'End the session', exact: true })
           .click()
-        await page
-          .getByRole('button', { name: 'Resume', exact: true })
-          .click({ timeout: 30_000 })
         await expect(
-          page.getByRole('button', { name: 'End session', exact: true }),
+          page.getByRole('dialog', { name: 'End this session?', exact: true }),
+        ).toBeHidden({ timeout: 60_000 })
+        await menu.click()
+        await page
+          .getByRole('menuitem', { name: 'Resume', exact: true })
+          .click({ timeout: 30_000 })
+        await expect(menu).toHaveAttribute('aria-expanded', 'false')
+        await menu.click()
+        await expect(
+          page.getByRole('menuitem', { name: 'End session', exact: true }),
         ).toBeVisible({ timeout: 60_000 })
+        await page.keyboard.press('Escape')
         await page
           .getByTestId('launcher-input')
           .fill(RESUME_PROMPT, { timeout: 30_000 })
@@ -500,19 +511,23 @@ test('release container: a fresh administrator reaches a first answer and the co
         .click()
       await expect(dialog).toBeHidden({ timeout: 30_000 })
       await page.waitForURL(/[?&]session=run(:|%3A)/)
-      await expect(
-        page.getByRole('button', { name: 'End session', exact: true }),
-      ).toBeVisible({ timeout: 60_000 })
+      const menu = page.getByTestId('narrative-menu')
+      await menu.click({ timeout: 60_000 })
       await page
-        .getByRole('button', { name: 'End session', exact: true })
-        .click()
+        .getByRole('menuitem', { name: 'End session', exact: true })
+        .click({ timeout: 60_000 })
       await page
         .getByRole('dialog', { name: 'End this session?', exact: true })
         .getByRole('button', { name: 'End the session', exact: true })
         .click()
       await expect(
-        page.getByRole('button', { name: 'Resume', exact: true }),
+        page.getByRole('dialog', { name: 'End this session?', exact: true }),
+      ).toBeHidden({ timeout: 60_000 })
+      await menu.click()
+      await expect(
+        page.getByRole('menuitem', { name: 'Resume', exact: true }),
       ).toBeVisible({ timeout: 30_000 })
+      await page.keyboard.press('Escape')
     })
     await stage('07-workspaces', async () => {
       await visit('/sessions')

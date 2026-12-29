@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -195,6 +196,63 @@ func TestRunApprovalWaitAnnouncesTheRowTheRunNamesWhenItChanges(t *testing.T) {
 	}
 	defer endNext()
 	assertStreamedWithin(t, byRun, run, "wait began after the row was proven", began)
+}
+
+// A live_ref committed after BeginApprovalWait reads the run row and before the wait is
+// recorded must still announce the wait immediately, not wait for the
+// console's 5 s poll.
+func TestBeginApprovalWaitAnnouncesLiveRefCommittedBeforeWaitRecorded(t *testing.T) {
+	fr := &fakeRunner{initSID: dupID}
+	clk := &testClock{now: baseTime}
+	h, admin, tenant, profile, _ := profiledHTTP(t, fr, clk)
+	run, liveRef := launchProfiledHTTP(t, h, admin, tenant, profile)
+	p := currentSessionPrincipal(t, h, admin, tenant, run)
+	byRun := openRunStream(t, h, admin, tenant, run)
+
+	// Start with live_ref cleared, as before captureRegisteredProfiledSessionID commits it.
+	setRunLiveRef(t, h, tenant, run, "")
+
+	var hookFired atomic.Bool
+	var waitAlreadyRecorded atomic.Bool
+	hook := func(hookRun string) {
+		if hookRun != run {
+			return
+		}
+		hookFired.Store(true)
+		if lr, ok := h.m.rt.getLive(tenant, run); ok {
+			lr.mu.Lock()
+			waitAlreadyRecorded.Store(len(lr.pendingApprovals) > 0)
+			lr.mu.Unlock()
+		}
+		// Simulate captureRegisteredProfiledSessionID committing live_ref between
+		// BeginApprovalWait's pre-read and appending the wait to lr.pendingApprovals.
+		setRunLiveRef(t, h, tenant, run, liveRef)
+	}
+	beforeApprovalWaitRecorded.Store(&hook)
+	t.Cleanup(func() { beforeApprovalWaitRecorded.Store(nil) })
+
+	ref := model.NewID().String()
+	began := time.Now()
+	end, err := h.m.BeginApprovalWait(t.Context(), p, ref, clk.get().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer end()
+	if !hookFired.Load() {
+		t.Fatal("interleaving hook did not fire")
+	}
+	if waitAlreadyRecorded.Load() {
+		t.Fatal("interleaving hook ran after the wait was already recorded")
+	}
+	assertStreamedWithin(t, byRun, run, "wait began while live_ref arrived concurrently", began)
+
+	detail := h.do(http.MethodGet, "/v1/m/sessions/runs/"+run, admin, tenantHdr(tenant))
+	if detail.code != http.StatusOK {
+		t.Fatalf("detail=%d %s", detail.code, detail.raw)
+	}
+	if got := detail.body["pending_approval_ref"]; got != ref {
+		t.Fatalf("pending_approval_ref=%v, want=%q", got, ref)
+	}
 }
 
 // currentSessionPrincipal is the credential the run's current session holds, minted and

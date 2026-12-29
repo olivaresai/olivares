@@ -216,8 +216,9 @@ func (a *Authenticator) changeExposure(ctx context.Context, actor Principal, ena
 		if enabling && policy == StepUpNone {
 			return ErrExposureNeedsStepUp
 		}
-		if !StepUpSatisfied(WithStepUpSource(ctx, func(context.Context) (string, error) { return policy, nil }), actor) {
-			return StepUpRequiredFor(policy)
+		policyCtx := WithStepUpSource(ctx, func(context.Context) (string, error) { return policy, nil })
+		if !StepUpSatisfied(policyCtx, actor) {
+			return stepUpOrUnavailable(policyCtx, actor, StepUpRequiredFor(policy))
 		}
 		if policy == StepUpPasskey && rp.From != rp.To {
 			if err := keepsPasskeyStepUp(ctx, as, rp.To); err != nil {

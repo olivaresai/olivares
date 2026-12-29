@@ -9,25 +9,27 @@
  * Blocks, in order: the LIGHT theme (:root), the DARK theme (.dark), the BLACK theme
  * (.dark.black, dark on true black), the Tailwind 4
  * @theme inline mapping, the trust chrome, more contrast for each theme (by attribute),
- * density (comfortable by default, compact by attribute), the font size (by attribute) and
- * motion (stopped under prefers-reduced-motion and under the Reduce motion setting).
- * Each theme holds the palette — four neutrals with a well, a pane and the hover, selection
- * and pressed layers, three text tones, the single brand orange #f08000 by role, status
- * colors with soft fills, the inverse surface of a toast, four tool data colours, nine
- * account accent colours and neutral shadows — and the role names the components use, each resolved from the
- * palette. scripts/check-brand-parity.mjs pins the subset the website shares to this
- * file. Every text token is at least 4.5:1 and
- * every control boundary, focus ring and selection border at least 3:1 on every surface
- * of its theme (src/styles/tokens.test.ts measures the 825 pairs).
+ * density (comfortable by default, compact by attribute), the font size and the font (by
+ * attribute) and motion (stopped under prefers-reduced-motion and under the Reduce motion
+ * setting).
+ * Each theme holds the palette — four neutrals with a tile, a well, a pane and the hover,
+ * selection and pressed layers, three text tones, the single brand orange #f08000 by role,
+ * status colors with soft fills, the inverse surface of a toast, four tool data colours, nine
+ * account accent colours, the one line of a panel and the neutral shadows of what floats —
+ * and the role names the components use, each resolved from the palette.
+ * scripts/check-brand-parity.mjs pins the subset the website shares to this file. Every text
+ * token is at least 4.5:1 and every control boundary, focus ring and selection border at
+ * least 3:1 on every surface of its theme (src/styles/tokens.test.ts measures the 840 pairs).
  */
 
 :root {
   /* Palette — neutrals — LIGHT */
-  --frame: #ecebe9;
+  --frame: #f2f2f1;
   --canvas: #fafaf9;
   --surface: #ffffff;
   --raised: #ffffff;
-  --well: #f0efed;
+  --tile: #eaeae7;
+  --well: #f2f2f1;
   --pane: #f6f6f4;
   --hover: rgba(40, 40, 43, 0.045);
   --active: rgba(40, 40, 43, 0.075);
@@ -40,7 +42,7 @@
   /* Palette — text — LIGHT */
   --text: #28282b;
   --text-2: #4a4540;
-  --text-3: #6b665f;
+  --text-3: #635d54;
 
   /* Palette — the brand orange, by role — LIGHT */
   --accent: #f08000;
@@ -93,9 +95,7 @@
   --shadow-pop:
     0 0 0 1px rgba(28, 28, 31, 0.06), 0 4px 14px -4px rgba(28, 28, 31, 0.14),
     0 28px 56px -20px rgba(28, 28, 31, 0.32);
-  --shadow-card:
-    0 0 0 1px rgba(28, 28, 31, 0.07), 0 1px 2px rgba(28, 28, 31, 0.06),
-    0 3px 8px -2px rgba(28, 28, 31, 0.07);
+  --shadow-card: 0 0 0 1px rgba(40, 40, 43, 0.16);
   --shadow-well:
     inset 0 1px 2px rgba(28, 28, 31, 0.1),
     inset 0 0 0 1px rgba(28, 28, 31, 0.05);
@@ -158,7 +158,8 @@
   --canvas: #28282b;
   --surface: #343437;
   --raised: #38383c;
-  --well: #202023;
+  --tile: #38383b;
+  --well: #1b1b1e;
   --pane: #242427;
   --hover: rgba(255, 255, 255, 0.0525);
   --active: rgba(255, 255, 255, 0.075);
@@ -170,7 +171,7 @@
 
   /* Palette — text — DARK */
   --text: #fafaf9;
-  --text-2: #cfcac5;
+  --text-2: #d8d5d0;
   --text-3: #aaa59f;
 
   /* Palette — the brand orange, by role — DARK */
@@ -224,9 +225,7 @@
   --shadow-pop:
     inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.4),
     0 8px 20px -6px rgba(0, 0, 0, 0.5), 0 32px 72px -24px rgba(0, 0, 0, 0.85);
-  --shadow-card:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 0 0 1px rgba(0, 0, 6, 0.22),
-    0 1px 2px rgba(0, 0, 6, 0.24), 0 3px 8px -2px rgba(0, 0, 6, 0.3);
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.13);
   --shadow-well:
     inset 0 1px 2px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(0, 0, 0, 0.2);
 
@@ -235,7 +234,7 @@
   --elevated: #38383c;
   --overlay: rgba(0, 0, 0, 0.55);
   --muted: rgba(255, 255, 255, 0.075);
-  --muted-foreground: #cfcac5;
+  --muted-foreground: #d8d5d0;
   --foreground: #fafaf9;
   --border: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.13);
@@ -282,6 +281,7 @@
   --canvas: #000000;
   --surface: #0a0a0a;
   --raised: #111111;
+  --tile: #141414;
   --well: #000000;
   --pane: #050505;
   --hover: rgba(255, 255, 255, 0.0525);
@@ -294,7 +294,7 @@
 
   /* Palette — text — BLACK */
   --text: #ededed;
-  --text-2: #8a8a8a;
+  --text-2: #b4b4b4;
   --text-3: #8a8a8a;
 
   /* Palette — the brand orange, by role — BLACK */
@@ -348,9 +348,7 @@
   --shadow-pop:
     inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.4),
     0 8px 20px -6px rgba(0, 0, 0, 0.5), 0 32px 72px -24px rgba(0, 0, 0, 0.85);
-  --shadow-card:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 0 0 1px rgba(0, 0, 6, 0.22),
-    0 1px 2px rgba(0, 0, 6, 0.24), 0 3px 8px -2px rgba(0, 0, 6, 0.3);
+  --shadow-card: 0 0 0 1px #262626;
   --shadow-well: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 
   /* Roles — surfaces and text */
@@ -358,7 +356,7 @@
   --elevated: #111111;
   --overlay: rgba(0, 0, 0, 0.7);
   --muted: #141414;
-  --muted-foreground: #8a8a8a;
+  --muted-foreground: #b4b4b4;
   --foreground: #ededed;
   --border: #1f1f1f;
   --border-strong: #262626;
@@ -405,6 +403,7 @@
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-raised: var(--raised);
+  --color-tile: var(--tile);
   --color-well: var(--well);
   --color-pane: var(--pane);
   --color-hover: var(--hover);
@@ -494,23 +493,24 @@
   --color-graphite-950: #1b1b1e;
 
   /* Typography — self-hosted in src/styles/fonts.css */
-  --font-sans:
-    'Adwaita Sans', 'Inter', system-ui, -apple-system, 'Segoe UI',
-    'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', 'Yu Gothic',
-    sans-serif;
+  --font-sans: var(--face-text);
   --font-mono:
-    'Adwaita Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
+    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
     'Liberation Mono', monospace;
-  --font-display: 'Adwaita Sans', 'Inter', system-ui, sans-serif;
+  --font-display: var(--face-title);
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 600;
 
-  /* Radii — controls, cards, panels */
+  /* Radii — controls, wells, tiles, cards, panels */
   --radius-ctl: 0.5625rem;
-  --radius-card: 0.75rem;
-  --radius-panel: 0.9375rem;
+  --radius-well: 0.625rem;
+  --radius-tile: 0.6875rem;
+  --radius-card: 1rem;
+  --radius-panel: 1rem;
   --radius-sm: 0.375rem;
   --radius-md: 0.5625rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 0.9375rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1rem;
 
   /* Elevation (theme-switched via --elev-*) */
   --shadow-xs: var(--elev-xs);
@@ -529,23 +529,23 @@
   --text-hero: 2.25rem;
   --text-hero--line-height: 2.5rem;
   --text-hero--letter-spacing: -0.03em;
-  --text-hero--font-weight: 800;
+  --text-hero--font-weight: 600;
   --text-display-lg: 2.25rem;
   --text-display-lg--line-height: 2.5rem;
   --text-display-lg--letter-spacing: -0.03em;
-  --text-display-lg--font-weight: 800;
+  --text-display-lg--font-weight: 600;
   --text-display: 1.625rem;
   --text-display--line-height: 2rem;
-  --text-display--letter-spacing: -0.022em;
-  --text-display--font-weight: 800;
+  --text-display--letter-spacing: -0.025em;
+  --text-display--font-weight: 600;
   --text-title: 1.625rem;
   --text-title--line-height: 2rem;
-  --text-title--letter-spacing: -0.022em;
-  --text-title--font-weight: 800;
+  --text-title--letter-spacing: -0.025em;
+  --text-title--font-weight: 600;
   --text-heading: 1.0625rem;
   --text-heading--line-height: 1.375rem;
-  --text-heading--letter-spacing: -0.01em;
-  --text-heading--font-weight: 700;
+  --text-heading--letter-spacing: -0.015em;
+  --text-heading--font-weight: 600;
   --text-body-l: 0.9375rem;
   --text-body-l--line-height: 1.5rem;
   --text-body: 0.875rem;
@@ -554,18 +554,17 @@
   --text-caption--line-height: 1.125rem;
   --text-overline: 0.75rem;
   --text-overline--line-height: 1rem;
-  --text-overline--font-weight: 700;
+  --text-overline--font-weight: 600;
   --text-mono: 0.8125rem;
   --text-mono--line-height: 1.25rem;
   --text-mono-s: 0.75rem;
-  --text-mono-s--line-height: 1.125rem;
+  --text-mono-s--line-height: 1.1875rem;
   --text-metadata: 0.75rem;
   --text-metadata--line-height: 1rem;
   --text-metadata-s: 0.75rem;
   --text-metadata-s--line-height: 1rem;
 
   /* Layout — the shell geometry, named rather than bracketed */
-  --container-page: 77.5rem;
   --container-doc: 57.5rem;
   --container-form: 47.5rem;
   --console-header-height: 3rem;
@@ -577,11 +576,12 @@
 
 [data-trust-chrome] {
   /* Palette — neutrals — TRUST CHROME, LIGHT */
-  --frame: #ecebe9;
+  --frame: #f2f2f1;
   --canvas: #fafaf9;
   --surface: #ffffff;
   --raised: #ffffff;
-  --well: #f0efed;
+  --tile: #eaeae7;
+  --well: #f2f2f1;
   --pane: #f6f6f4;
   --hover: rgba(40, 40, 43, 0.045);
   --active: rgba(40, 40, 43, 0.075);
@@ -594,7 +594,7 @@
   /* Palette — text — TRUST CHROME, LIGHT */
   --text: #28282b;
   --text-2: #4a4540;
-  --text-3: #6b665f;
+  --text-3: #635d54;
 
   /* Palette — the brand orange, by role — TRUST CHROME, LIGHT */
   --accent: #f08000;
@@ -647,9 +647,7 @@
   --shadow-pop:
     0 0 0 1px rgba(28, 28, 31, 0.06), 0 4px 14px -4px rgba(28, 28, 31, 0.14),
     0 28px 56px -20px rgba(28, 28, 31, 0.32);
-  --shadow-card:
-    0 0 0 1px rgba(28, 28, 31, 0.07), 0 1px 2px rgba(28, 28, 31, 0.06),
-    0 3px 8px -2px rgba(28, 28, 31, 0.07);
+  --shadow-card: 0 0 0 1px rgba(40, 40, 43, 0.16);
   --shadow-well:
     inset 0 1px 2px rgba(28, 28, 31, 0.1),
     inset 0 0 0 1px rgba(28, 28, 31, 0.05);
@@ -712,7 +710,8 @@
   --canvas: #28282b;
   --surface: #343437;
   --raised: #38383c;
-  --well: #202023;
+  --tile: #38383b;
+  --well: #1b1b1e;
   --pane: #242427;
   --hover: rgba(255, 255, 255, 0.0525);
   --active: rgba(255, 255, 255, 0.075);
@@ -724,7 +723,7 @@
 
   /* Palette — text — TRUST CHROME, DARK */
   --text: #fafaf9;
-  --text-2: #cfcac5;
+  --text-2: #d8d5d0;
   --text-3: #aaa59f;
 
   /* Palette — the brand orange, by role — TRUST CHROME, DARK */
@@ -778,9 +777,7 @@
   --shadow-pop:
     inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.4),
     0 8px 20px -6px rgba(0, 0, 0, 0.5), 0 32px 72px -24px rgba(0, 0, 0, 0.85);
-  --shadow-card:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 0 0 1px rgba(0, 0, 6, 0.22),
-    0 1px 2px rgba(0, 0, 6, 0.24), 0 3px 8px -2px rgba(0, 0, 6, 0.3);
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.13);
   --shadow-well:
     inset 0 1px 2px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(0, 0, 0, 0.2);
 
@@ -789,7 +786,7 @@
   --elevated: #38383c;
   --overlay: rgba(0, 0, 0, 0.55);
   --muted: rgba(255, 255, 255, 0.075);
-  --muted-foreground: #cfcac5;
+  --muted-foreground: #d8d5d0;
   --foreground: #fafaf9;
   --border: rgba(255, 255, 255, 0.07);
   --border-strong: rgba(255, 255, 255, 0.13);
@@ -836,6 +833,7 @@
   --canvas: #000000;
   --surface: #0a0a0a;
   --raised: #111111;
+  --tile: #141414;
   --well: #000000;
   --pane: #050505;
   --hover: rgba(255, 255, 255, 0.0525);
@@ -848,7 +846,7 @@
 
   /* Palette — text — TRUST CHROME, BLACK */
   --text: #ededed;
-  --text-2: #8a8a8a;
+  --text-2: #b4b4b4;
   --text-3: #8a8a8a;
 
   /* Palette — the brand orange, by role — TRUST CHROME, BLACK */
@@ -902,9 +900,7 @@
   --shadow-pop:
     inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.4),
     0 8px 20px -6px rgba(0, 0, 0, 0.5), 0 32px 72px -24px rgba(0, 0, 0, 0.85);
-  --shadow-card:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 0 0 1px rgba(0, 0, 6, 0.22),
-    0 1px 2px rgba(0, 0, 6, 0.24), 0 3px 8px -2px rgba(0, 0, 6, 0.3);
+  --shadow-card: 0 0 0 1px #262626;
   --shadow-well: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 
   /* Roles — surfaces and text */
@@ -912,7 +908,7 @@
   --elevated: #111111;
   --overlay: rgba(0, 0, 0, 0.7);
   --muted: #141414;
-  --muted-foreground: #8a8a8a;
+  --muted-foreground: #b4b4b4;
   --foreground: #ededed;
   --border: #1f1f1f;
   --border-strong: #262626;
@@ -956,11 +952,12 @@
 :root:not(.dark)[data-contrast='more'],
 :root:not(.dark)[data-contrast='more'] [data-trust-chrome] {
   /* Palette — neutrals — LIGHT, MORE CONTRAST */
-  --frame: #ecebe9;
+  --frame: #f2f2f1;
   --canvas: #fafaf9;
   --surface: #ffffff;
   --raised: #ffffff;
-  --well: #f0efed;
+  --tile: #eaeae7;
+  --well: #f2f2f1;
   --pane: #f6f6f4;
   --hover: rgba(40, 40, 43, 0.045);
   --active: rgba(40, 40, 43, 0.075);
@@ -1026,9 +1023,7 @@
   --shadow-pop:
     0 0 0 1px rgba(28, 28, 31, 0.06), 0 4px 14px -4px rgba(28, 28, 31, 0.14),
     0 28px 56px -20px rgba(28, 28, 31, 0.32);
-  --shadow-card:
-    0 0 0 1px rgba(28, 28, 31, 0.07), 0 1px 2px rgba(28, 28, 31, 0.06),
-    0 3px 8px -2px rgba(28, 28, 31, 0.07);
+  --shadow-card: 0 0 0 1px rgba(40, 40, 43, 0.55);
   --shadow-well:
     inset 0 1px 2px rgba(28, 28, 31, 0.1),
     inset 0 0 0 1px rgba(28, 28, 31, 0.05);
@@ -1092,6 +1087,7 @@
   --canvas: #18181a;
   --surface: #1f1f22;
   --raised: #242427;
+  --tile: #38383b;
   --well: #141416;
   --pane: #161618;
   --hover: rgba(255, 255, 255, 0.0525);
@@ -1158,9 +1154,7 @@
   --shadow-pop:
     inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.4),
     0 8px 20px -6px rgba(0, 0, 0, 0.5), 0 32px 72px -24px rgba(0, 0, 0, 0.85);
-  --shadow-card:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 0 0 1px rgba(0, 0, 6, 0.22),
-    0 1px 2px rgba(0, 0, 6, 0.24), 0 3px 8px -2px rgba(0, 0, 6, 0.3);
+  --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.45);
   --shadow-well:
     inset 0 1px 2px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(0, 0, 0, 0.2);
 
@@ -1217,6 +1211,7 @@
   --canvas: #000000;
   --surface: #0a0a0a;
   --raised: #111111;
+  --tile: #141414;
   --well: #000000;
   --pane: #050505;
   --hover: rgba(255, 255, 255, 0.0525);
@@ -1283,9 +1278,7 @@
   --shadow-pop:
     inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.4),
     0 8px 20px -6px rgba(0, 0, 0, 0.5), 0 32px 72px -24px rgba(0, 0, 0, 0.85);
-  --shadow-card:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 0 0 1px rgba(0, 0, 6, 0.22),
-    0 1px 2px rgba(0, 0, 6, 0.24), 0 3px 8px -2px rgba(0, 0, 6, 0.3);
+  --shadow-card: 0 0 0 1px #7a7a7a;
   --shadow-well: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 
   /* Roles — surfaces and text */
@@ -1363,6 +1356,33 @@
 [data-font-size='larger'] {
   /* Font size — larger */
   --font-scale: 1.25;
+}
+
+:root,
+[data-font='default'] {
+  /* Font — the product's own (the default) */
+  --face-text:
+    'Inter', system-ui, -apple-system, 'Segoe UI', 'Noto Sans CJK SC',
+    'PingFang SC', 'Microsoft YaHei', 'Yu Gothic', sans-serif;
+  --face-title: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+}
+
+[data-font='system'] {
+  /* Font — the device's own */
+  --face-text:
+    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --face-title:
+    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+[data-font='mono'] {
+  /* Font — the face of code */
+  --face-text:
+    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
+    'Liberation Mono', monospace;
+  --face-title:
+    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,
+    'Liberation Mono', monospace;
 }
 
 :root {

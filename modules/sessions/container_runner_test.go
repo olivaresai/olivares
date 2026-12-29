@@ -549,6 +549,7 @@ func TestContainerRunner_RunsTheSessionInTheToolsDomainOnTheServer(t *testing.T)
 		"Server: the program is olivares_tool_exec_t":  {true, "olivares_tool_exec_t", true},
 		"Server: Claude has its own executable type":   {true, "olivares_tool_claude_exec_t", true},
 		"Server: OpenCode has its own executable type": {true, "olivares_tool_opencode_exec_t", true},
+		"Server: Mistral Vibe has its own too":         {true, "olivares_tool_vibe_exec_t", true},
 		"another SELinux host":                         {true, "bin_t", false},
 		"no SELinux":                                   {false, "olivares_tool_exec_t", false},
 	} {

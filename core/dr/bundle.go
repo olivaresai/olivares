@@ -211,7 +211,7 @@ func readBundle(r io.Reader, destDir string, manifestOnly bool) (*Manifest, KDFP
 		seen[hdr.Name] = true
 		switch path.Clean(hdr.Name) {
 		case bundleManifestName:
-			b, err := io.ReadAll(tr)
+			b, err := readBundleEntry(tr, hdr, maxManifestBytes)
 			if err != nil {
 				return nil, KDFParams{}, err
 			}
@@ -230,7 +230,7 @@ func readBundle(r io.Reader, destDir string, manifestOnly bool) (*Manifest, KDFP
 				return m, KDFParams{}, nil
 			}
 		case bundleKEKName:
-			b, err := io.ReadAll(tr)
+			b, err := readBundleEntry(tr, hdr, maxKEKParamsBytes)
 			if err != nil {
 				return nil, KDFParams{}, err
 			}
@@ -285,6 +285,21 @@ func readBundle(r io.Reader, destDir string, manifestOnly bool) (*Manifest, KDFP
 		}
 	}
 	return m, kek, nil
+}
+
+// The most that the two entries read into memory may hold. A manifest has a line for each store,
+// key and folder of the backup, so its limit is far above any that olivares writes.
+const (
+	maxManifestBytes  = 256 << 20
+	maxKEKParamsBytes = 1 << 20
+)
+
+// readBundleEntry reads one entry of a bundle into memory, unless it says that it is larger than limit.
+func readBundleEntry(tr *tar.Reader, hdr *tar.Header, limit int64) ([]byte, error) {
+	if hdr.Size > limit {
+		return nil, fmt.Errorf("dr: bundle entry %q holds %d bytes, over the limit of %d: this is not a bundle that olivares wrote", hdr.Name, hdr.Size, limit)
+	}
+	return io.ReadAll(tr)
 }
 
 func writeTarBytes(tw *tar.Writer, name string, b []byte) error {

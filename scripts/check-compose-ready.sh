@@ -298,6 +298,22 @@ assert re.search(r"^      - systempaths=unconfined$", compose, re.M), (
     "docker-compose.yml must start the engine with security_opt systempaths=unconfined: "
     "without it no session starts on a server of two or more people"
 )
+# A person who follows a documented `docker run -d`, to install or to upgrade, keeps the sessions' network: every
+# such block of these pages gives the container the TUN device that pasta needs. The upgrade block replaces the
+# container of INSTALL.md, so it publishes the same ports and declares the same address: with fewer, the server
+# that people reached from other machines answers on its host only.
+for name in ("INSTALL.md", "docs/UPGRADE-AND-ROLLBACK.md", "packaging/docker/dockerhub-overview.md"):
+    runs = re.findall(r"^docker run -d (?:.*\\\n)*.*$", read(name), re.M)
+    assert runs, f"{name} must keep its `docker run -d` command"
+    assert all("--device /dev/net/tun" in run for run in runs), (
+        f"{name}: a `docker run -d` command without --device /dev/net/tun leaves the sessions without a network"
+    )
+    assert name != "docs/UPGRADE-AND-ROLLBACK.md" or all(
+        part in run for run in runs for part in (" -p 8443:8443 -p 8444:8444 ", '-e OLIVARES_PUBLIC_URL="')
+    ), f"{name}: the upgrade must start the container with the ports and OLIVARES_PUBLIC_URL of INSTALL.md"
+# Community reads the list of every tenant at each start, and stops without the admin role or the tenant inventory.
+for block in re.findall(r"^olivares db init (?:.*\\\n)*.*$", read("INSTALL.md"), re.M):
+    assert "--admin-role " in block, "INSTALL.md: `olivares db init` must create the admin role, or the first start stops"
 # The session helper bind-mounts a workspace's git hooks and configuration
 # read-only in its own mount namespace (a sessions guard). Docker's
 # defaults deny the namespace (the clone mask) and the syscall (the CAP_SYS_ADMIN
@@ -458,6 +474,12 @@ assert re.search(admin_flag, code_lines(standby)), (
     "the standby fixture must carry --admin-dsn=env:OLIVARES_ADMIN_DSN as a command item like the "
     "Postgres overlay's engine, or it exits at boot and never answers /readyz"
 )
+# Every install of one version runs the same database image, so the default names its digest. It stays on major 16
+# and Alpine: another major does not open an existing volume, and another C library sorts text differently.
+assert re.findall(r"(?m)^ +image: (.*)$", code_lines(postgres_overlay)) and all(
+    re.fullmatch(r"\$\{OLIVARES_POSTGRES_IMAGE:-postgres:16(\.[0-9]+)?-alpine[0-9.]*@sha256:[0-9a-f]{64}\}", image)
+    for image in re.findall(r"(?m)^ +image: (.*)$", code_lines(postgres_overlay))
+), "the Postgres overlay's default image must be postgres:16-alpine with its digest (@sha256:...)"
 assert len(admin_dsn_line(postgres_overlay)) == 1 and admin_dsn_line(standby) == admin_dsn_line(postgres_overlay), (
     "the standby fixture must carry the OLIVARES_ADMIN_DSN environment line of the Postgres overlay's "
     f"engine (olivares_admin, same host and database), got {admin_dsn_line(standby)}"

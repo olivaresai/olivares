@@ -5,54 +5,42 @@ description: >-
 template: splash
 hero:
   tagline: "Olivares AI est un serveur d’IA pour plusieurs personnes : une famille, une petite équipe ou une entreprise. Installez-le une fois sur une machine Linux : chacun travaille avec Claude Code, Antigravity, OpenCode, Codex ou un modèle local depuis le navigateur."
+  actions:
+    - text: "Démarrage rapide"
+      link: /fr/start/quickstart/
+    - text: "Qu'est-ce qu'Olivares AI ?"
+      link: /fr/start/what-is-olivares-ai/
+      variant: secondary
+install:
+  title: "Installer"
+  description: "Deux commandes sur un serveur Linux."
+  note: "La première commande installe le paquet signé et démarre le service. La seconde affiche un jeton de configuration à usage unique."
 ---
 
 import { LinkCard } from '@astrojs/starlight/components'
+import DocsMap from '../../../components/DocsMap.astro'
+import Shot from '../../../components/Shot.astro'
 
 <div class="olv-doors">
-  <LinkCard title="Installer" href="/fr/start/quickstart/" description="Deux commandes sur un serveur Linux." />
   <LinkCard title="Première session" href="/fr/start/quickstart/#3-connectez-vous-à-un-outil" description="Connectez-vous à un outil, choisissez un dossier et commencez." />
   <LinkCard title="Pour une équipe" href="/fr/how-to/install-on-your-network/" description="Le nom, le certificat et les premières personnes." />
+  <LinkCard title="Ce que chaque outil peut faire" href="/fr/reference/supported-tools/" description="Les comptes et les clés que chacun accepte." />
 </div>
-
-## Chercher une information
-
-- [Ce qu’est Olivares AI](/fr/start/what-is-olivares-ai/)
-- [Ce que chaque outil peut faire](/fr/reference/supported-tools/)
-- [Ligne de commande, API et configuration](/fr/reference/)
-- [Fonctionnement et sécurité](/fr/explanation/)
-- [Éditions et licences](/fr/explanation/open-core-and-licensing/)
-- [Limites](/fr/start/honesty-and-limits/)
-- [Tous les guides](/fr/how-to/)
 
 ## À quoi ressemble la console
 
 C’est la vraie console avec des données d’exemple. Les personnes, les chiffres et les réponses des outils sont inventés.
 
-{/* GALERIA-CONSOLA:INICIO — the console overview set, docs-site/public/overview. */}
+<div class="olv-gallery">
+<Shot name="03-session" alt="Une session : la conversation, chaque commande et chaque modification, et les fichiers modifiés."><strong>Une session</strong> : la conversation, chaque commande et chaque modification, et les fichiers modifiés.</Shot>
+<Shot name="01-hero-now" alt="Vue d’ensemble : ce qui attend votre réponse, ce qui est en cours et vos comptes."><strong>Vue d’ensemble</strong> : ce qui attend votre réponse, ce qui est en cours et vos comptes.</Shot>
+<Shot name="04-ai-tools" alt="Outils d’IA : chaque personne se connecte avec son propre compte. Un abonnement n’est jamais partagé entre plusieurs personnes."><strong>Outils d’IA</strong> : chaque personne se connecte avec son propre compte. Un abonnement n’est jamais partagé entre plusieurs personnes.</Shot>
+<Shot name="13-cockpit-parallel" alt="Cockpit (Olivares AI Engineer) : plusieurs sessions côte à côte, chacune avec sa propre conversation."><strong>Cockpit (Olivares AI Engineer)</strong> : plusieurs sessions côte à côte, chacune avec sa propre conversation.</Shot>
+<Shot name="08-access-map" alt="Carte des accès (Olivares AI Engineer) : qui travaille dans un dossier, et ce que chaque session lit ou écrit."><strong>Carte des accès (Olivares AI Engineer)</strong> : qui travaille dans un dossier, et ce que chaque session lit ou écrit.</Shot>
+</div>
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/03-session-dark.webp" width="1440" height="900" />
-  <img src="/overview/03-session-light.webp" alt="Une session : la conversation, chaque commande et chaque modification, et les fichiers modifiés." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Une session</strong> : la conversation, chaque commande et chaque modification, et les fichiers modifiés.</figcaption>
-</figure>
+## Chercher une information
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/01-hero-now-dark.webp" width="1440" height="900" />
-  <img src="/overview/01-hero-now-light.webp" alt="Vue d’ensemble : ce qui attend votre réponse, ce qui est en cours et vos comptes." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Vue d’ensemble</strong> : ce qui attend votre réponse, ce qui est en cours et vos comptes.</figcaption>
-</figure>
+<DocsMap />
 
-<figure>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/overview/04-ai-tools-dark.webp" width="1440" height="900" />
-  <img src="/overview/04-ai-tools-light.webp" alt="Outils d’IA : chaque personne se connecte avec son propre compte. Un abonnement n’est jamais partagé entre plusieurs personnes." width="1440" height="900" decoding="async" loading="lazy" />
-</picture>
-<figcaption><strong>Outils d’IA</strong> : chaque personne se connecte avec son propre compte. Un abonnement n’est jamais partagé entre plusieurs personnes.</figcaption>
-</figure>
-
-{/* GALERIA-CONSOLA:FIN */}
+[Tous les guides](/fr/how-to/)

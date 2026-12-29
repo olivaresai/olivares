@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -420,12 +421,8 @@ func (m *Module) deleteWorkspace(ctx context.Context, tenant model.TenantID, ref
 			return err
 		}
 		holdWindow("folder-deregister", "destroy")
-		return m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-			repo, err := sc.Ext(workspaceKind)
-			if err != nil {
-				return err
-			}
-			r, err := findWorkspaceRec(ctx, repo, ref)
+		return m.Data.Mutate(folderWriteContext(ctx), tenant, func(sc store.Scope) error {
+			repo, r, err := lockAdmittedFolder(ctx, sc, ref)
 			if err != nil {
 				return err
 			}
@@ -447,6 +444,7 @@ func (m *Module) deleteWorkspace(ctx context.Context, tenant model.TenantID, ref
 		m.terminals.closeFolder(tenant, ref, "folder_removed")
 		m.sftp.Load().closeFolder(tenant, ref, "folder_removed")
 		m.stopInRemovedFolder(ctx, tenant, ref)
+		m.forgetFolderCommands(ctx, tenant, ref, actor, actorKind)
 	}
 	return err
 }
@@ -478,6 +476,11 @@ func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, re
 	switch {
 	case errors.Is(err, errRootNotResponding):
 		return nil, rootNotResponding(root)
+	case errors.Is(err, fs.ErrPermission):
+		if selinuxErr := selinuxFolderRefusalErr(http.StatusFailedDependency, root, root, err, false, "open", "open it again"); selinuxErr != nil {
+			return nil, selinuxErr
+		}
+		return nil, rootNotPermitted(root)
 	case rootReal == "":
 		return nil, &runErr{http.StatusFailedDependency, "workspace root path is unavailable on this node"}
 	case err != nil || !info.IsDir():
@@ -501,6 +504,9 @@ func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, re
 		// does not label its path) is named with the command that labels it.
 		if selinuxErr := selinuxFolderRefusalErr(http.StatusFailedDependency, rootReal, rootReal, err, false, "open", "open it again"); selinuxErr != nil {
 			return nil, selinuxErr
+		}
+		if errors.Is(err, fs.ErrPermission) {
+			return nil, rootNotPermitted(rootReal)
 		}
 		return nil, &runErr{http.StatusFailedDependency, "workspace root is not a directory on this node"}
 	}
@@ -1122,9 +1128,8 @@ func (m *Module) mkdir(ctx context.Context, tenant model.TenantID, ref, rel, act
 
 // moveFile renames/moves an entry within the workspace (both ends jailed). The entry named
 // is what moves: a link moves as a link, and a link at the destination is replaced, never
-// written through, as rename(2) does. An existing target is replaced only when replace
-// (If-Match) names its version.
-func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from, to, replace, actor, actorKind string) error {
+// written through, as rename(2) does. cond says what may be replaced (moveTargetCheck).
+func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from, to string, cond *writeCondition, actor, actorKind string) error {
 	ws, err := m.resolveWorkspace(ctx, tenant, ref)
 	if err != nil {
 		return err
@@ -1161,10 +1166,11 @@ func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from,
 	// Both ends are judged: what moves leaves the place that keeps it, and what it replaces goes.
 	ends := []*namedEntry{src, dst}
 	return m.onEntries(ctx, tenant, "folder-move", ws, nil, ends, func(ctx context.Context) error {
-		if src.abs != dst.abs {
-			if err := m.rawWrites.moveTargetCheck(dst, replace, ws.maxReadBytes); err != nil {
-				return err
-			}
+		if src.abs == dst.abs {
+			cond = nil // the entry itself stands there
+		}
+		if err := m.rawWrites.moveTargetCheck(dst, cond, ws.maxReadBytes); err != nil {
+			return err
 		}
 		if err := src.unchanged(); err != nil {
 			return mapFSErr(err)
@@ -1178,7 +1184,12 @@ func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from,
 		}); serr != nil {
 			return &runErr{http.StatusServiceUnavailable, "could not record the move (denied)"}
 		}
-		err := m.whileTaken(ctx, tenant, ws, ends, func() error { return moveEntry(src, dst) })
+		err := m.whileTaken(ctx, tenant, ws, ends, func() error {
+			if cond != nil && cond.createOnly && dst.exists { // taken since the check
+				return m.rawWrites.moveTargetCheck(dst, cond, ws.maxReadBytes)
+			}
+			return moveEntry(src, dst)
+		})
 		if errors.Is(err, syscall.EINVAL) {
 			return badRequest("cannot move a folder into itself")
 		}
@@ -1285,6 +1296,65 @@ func lockWorkspaceRec(ctx context.Context, repo store.GenericRepo, ref string) (
 		return nil, &runErr{http.StatusServiceUnavailable, "workspace registry cannot lock the folder record"}
 	}
 	return locker.Lock(ctx, model.ID(rec.String(model.ColID)))
+}
+
+// admittedFolder is the folder that a route's own check admitted its caller to change, as it
+// was when the check read it.
+type admittedFolder struct {
+	id         model.ID
+	owner      string
+	department model.ID
+	// engine: the folder is the caller's own and the caller is confined to a department. Their
+	// view of the registry is read-only (store.ConfinedReads), so the admitted write goes with
+	// the engine's authority, as the registration of their «My files» does.
+	engine bool
+}
+
+type admittedFolderKey struct{}
+
+// withAdmittedFolder marks ctx with the folder that mc's caller was just admitted to change.
+// Only the writer of that one record reads the mark (folderWriteContext, lockAdmittedFolder):
+// everything else the caller reads or writes keeps their confinement.
+func withAdmittedFolder(ctx context.Context, mc api.ModuleContext, id model.ID, owner string, department model.ID) context.Context {
+	f := admittedFolder{id: id, owner: owner, department: department}
+	if _, confined := mc.Principal.ConfinedWorkspaceIn(mc.Tenant); confined {
+		f.engine = owner != "" && owner == personalFolderOwner(mc.Principal)
+	}
+	return context.WithValue(ctx, admittedFolderKey{}, f)
+}
+
+// folderWriteContext is the context that the write of the admitted folder's record runs with.
+func folderWriteContext(ctx context.Context) context.Context {
+	if f, ok := ctx.Value(admittedFolderKey{}).(admittedFolder); ok && f.engine {
+		return api.EngineAuthority(ctx)
+	}
+	return ctx
+}
+
+// lockAdmittedFolder is lockWorkspaceRec for a writer behind a route's check. Under the row's
+// lock the folder must still be the one that was admitted, of the same person and department;
+// one that changed hands meanwhile is not the caller's to change.
+func lockAdmittedFolder(ctx context.Context, sc store.Scope, ref string) (store.GenericRepo, model.Record, error) {
+	repo, err := sc.Ext(workspaceKind)
+	if err != nil {
+		return nil, nil, err
+	}
+	rec, err := lockWorkspaceRec(ctx, repo, ref)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, ok := ctx.Value(admittedFolderKey{}).(admittedFolder)
+	if !ok {
+		return repo, rec, nil
+	}
+	res, err := sc.Resources().Get(ctx, recordID(rec))
+	if err != nil {
+		return nil, nil, err
+	}
+	if res.ID != f.id || res.Owner != f.owner || res.WorkspaceID != f.department {
+		return nil, nil, errWorkspaceNotFound
+	}
+	return repo, rec, nil
 }
 
 // validateWorkspace normalizes and validates a registration.

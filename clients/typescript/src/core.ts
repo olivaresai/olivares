@@ -102,6 +102,8 @@ export interface RequestOptions {
   timeoutMs?: number;
 }
 
+const asText = (resp: Response) => resp.text();
+
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function validateTimeoutMs(value: number, label: string): number {
@@ -228,7 +230,7 @@ export class ClientCore {
     rawRequestContentType: string | undefined,
     opts?: RequestOptions,
   ): Promise<Json> {
-    const raw = await this.execute(method, route, path, true, body, rawRequestContentType, opts);
+    const raw = await this.execute(method, route, path, true, body, rawRequestContentType, opts, asText);
     if (raw.trim() === "") return {};
     let parsed: unknown;
     try {
@@ -250,27 +252,39 @@ export class ClientCore {
     path: string,
     opts?: RequestOptions,
   ): Promise<string> {
-    return this.execute(method, route, path, false, undefined, undefined, opts);
+    return this.execute(method, route, path, false, undefined, undefined, opts, asText);
+  }
+
+  /** As {@link doRaw}, for an answer that is a file: its bytes, as the server sent them. */
+  protected doBytes(
+    method: string,
+    route: string,
+    path: string,
+    opts?: RequestOptions,
+  ): Promise<Uint8Array> {
+    return this.execute(method, route, path, false, undefined, undefined, opts,
+      async (resp) => new Uint8Array(await resp.arrayBuffer()));
   }
 
   /** The policy-aware retry loop: 429 is always retryable (the limiter rejects
    * before execution and Retry-After is a safe lower bound), 503 only for GET,
    * and {@link COMMIT_OUTCOME_UNKNOWN} never, on any method. Everything else
    * surfaces. */
-  private async execute(
+  private async execute<T>(
     method: string,
     route: string,
     path: string,
     wantJson: boolean,
     body: JsonInput | Uint8Array | undefined,
     rawRequestContentType: string | undefined,
-    opts?: RequestOptions,
-  ): Promise<string> {
+    opts: RequestOptions | undefined,
+    read: (resp: Response) => Promise<T>,
+  ): Promise<T> {
     const maxRetries = this.opts.maxRetries ?? 2;
     const wait = this.opts.retrySleep ?? sleep;
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.once(method, route, path, wantJson, body, rawRequestContentType, opts);
+        return await this.once(method, route, path, wantJson, body, rawRequestContentType, opts, read);
       } catch (err) {
         if (!(err instanceof APIError) || attempt >= maxRetries) throw err;
         const retryable =
@@ -287,15 +301,16 @@ export class ClientCore {
     }
   }
 
-  private async once(
+  private async once<T>(
     method: string,
     route: string,
     path: string,
     wantJson: boolean,
     body: JsonInput | Uint8Array | undefined,
     rawRequestContentType: string | undefined,
-    opts?: RequestOptions,
-  ): Promise<string> {
+    opts: RequestOptions | undefined,
+    read: (resp: Response) => Promise<T>,
+  ): Promise<T> {
     let url = this.endpoint + path;
     if (opts?.query && Object.keys(opts.query).length > 0) {
       // Built entry by entry rather than handed to the URLSearchParams constructor:
@@ -391,8 +406,8 @@ export class ClientCore {
       }
       this.noticeDeprecation(method, route, path, resp.headers);
 
+      if (resp.ok) return await read(resp);
       const raw = await resp.text();
-      if (resp.ok) return raw;
       let code = `http_${resp.status}`;
       let message = raw.trim();
       try {

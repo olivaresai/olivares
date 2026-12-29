@@ -222,7 +222,7 @@ export function nameProfileRefs(
 
 /** The ledger events whose detail names profiles. */
 export function namesProfiles(event: string): boolean {
-  return event === 'moved' || event === 'handed_off'
+  return event === 'moved' || event === 'handed_off' || event === 'switched'
 }
 
 export type SessionWorkCapability =
@@ -349,6 +349,14 @@ export interface ResolvedProfileDTO extends ProfilePreviewDTO {
  * and/or an active↔disabled transition. Retirement is irreversible and has its own
  * admin route (POST …/retire); driver, environment and homes are identity and are not
  * here. */
+/** One allowance of GPUs, by its name: `nodes` for a session on this server, `cdi` for one
+ * in a container. */
+type SessionDevice = NonNullable<
+  NonNullable<
+    paths['/v1/m/sessions/provider-profiles/{ref}']['patch']['requestBody']
+  >['content']['application/json']['session_devices']
+>[number]
+
 export interface PatchProfileRequest {
   display_name?: string
   state?: 'active' | 'disabled'
@@ -375,6 +383,8 @@ export interface PatchProfileRequest {
   /** The effort a new session of the profile runs at when none is picked; "" withdraws
    * it. A tool whose launch takes no effort refuses it (422). */
   default_effort?: string
+  /** The GPUs each session of the profile may use: the whole list, [] withdraws them all. */
+  session_devices?: SessionDevice[]
 }
 
 /** One source→profile binding (GET /provider-source-bindings): ONE configured source,
@@ -468,6 +478,8 @@ export interface ProviderAccountDTO {
   /** The effort a new session of the account's profile runs at when none is picked;
    * absent is none declared. */
   default_effort?: string
+  /** The GPUs each session of the profile may use; absent is none. */
+  session_devices?: SessionDevice[]
   /** The profile's configuration directory: given to its owner and superadmins only. */
   config_dir?: string
   /** Who this subscription was assigned to before the upgrade kept it to one person: each

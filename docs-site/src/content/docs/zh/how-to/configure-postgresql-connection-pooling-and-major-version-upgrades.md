@@ -17,7 +17,7 @@ Olivares AI 使用 PostgreSQL 实现多租户扩展、行级安全（`FORCE ROW 
 - **最小权限角色模型：**
   - `--dsn`（应用角色，例如 `olivares_app`）：必须具备 `NOSUPERUSER NOBYPASSRLS`。引擎拒绝使用超级用户或具备 `BYPASSRLS` 的角色启动。
   - `--owner-dsn`（可选的所有者/应用分离角色，例如 `olivares_owner`）：必须具备 `NOSUPERUSER NOBYPASSRLS`，负责表所有权和 DDL 迁移。
-  - `--admin-dsn`（可选的跨租户管理角色，例如 `olivares_admin`）：必须具备 `NOSUPERUSER BYPASSRLS`，用于 DR 备份、租户清单和跨租户后台任务。
+  - `--admin-dsn`（跨租户管理角色，例如 `olivares_admin`；Olivares AI Community 启动时需要该角色或租户清单例程）：必须具备 `NOSUPERUSER BYPASSRLS`，用于 DR 备份、租户清单和跨租户后台任务。
 - **凭据安全的 DSN 引用：** 通过 `file:/etc/olivares/secrets/app.dsn`（权限 `0600`）或 `env:DATABASE_URL` 传递 DSN，切勿在进程命令行参数中明文写入密码。
 
 ## 1. 规划 PostgreSQL 连接池容量
@@ -28,7 +28,7 @@ Olivares AI 使用 PostgreSQL 实现多租户扩展、行级安全（`FORCE ROW 
 | --- | --- | --- | --- |
 | 应用连接池 | `OLIVARES_DB_MAX_CONNS`（默认 `20`） | 最多 `OLIVARES_DB_MAX_CONNS` | RLS 约束下的租户运行时读写 |
 | HA 主节点锁 | 专用 keepalive 会话 | `1` 个持久连接 | 持有会话级咨询锁 `olivares.leader.v1` |
-| 跨租户管理池 | `--admin-dsn`（可选） | 有界管理连接池 | 后台租户清单、DR 导出、跨租户任务 |
+| 跨租户管理池 | `--admin-dsn` | 有界管理连接池 | 后台租户清单、DR 导出、跨租户任务 |
 | DDL / 迁移会话 | `--owner-dsn`（单角色模式为 `--dsn`） | 启动或 `migrate apply` 时临时使用 | 在咨询锁保护下执行 expand-contract 迁移 |
 | DR 协调锁 | 专用单会话 | 执行 `olivares dr` 期间临时使用 | 串行化备份/恢复操作，不与应用池争抢连接 |
 

@@ -1323,7 +1323,8 @@ func TestPrincipalAuthoritySealProtocolInventoryAndSemanticCanonicalization(t *t
 		"scheduleLaunchRun", "sessionOrigin", "evidence",
 		// rightsStale is a per-request freshness mark (freshness.go), deliberately
 		// outside the seal preimage: it is derived each request, not standing authority.
-		"rightsStale", "excluded", "suspended", "sessionScope", "floors",
+		// stepUpOwed only refuses, like rightsStale: v7 encodes neither.
+		"rightsStale", "stepUpOwed", "excluded", "suspended", "sessionScope", "floors",
 		// agents is what the path that rebuilds a principal asks the lifecycle about; the
 		// closed evidence shape carries none and v7 encodes none.
 		"agents",

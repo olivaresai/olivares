@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/identitysource"
 	"github.com/olivaresai/olivares/connectors/internal/identity"
+	"github.com/olivaresai/olivares/connectors/internal/logtail"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/model"
 )
@@ -80,11 +82,16 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 	if err != nil {
 		return err
 	}
+	var large []error // the files left out, named after the others are read
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		recs, err := readRecords(f)
+		if errors.Is(err, logtail.ErrTooLarge) {
+			large = append(large, fmt.Errorf("%s: %w", f, err))
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -99,7 +106,7 @@ func (s *Source) Gather(ctx context.Context, sink sdk.Sink) error {
 			}
 		}
 	}
-	return nil
+	return errors.Join(large...)
 }
 
 // buildEdges maps one CloudTrail record to its access edges (zero, one, or — for
@@ -210,7 +217,7 @@ func readRecords(path string) ([]record, error) {
 			return nil, err
 		}
 		defer func() { _ = gz.Close() }()
-		r = gz
+		r = logtail.Decompressed(gz)
 	}
 	data, err := io.ReadAll(r)
 	if err != nil {

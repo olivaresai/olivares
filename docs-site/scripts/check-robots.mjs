@@ -32,6 +32,7 @@ const MUST_ALLOW = [
   'PerplexityBot', 'Perplexity-User', 'Applebot', 'DuckAssistBot', 'YouBot',
   'ClaudeBot', 'GPTBot', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'meta-externalagent',
   'FacebookBot', 'cohere-ai', 'cohere-training-data-crawler', 'AI2Bot', 'Ai2Bot-Dolma',
+  'MistralAI-User', 'Meta-ExternalFetcher', 'Amazonbot', 'Google-CloudVertexBot',
 ]
 const MUST_REFUSE = [
   'Bytespider', 'Diffbot', 'Omgili', 'Omgilibot', 'ImagesiftBot', 'Webzio-Extended', 'Timpibot', 'PanguBot',

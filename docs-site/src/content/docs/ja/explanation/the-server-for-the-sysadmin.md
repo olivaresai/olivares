@@ -75,7 +75,7 @@ Error: secret store key does not match the key in effect for this store: this no
 `serve` 以外のコマンドに、ストアのものではないキーを与えると、シークレットストアを閉じた状態で実行されます。
 シークレットを開くことも保存することもありません。シークレットを封印する書き込みも、自分のトランザクションの中で、キーをストアの確認値と照合し、
 API は拒否を `503 secret_store_key_mismatch` として報告します。`olivares doctor` は、チェック `secret-store-key` で同じ文を示し、
-何も変更しません。ステータスは[トラブルシューティング](/how-to/troubleshooting/#secret-store-key-check)（英語）にあります。
+何も変更しません。ステータスは[トラブルシューティング](/ja/how-to/troubleshooting/#secret-store-key-チェック)（英語）にあります。
 
 キーを変更するには、サーバーを停止し、バックアップを取ってから、ローテーションします。
 
@@ -153,7 +153,7 @@ OpenAI または OpenAI 互換キーの Codex、Gemini キーの Antigravity、A
 
 このサーバーとそのセッションがどのアドレスに到達するかは、組織のルーター、ファイアウォール、DNS、Linux が決めます。Olivares AI がセッションを遠ざけるのは 1 か所だけ、サーバー自身です。
 セッションのツールとそのターミナルは組織のネットワークとインターネットに到達しますが、サーバー自身のループバックやアドレス、サーバーが動作するコンテナーのネットワーク（Compose やブリッジのネットワーク）、クラウドのメタデータサービスやその他のリンクローカルアドレスには到達しません。拒否の際は、そのどれだったかを示します。組織のプロバイダーキーがセッションに入ることはありません。セッションは独自のトークンを持ち、それをキーに置き換えるのはサーバーだけで、プロバイダー自身のアドレスでのみ行います。
-各ツールが呼び出す先は、ファイアウォールの設定用に [Network destinations per tool](/reference/network-destinations/)（英語）に載っています。
+各ツールが呼び出す先は、ファイアウォールの設定用に [Network destinations per tool](/ja/reference/network-destinations/)（英語）に載っています。
 
 セッションは独自のネットワークを持ち、pasta（パッケージ `passt`）、または pasta がない環境やセッションに参加できない環境（Debian 12 の古い pasta）では slirp4netns がそれをサーバーのネットワークへルーティングします。パッケージはどちらかを必要とします。
 エンジンに `/dev/net/tun` が見えているとき（`PrivateDevices=true` を保ったままこのデバイスだけを取り込むパッケージの systemd ユニット、フォアグラウンドバイナリ、Alpine OpenRC、または `--device /dev/net/tun` を付けたコンテナ）、

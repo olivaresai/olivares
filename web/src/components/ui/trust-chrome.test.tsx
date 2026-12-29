@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { BrandMark } from '@/components/layout/brand'
 import { AttributionChip } from '@/features/sessions/attribution-chip'
 import { applyThemeVariables, THEME_SETTABLE_VARIABLES } from '@/stores/theme'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './dialog'
@@ -125,6 +126,26 @@ describe('trust chrome', () => {
       '--focus',
     ])
       expect(THEME_SETTABLE_VARIABLES).not.toContain(name)
+  })
+
+  it('takes back a variable that the next look leaves out', () => {
+    const own = document.documentElement.style
+    applyThemeVariables({ '--accent': '#0057b8', '--on-accent': '#ffffff' })
+    applyThemeVariables({ '--accent': '#0057b8' })
+    expect(own.getPropertyValue('--accent')).toBe('#0057b8')
+    expect(own.getPropertyValue('--on-accent')).toBe('')
+    applyThemeVariables({})
+    expect(own.getPropertyValue('--accent')).toBe('')
+  })
+
+  it("keeps the orange row of the product's mark under any accent", () => {
+    applyThemeVariables({ '--accent': '#0057b8' })
+    const { container } = render(<BrandMark />)
+    expect(
+      getComputedStyle(container.querySelector('svg')!).getPropertyValue(
+        '--accent',
+      ),
+    ).toBe(declarations(':root').get('--accent'))
   })
 
   it('marks the provenance chip and the dialog content as trust surfaces', () => {

@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -30,9 +32,9 @@ func TestDRRestoreLabelsTheFoldersItWroteOutsideTheDataDirectory(t *testing.T) {
 		order = append(order, "label "+strings.Join(folders, " "))
 		return true, nil
 	}
-	restoreSELinuxLabels = func(paths []string) (bool, error) {
+	restoreSELinuxLabels = func(_ string, paths []string) (bool, dr.LabelsLeft, error) {
 		order = append(order, "restorecon "+strings.Join(paths, " "))
-		return true, nil
+		return true, dr.LabelsLeft{}, nil
 	}
 	data, folder := "/var/lib/olivares", "/srv/larkspur/platform-api"
 	var stderr bytes.Buffer
@@ -82,10 +84,16 @@ func TestLabelRestoredFoldersAddsOrModifiesTheHostsRule(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	prevEnforce, prevContext := selinuxEnforcePath, selinuxContextPath
-	t.Cleanup(func() { selinuxEnforcePath, selinuxContextPath = prevEnforce, prevContext })
+	prevEnforce, prevContext, prevTool := selinuxEnforcePath, selinuxContextPath, selinuxTool
+	t.Cleanup(func() { selinuxEnforcePath, selinuxContextPath, selinuxTool = prevEnforce, prevContext, prevTool })
 	selinuxEnforcePath, selinuxContextPath = enforce, context
-	t.Setenv("PATH", bin)
+	selinuxTool = func(name string) (string, error) {
+		p := filepath.Join(bin, name)
+		if _, err := os.Stat(p); err != nil {
+			return "", &fs.PathError{Op: "find", Path: name, Err: fs.ErrNotExist}
+		}
+		return p, nil
+	}
 
 	labeled, err := labelRestoredFolders([]string{"/srv/larkspur/platform-api", "/srv/again"})
 	if err != nil || !labeled {
@@ -112,8 +120,13 @@ func TestLabelRestoredFoldersAddsOrModifiesTheHostsRule(t *testing.T) {
 		t.Errorf("without SELinux: %v, %v; want nothing done", labeled, err)
 	}
 	selinuxEnforcePath = enforce
-	t.Setenv("PATH", t.TempDir())
+	selinuxTool = func(name string) (string, error) {
+		return "", &fs.PathError{Op: "find", Path: name, Err: fs.ErrNotExist}
+	}
 	if _, err := labelRestoredFolders([]string{"/srv/x"}); err == nil || !strings.Contains(err.Error(), "semanage is not installed") {
 		t.Errorf("without semanage: %v; want it named", err)
+	}
+	if _, err := folderDefaultSELinuxType("/srv/x"); err == nil || !strings.Contains(err.Error(), "matchpathcon is not installed") {
+		t.Errorf("without matchpathcon: %v; want it named", err)
 	}
 }

@@ -18,10 +18,17 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useDeferredValue, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
 import { DisabledReason } from '@/components/ui/disabled-reason'
 import {
   PagePrimaryAction,
@@ -54,7 +61,16 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { MonoMark } from '@/components/ui/mono-mark'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
+import { StatusChip } from '@/components/ui/status-chip'
 import { useCopy } from '@/components/ui/use-copy'
 import {
   AAL,
@@ -80,6 +96,7 @@ import { roleRank } from '@/lib/auth/rbac'
 import { formatDateTime, formatRelativeTime } from '@/lib/format'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
+import { cn } from '@/lib/utils'
 import {
   consoleApi,
   consoleKeys,
@@ -170,7 +187,7 @@ export function PeopleTab({
   const [newLink, setNewLink] = useState<NewLink | null>(null)
   const [toggle, setToggle] = useState<OnboardedUser | null>(null)
   const [memberToggle, setMemberToggle] = useState<RosterMemberDTO | null>(null)
-  // What to replace now that a person has left (dev): shown once a removal succeeds and,
+  // What to replace now that a person has left: shown once a removal succeeds and,
   // in Business, from a suspended person's row.
   const [toReplace, setToReplace] = useState<LeftPerson | null>(null)
   const leftPerson = (m: RosterMemberDTO): LeftPerson => ({
@@ -180,7 +197,7 @@ export function PeopleTab({
   // The roster as the person narrows it, and the people a bulk action is about.
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<
-    'all' | 'active' | 'suspended'
+    'all' | 'active' | 'invited' | 'suspended'
   >('all')
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [suspendTargets, setSuspendTargets] = useState<
@@ -402,14 +419,17 @@ export function PeopleTab({
   })
 
   const items = invites.data?.items ?? []
-  const pendingInviteEmails = new Set(
-    items.map((invite) => invite.email.toLowerCase()),
+  const pendingInvites = new Map(
+    items.map((invite) => [invite.email.toLowerCase(), invite]),
   )
-  const roster = canReadMembers ? (members.data?.items ?? []) : []
+  // A failed read shows its error, never the list it had before.
+  const roster =
+    canReadMembers && !members.isError ? (members.data?.items ?? []) : []
   // A member whose invitation is still pending has not signed in yet: the row says
   // Invited, and the count says the same.
   const isInvited = (m: RosterMemberDTO) =>
-    !m.sso_only && pendingInviteEmails.has(m.email.toLowerCase())
+    !m.sso_only && pendingInvites.has(m.email.toLowerCase())
+  const externallyManaged = roster.some((m) => m.sso_only || m.external_id)
   // Directory groups are Business data: a roster without any has no Groups column.
   const showGroups = roster.some((m) => (m.groups?.length ?? 0) > 0)
   // The engine's last-owner question: does another owner who runs the organization
@@ -427,16 +447,32 @@ export function PeopleTab({
   const supers = superadmins.data?.items ?? []
   // The engine refuses to disable the last active superadmin (409 last_superadmin).
   const activeSupers = supers.filter((u) => u.status === 'active').length
-  const needle = search.trim().toLowerCase()
-  const shown = roster.filter(
-    (m) =>
-      (statusFilter === 'all' ||
-        (statusFilter === 'suspended'
-          ? m.status === 'suspended'
-          : m.status === 'active')) &&
-      (needle === '' ||
-        m.email.toLowerCase().includes(needle) ||
-        (m.display_name ?? '').toLowerCase().includes(needle)),
+  // The field answers each key at once; a long roster follows it.
+  const needle = useDeferredValue(search).trim().toLowerCase()
+  const matches = (email: string, name = '') =>
+    needle === '' ||
+    email.toLowerCase().includes(needle) ||
+    name.toLowerCase().includes(needle)
+  const shown = roster
+    .filter(
+      (m) =>
+        (statusFilter === 'all' ||
+          (statusFilter === 'invited'
+            ? isInvited(m)
+            : m.status === statusFilter && !isInvited(m))) &&
+        matches(m.email, m.display_name),
+    )
+    // Who waits comes first, the rest in the engine's order.
+    .sort((a, b) => Number(isInvited(b)) - Number(isInvited(a)))
+  // An invitation the roster answers is that person's own row; the others have one of theirs.
+  const rosterEmails = new Set(
+    roster.filter(isInvited).map((m) => m.email.toLowerCase()),
+  )
+  const waiting = items.filter(
+    (invite) =>
+      !rosterEmails.has(invite.email.toLowerCase()) &&
+      (statusFilter === 'all' || statusFilter === 'invited') &&
+      matches(invite.email),
   )
   // Suspend and reactivate are the Business department surface; Community has none.
   const canSuspend = BUSINESS_BUILD && canManageMembers
@@ -476,8 +512,32 @@ export function PeopleTab({
     }
   }
 
+  // A pending invitation's two acts, the same on its own row and on its person's.
+  const inviteActs = (invite: InviteDTO | undefined) =>
+    invite && canOnboard ? (
+      <>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={resendMutation.isPending}
+          onClick={() =>
+            resendMutation.mutate({ invite, tenant: activeTenant })
+          }
+        >
+          {invitesOff ? <Link2 /> : <Send />}
+          {invitesOff
+            ? t('console:people.newLink')
+            : t('console:people.resend')}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setRevoke(invite)}>
+          <Trash2 />
+          {t('console:people.revoke')}
+        </Button>
+      </>
+    ) : null
+
   return (
-    <div className="flex flex-col gap-6 pt-4">
+    <div className="flex flex-col gap-4 pt-4">
       {/* One header (CONCEPT §2 P2): the page's names People and carries Invite, its primary,
           at the top right; an edition's ways to add people stand beside it. */}
       {addActions.length > 0 ? (
@@ -500,231 +560,162 @@ export function PeopleTab({
         </PagePrimaryAction>
       )}
 
-      {/* Pending invitations stand above the members only when there are any,
-          or when they could not be read (silence there would read as none). An
-          empty group of its own would push the members below the fold, and
-          Invite already stands above. */}
-      {(invites.isError || items.length > 0) && (
-        <section className="flex flex-col gap-3">
-          <div>
-            <h2 className="text-body font-semibold text-foreground">
-              {t('console:people.pendingTitle')}
-            </h2>
-            <p className="text-body text-muted-foreground">
-              {t('console:people.pendingCaption')}
-            </p>
-          </div>
-          <ListTruncationBadge
-            query={invites}
-            label={t('intel:notices.listTruncated', {
-              n: invites.data?.items?.length ?? 0,
-            })}
-            hint={t('intel:notices.listTruncatedHint')}
-            className="px-0 pt-0 pb-3"
-            filas={invites.data?.items?.length ?? 0}
-          />
-          {invites.isError ? (
-            <QueryErrorState
-              error={invites.error}
-              retry={() => void invites.refetch()}
-            />
-          ) : (
-            <div className="overflow-hidden rounded-lg border border-border">
-              <XScroll accessibleLabel={t('console:people.pendingTitle')}>
-                <StaticTable aria-label={t('console:people.pendingTitle')}>
-                  <thead>
-                    <tr>
-                      <th>{t('console:people.email')}</th>
-                      <th>{t('console:people.role')}</th>
-                      <th>{t('console:people.expires')}</th>
-                      <th>
-                        <span className="sr-only">
-                          {t('console:members.action')}
-                        </span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {items.map((inv) => (
-                      <tr key={inv.id}>
-                        <td className="font-medium text-foreground">
-                          {inv.email}
-                        </td>
-                        <td>
-                          <Badge variant="neutral">
-                            {t(`console:members.roles.${inv.role}`, inv.role)}
-                          </Badge>
-                        </td>
-                        <td className="text-muted-foreground">
-                          {new Date(inv.expires_at).toLocaleDateString(
-                            currentLanguage(),
-                          )}
-                        </td>
-                        <td className="text-right">
-                          {canOnboard && (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={resendMutation.isPending}
-                                onClick={() =>
-                                  resendMutation.mutate({
-                                    invite: inv,
-                                    tenant: activeTenant,
-                                  })
-                                }
-                              >
-                                {invitesOff ? <Link2 /> : <Send />}
-                                {invitesOff
-                                  ? t('console:people.newLink')
-                                  : t('console:people.resend')}
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setRevoke(inv)}
-                              >
-                                <Trash2 />
-                                {t('console:people.revoke')}
-                              </Button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </StaticTable>
-              </XScroll>
+      {/* One table for the organization's people, the ones who wait first, with what each
+          role can do beside it: a person choosing a role reads it without leaving the row. */}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <Card>
+          <CardHeader>
+            <div className="min-w-0">
+              <CardTitle>{t('console:members.title')}</CardTitle>
+              <CardDescription>{t('console:members.caption')}</CardDescription>
             </div>
-          )}
-        </section>
-      )}
-
-      <section className="flex flex-col gap-3">
-        <div>
-          <h2 className="text-body font-semibold text-foreground">
-            {t('console:members.title')}
-          </h2>
-          <p className="max-w-2xl text-body text-muted-foreground">
-            {t('console:members.caption')}
-          </p>
-          {roster.some((member) => member.sso_only || member.external_id) ? (
-            <p className="mt-1 max-w-2xl text-caption text-muted-foreground">
-              {t('console:members.externalManagedNotice')}
-            </p>
-          ) : null}
-        </div>
-        {canReadMembers && (
-          <ListTruncationBadge
-            query={members}
-            label={t('intel:notices.listTruncated', { n: roster.length })}
-            hint={t('intel:notices.listTruncatedHint')}
-            className="px-0 pt-0 pb-3"
-            filas={roster.length}
-          />
-        )}
-        {!canReadMembers ? (
-          <ForbiddenState
-            icon={<ShieldOff />}
-            title={t('console:members.readOnlyNotice')}
-          />
-        ) : members.isLoading ? (
-          <div className="flex justify-center py-8">
-            <Spinner />
-          </div>
-        ) : members.isError ? (
-          <QueryErrorState
-            error={members.error}
-            retry={() => void members.refetch()}
-          />
-        ) : roster.length === 0 ? (
-          <EmptyState
-            icon={<Users />}
-            title={t('console:members.none')}
-            description={t('console:members.noneHint')}
-          />
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                type="search"
-                className="w-64"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('console:members.search')}
-                aria-label={t('console:members.search')}
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {items.length > 0 || externallyManaged ? (
+              <div className="flex max-w-2xl flex-col gap-1 text-caption text-text-2">
+                {items.length > 0 ? (
+                  <p>{t('console:people.pendingCaption')}</p>
+                ) : null}
+                {externallyManaged ? (
+                  <p>{t('console:members.externalManagedNotice')}</p>
+                ) : null}
+              </div>
+            ) : null}
+            {/* Silence here would read as nobody waiting. */}
+            {invites.isError ? (
+              <QueryErrorState
+                error={invites.error}
+                retry={() => void invites.refetch()}
+                subject={t('console:people.pendingTitle')}
+                size="panel"
               />
-              <Select
-                value={statusFilter}
-                onValueChange={(v) =>
-                  setStatusFilter(v as 'all' | 'active' | 'suspended')
-                }
-              >
-                <SelectTrigger
-                  className="w-44"
-                  aria-label={t('console:members.filterLabel')}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">
-                    {t('console:members.filterAll')}
-                  </SelectItem>
-                  <SelectItem value="active">
-                    {t('console:members.statuses.active')}
-                  </SelectItem>
-                  {BUSINESS_BUILD ? (
-                    <SelectItem value="suspended">
-                      {t('console:members.statuses.suspended')}
-                    </SelectItem>
-                  ) : null}
-                </SelectContent>
-              </Select>
-              {canSuspend && picked.length > 0 ? (
-                <div
-                  className="ml-auto flex flex-wrap items-center gap-2"
-                  role="group"
-                  aria-label={t('console:members.bulkLabel')}
-                >
-                  <span className="text-caption text-muted-foreground">
-                    {t('console:members.selected', { n: picked.length })}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={pickedToSuspend.length === 0}
-                    onClick={() => setSuspendTargets(pickedToSuspend)}
-                  >
-                    {t('console:members.suspend')}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      pickedToReactivate.length === 0 ||
-                      suspendMutation.isPending
-                    }
-                    onClick={() =>
-                      suspendMutation.mutate({
-                        members: pickedToReactivate,
-                        suspend: false,
-                        tenant: activeTenant,
-                      })
-                    }
-                  >
-                    {t('console:members.reactivate')}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-            {shown.length === 0 ? (
+            ) : null}
+            <ListTruncationBadge
+              query={invites}
+              label={t('intel:notices.listTruncated', { n: items.length })}
+              hint={t('intel:notices.listTruncatedHint')}
+              className="px-0 pt-0"
+              filas={items.length}
+            />
+            {canReadMembers && (
+              <ListTruncationBadge
+                query={members}
+                label={t('intel:notices.listTruncated', { n: roster.length })}
+                hint={t('intel:notices.listTruncatedHint')}
+                className="px-0 pt-0"
+                filas={roster.length}
+              />
+            )}
+            {!canReadMembers ? (
+              <ForbiddenState
+                icon={<ShieldOff />}
+                title={t('console:members.readOnlyNotice')}
+              />
+            ) : members.isLoading ? (
+              <div className="flex justify-center py-8">
+                <Spinner />
+              </div>
+            ) : members.isError ? (
+              <QueryErrorState
+                error={members.error}
+                retry={() => void members.refetch()}
+              />
+            ) : roster.length === 0 && items.length === 0 ? (
               <EmptyState
                 icon={<Users />}
-                title={t('console:members.noMatch')}
-                description={t('console:members.noMatchHint')}
+                title={t('console:members.none')}
+                description={t('console:members.noneHint')}
               />
             ) : (
-              <div className="overflow-hidden rounded-lg border border-border">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  type="search"
+                  className="w-64"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t('console:members.search')}
+                  aria-label={t('console:members.search')}
+                />
+                <Select
+                  value={statusFilter}
+                  onValueChange={(v) =>
+                    setStatusFilter(v as typeof statusFilter)
+                  }
+                >
+                  <SelectTrigger
+                    className="w-44"
+                    aria-label={t('console:members.filterLabel')}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">
+                      {t('console:members.filterAll')}
+                    </SelectItem>
+                    <SelectItem value="active">
+                      {t('console:members.statuses.active')}
+                    </SelectItem>
+                    {items.length > 0 || statusFilter === 'invited' ? (
+                      <SelectItem value="invited">
+                        {t('console:members.statuses.invited')}
+                      </SelectItem>
+                    ) : null}
+                    {BUSINESS_BUILD ? (
+                      <SelectItem value="suspended">
+                        {t('console:members.statuses.suspended')}
+                      </SelectItem>
+                    ) : null}
+                  </SelectContent>
+                </Select>
+                {canSuspend && picked.length > 0 ? (
+                  <div
+                    className="ml-auto flex flex-wrap items-center gap-2"
+                    role="group"
+                    aria-label={t('console:members.bulkLabel')}
+                  >
+                    <span className="text-caption text-muted-foreground">
+                      {t('console:members.selected', { n: picked.length })}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={pickedToSuspend.length === 0}
+                      onClick={() => setSuspendTargets(pickedToSuspend)}
+                    >
+                      {t('console:members.suspend')}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={
+                        pickedToReactivate.length === 0 ||
+                        suspendMutation.isPending
+                      }
+                      onClick={() =>
+                        suspendMutation.mutate({
+                          members: pickedToReactivate,
+                          suspend: false,
+                          tenant: activeTenant,
+                        })
+                      }
+                    >
+                      {t('console:members.reactivate')}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            )}
+            {roster.length === 0 && items.length === 0 ? null : shown.length ===
+                0 && waiting.length === 0 ? (
+              canReadMembers && members.isSuccess ? (
+                <EmptyState
+                  icon={<Users />}
+                  title={t('console:members.noMatch')}
+                  description={t('console:members.noMatchHint')}
+                />
+              ) : null
+            ) : (
+              <>
                 <XScroll accessibleLabel={t('console:members.title')}>
                   <StaticTable aria-label={t('console:members.title')}>
                     <thead>
@@ -750,24 +741,43 @@ export function PeopleTab({
                         ) : null}
                         <th>{t('console:members.user')}</th>
                         <th>{t('console:people.role')}</th>
-                        <th>{t('console:members.signIn')}</th>
-                        <th>{t('console:members.sessions')}</th>
                         <th>{t('console:members.lastActive')}</th>
                         {showGroups ? (
                           <th>{t('console:members.groups')}</th>
                         ) : null}
-                        <th>{t('console:members.status')}</th>
                         <th className="text-right">
                           {t('console:members.action')}
                         </th>
                       </tr>
                     </thead>
                     <tbody>
+                      {waiting.map((invite) => (
+                        <InviteRow
+                          key={invite.id}
+                          invite={invite}
+                          showSelect={canSuspend}
+                          showGroups={showGroups}
+                          acts={inviteActs(invite)}
+                        />
+                      ))}
                       {shown.map((member) => (
                         <RosterMemberRow
                           key={member.user_id}
                           member={member}
-                          invited={isInvited(member)}
+                          invite={
+                            isInvited(member)
+                              ? pendingInvites.get(member.email.toLowerCase())
+                              : undefined
+                          }
+                          inviteActs={
+                            isInvited(member)
+                              ? inviteActs(
+                                  pendingInvites.get(
+                                    member.email.toLowerCase(),
+                                  ),
+                                )
+                              : null
+                          }
                           ownAccounts={accountsOf(member.user_id)}
                           canManage={canManageMembers}
                           showGroups={showGroups}
@@ -858,105 +868,95 @@ export function PeopleTab({
                     </tbody>
                   </StaticTable>
                 </XScroll>
-                <MembersFoot
-                  roster={roster}
-                  shown={shown.length}
-                  isInvited={isInvited}
-                />
-              </div>
+                {roster.length > 0 ? (
+                  <MembersFoot
+                    roster={roster}
+                    shown={shown.length}
+                    isInvited={isInvited}
+                  />
+                ) : null}
+              </>
             )}
-            <RolesSummary />
-          </>
-        )}
-      </section>
+          </CardContent>
+        </Card>
 
-      {canReadSupers && (
-        <section className="flex flex-col gap-3">
-          <div>
-            <h2 className="text-body font-semibold text-foreground">
-              {t('console:superadmins.title')}
-            </h2>
-            <p className="max-w-2xl text-body text-muted-foreground">
-              {t('console:superadmins.caption')}
-            </p>
-          </div>
-          <ListTruncationBadge
-            query={superadmins}
-            label={t('intel:notices.listTruncated', {
-              n: superadmins.data?.items?.length ?? 0,
-            })}
-            hint={t('intel:notices.listTruncatedHint')}
-            className="px-0 pt-0 pb-3"
-            filas={superadmins.data?.items?.length ?? 0}
-          />
-          {superadmins.isLoading ? (
-            <div className="flex justify-center py-8">
-              <Spinner />
-            </div>
-          ) : superadmins.isError ? (
-            <QueryErrorState
-              error={superadmins.error}
-              retry={() => void superadmins.refetch()}
-            />
-          ) : (
-            <div className="overflow-hidden rounded-lg border border-border">
-              <XScroll accessibleLabel={t('console:superadmins.title')}>
-                <StaticTable aria-label={t('console:superadmins.title')}>
-                  <thead>
-                    <tr>
-                      <th>{t('console:people.email')}</th>
-                      <th>{t('console:superadmins.statusHeader')}</th>
-                      <th>
-                        <span className="sr-only">
-                          {t('console:members.action')}
-                        </span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
+        <div className="flex min-w-0 flex-col gap-4">
+          {canReadMembers ? <RolesSummary /> : null}
+          {canReadSupers && (
+            <Card>
+              <CardHeader>
+                <div className="min-w-0">
+                  <CardTitle>{t('console:superadmins.title')}</CardTitle>
+                  <CardDescription>
+                    {t('console:superadmins.caption')}
+                  </CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <ListTruncationBadge
+                  query={superadmins}
+                  label={t('intel:notices.listTruncated', { n: supers.length })}
+                  hint={t('intel:notices.listTruncatedHint')}
+                  className="px-0 pt-0 pb-3"
+                  filas={supers.length}
+                />
+                {superadmins.isLoading ? (
+                  <div className="flex justify-center py-8">
+                    <Spinner />
+                  </div>
+                ) : superadmins.isError ? (
+                  <QueryErrorState
+                    error={superadmins.error}
+                    retry={() => void superadmins.refetch()}
+                    size="panel"
+                  />
+                ) : (
+                  <ul
+                    aria-label={t('console:superadmins.title')}
+                    className="flex flex-col divide-y divide-line"
+                  >
                     {supers.map((u) => {
                       const active = u.status === 'active'
                       const canToggle =
                         canManageSupers && (!active || activeSupers > 1)
                       return (
-                        <tr key={u.id}>
-                          <td className="font-medium text-foreground">
+                        <li
+                          key={u.id}
+                          className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0"
+                        >
+                          <span className="min-w-0 flex-1 break-all text-body font-medium text-text">
                             {u.email}
-                          </td>
-                          <td>
-                            <Badge variant={active ? 'success' : 'neutral'}>
+                          </span>
+                          {active ? null : (
+                            <StatusChip tone="neutral">
+                              {t('console:superadmins.inactive')}
+                            </StatusChip>
+                          )}
+                          {canToggle && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setToggle(u)}
+                            >
+                              {active ? <ShieldOff /> : <ShieldCheck />}
                               {active
-                                ? t('console:superadmins.active')
-                                : t('console:superadmins.inactive')}
-                            </Badge>
-                          </td>
-                          <td className="text-right">
-                            {canToggle && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setToggle(u)}
-                              >
-                                {active ? <ShieldOff /> : <ShieldCheck />}
-                                {active
-                                  ? t('console:superadmins.disable')
-                                  : t('console:superadmins.enable')}
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
+                                ? t('console:superadmins.disable')
+                                : t('console:superadmins.enable')}
+                            </Button>
+                          )}
+                        </li>
                       )
                     })}
-                  </tbody>
-                </StaticTable>
-              </XScroll>
-            </div>
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
           )}
-        </section>
-      )}
+        </div>
+      </div>
 
-      <Dialog open={onboardOpen} onOpenChange={setOnboardOpen}>
-        <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+      <Sheet open={onboardOpen} onOpenChange={setOnboardOpen}>
+        <SheetContent className="max-w-md overflow-y-auto">
           {onboardOpen && (
             <RequireAssurance minAal={AAL.HARDWARE} action="invitePerson">
               <OnboardForm
@@ -965,8 +965,8 @@ export function PeopleTab({
               />
             </RequireAssurance>
           )}
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
 
       {suspendTargets ? (
         <RequireAssuranceDialog
@@ -1203,11 +1203,11 @@ export function PeopleTab({
         </DialogContent>
       </Dialog>
 
-      <Dialog
+      <Sheet
         open={newLink !== null}
         onOpenChange={(o) => !o && setNewLink(null)}
       >
-        <DialogContent className="max-w-lg">
+        <SheetContent className="max-w-md overflow-y-auto">
           {newLink && (
             <InviteLinkPanel
               title={t('console:people.newLinkTitle')}
@@ -1218,8 +1218,8 @@ export function PeopleTab({
               onClose={() => setNewLink(null)}
             />
           )}
-        </DialogContent>
-      </Dialog>
+        </SheetContent>
+      </Sheet>
 
       <ConfirmDialog
         open={revoke !== null}
@@ -1240,9 +1240,63 @@ export function PeopleTab({
   )
 }
 
+/** An invitation the roster does not answer yet: who it is for, the role, until when. */
+function InviteRow({
+  invite,
+  showSelect,
+  showGroups,
+  acts,
+}: {
+  invite: InviteDTO
+  showSelect: boolean
+  showGroups: boolean
+  acts: ReactNode
+}) {
+  const { t } = useTranslation('console')
+  return (
+    <tr>
+      {showSelect ? <td className="w-10" /> : null}
+      <td>
+        <div className="flex min-w-0 items-center gap-2">
+          <MonoMark name={invite.email} />
+          <div className="flex min-w-0 flex-col items-start gap-0.5">
+            <span className="truncate font-medium text-foreground">
+              {invite.email}
+            </span>
+            <StatusChip tone="warn">{t('members.statuses.invited')}</StatusChip>
+          </div>
+        </div>
+      </td>
+      <td>
+        <Badge variant="neutral">
+          {t(`members.roles.${invite.role}`, invite.role)}
+        </Badge>
+      </td>
+      <td className="text-text-2">
+        <InviteUntil invite={invite} />
+      </td>
+      {showGroups ? <td /> : null}
+      <td className="text-right">{acts}</td>
+    </tr>
+  )
+}
+
+/** Until when an invitation's link works. */
+function InviteUntil({ invite }: { invite: InviteDTO }) {
+  const { t } = useTranslation('console')
+  return (
+    <span title={formatDateTime(invite.expires_at)}>
+      {t('people.until', {
+        date: new Date(invite.expires_at).toLocaleDateString(currentLanguage()),
+      })}
+    </span>
+  )
+}
+
 function RosterMemberRow({
   member,
-  invited = false,
+  invite,
+  inviteActs,
   ownAccounts = [],
   canManage,
   canRemove,
@@ -1268,8 +1322,9 @@ function RosterMemberRow({
   onRoleChange,
 }: {
   member: RosterMemberDTO
-  /** True when the member is a local account whose invitation has not yet been accepted. */
-  invited?: boolean
+  /** The invitation a local account has not accepted yet, and what can be done with it. */
+  invite?: InviteDTO
+  inviteActs?: ReactNode
   /** An administrator of profiles: the person's own accounts, each with its state and Sign out. */
   ownAccounts?: OwnedAccount[]
   canManage: boolean
@@ -1296,7 +1351,7 @@ function RosterMemberRow({
   /** Business: set when the member may be suspended / reactivated. */
   onSuspend?: () => void
   onReactivate?: () => void
-  /** Business: what a suspended person could still know, to replace (dev).*/
+  /** Business: what a suspended person could still know, to replace. */
   onToReplace?: () => void
   /** Set when the caller reads people: opens what this member reaches. */
   onReach?: () => void
@@ -1338,12 +1393,18 @@ function RosterMemberRow({
         </td>
       ) : null}
       <td>
-        {/* The person as CONCEPT §4.15 draws them: their mark, then the name over the
-            address (the address alone when there is no other name). How they sign in
-            is its own column, no longer a badge in this cell. */}
-        <div className="flex min-w-0 items-center gap-2">
+        {/* The person: their mark, then the name over the address (the address alone when
+            there is no other name). */}
+        <div
+          className={cn(
+            'flex min-w-0 items-center gap-2',
+            // A cell with a button has no padding of its own: under a name and address, the accounts
+            // fill the row up to its lines.
+            ownAccounts.length > 0 && 'py-2',
+          )}
+        >
           <MonoMark name={displayName ?? member.email} />
-          <div className="flex min-w-0 flex-col">
+          <div className="flex min-w-0 flex-col items-start">
             {displayName ? (
               <span
                 className="truncate font-medium text-foreground"
@@ -1361,6 +1422,16 @@ function RosterMemberRow({
             >
               {member.email}
             </span>
+            {/* Active is the rest: only another state is said. */}
+            {invite && active ? (
+              <StatusChip tone="warn">
+                {t('console:members.statuses.invited')}
+              </StatusChip>
+            ) : active ? null : (
+              <StatusChip tone={member.status === 'error' ? 'bad' : 'neutral'}>
+                {t(`console:members.statuses.${member.status}`, member.status)}
+              </StatusChip>
+            )}
             <PersonAccounts accounts={ownAccounts} />
           </div>
         </div>
@@ -1400,31 +1471,45 @@ function RosterMemberRow({
           </div>
         )}
       </td>
-      <td className="text-muted-foreground">
-        {member.sso_only
-          ? t('console:members.ssoOnly')
-          : invited
-            ? t('console:members.invited')
-            : t('console:members.password')}
-      </td>
-      {/* What the members read says, never a guess: an engine that sends neither field
-          shows a dash, and a person who never signed in is said so in words. */}
-      <td
-        data-testid="member-sessions"
-        className="tabular-nums text-muted-foreground"
-      >
-        {member.active_sessions ?? '—'}
-      </td>
-      <td data-testid="member-last-active" className="text-muted-foreground">
-        {member.last_active_at ? (
-          <span title={formatDateTime(member.last_active_at)}>
-            {formatRelativeTime(member.last_active_at)}
-          </span>
-        ) : member.active_sessions === undefined ? (
-          '—'
-        ) : (
-          t('console:members.neverActive')
-        )}
+      {/* What the members read says, never a guess: an engine that reports neither field
+          leaves the line out, and a person who never signed in is said so in words. Under it,
+          how they sign in and the sign-ins open now. */}
+      <td data-testid="member-last-active" className="text-text-2">
+        <div className="flex flex-col">
+          {invite ? (
+            <InviteUntil invite={invite} />
+          ) : member.last_active_at ? (
+            <span
+              className="whitespace-nowrap"
+              title={formatDateTime(member.last_active_at)}
+            >
+              {formatRelativeTime(member.last_active_at)}
+            </span>
+          ) : member.active_sessions === undefined ? null : (
+            <span>{t('console:members.neverActive')}</span>
+          )}
+          {/* The line breaks between the two, never inside one ("8" / "sign-ins now"). */}
+          {invite ? null : (
+            <span className="text-caption text-text-3 tabular-nums">
+              <span className="whitespace-nowrap">
+                {member.sso_only
+                  ? t('console:members.ssoOnly')
+                  : t('console:members.password')}
+                {member.active_sessions ? ' ·' : null}
+              </span>
+              {member.active_sessions ? (
+                <>
+                  {' '}
+                  <span className="whitespace-nowrap">
+                    {t('console:members.signIns', {
+                      count: member.active_sessions,
+                    })}
+                  </span>
+                </>
+              ) : null}
+            </span>
+          )}
+        </div>
       </td>
       {showGroups ? (
         <td>
@@ -1443,22 +1528,10 @@ function RosterMemberRow({
           )}
         </td>
       ) : null}
-      <td>
-        <Badge
-          variant={
-            invited && member.status === 'active'
-              ? 'neutral'
-              : memberStatusVariant(member.status)
-          }
-        >
-          {invited && member.status === 'active'
-            ? t('console:members.statuses.invited')
-            : t(`console:members.statuses.${member.status}`, member.status)}
-        </Badge>
-      </td>
       <td className="text-right">
-        {hasMenu ? (
-          <div className="flex items-center justify-end gap-2">
+        {hasMenu || inviteActs ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {inviteActs}
             {/* An account the deployment suspended cannot be re-activated by an
                 organization; removing it is the one thing this organization can do. */}
             {canDrop && !active ? (
@@ -1468,122 +1541,115 @@ function RosterMemberRow({
             ) : null}
             {/* One menu per row: three text buttons per row pushed the table past
                 the edge of its card. */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={t('console:agents.rowMenu', {
-                    name: member.email,
-                  })}
-                >
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {/* Its words name the member, so the item reads the same to every reader. */}
-                {onReach ? (
-                  <DropdownMenuItem onSelect={onReach}>
-                    {t('console:reach.openFor', { name: member.email })}
-                  </DropdownMenuItem>
-                ) : null}
-                {onSuspend ? (
-                  <DropdownMenuItem
-                    onSelect={onSuspend}
-                    aria-label={t('console:members.suspendFor', {
-                      email: member.email,
+            {hasMenu ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t('console:agents.rowMenu', {
+                      name: member.email,
                     })}
                   >
-                    {t('console:members.suspend')}
-                  </DropdownMenuItem>
-                ) : null}
-                {onReactivate ? (
-                  <DropdownMenuItem
-                    onSelect={onReactivate}
-                    aria-label={t('console:members.reactivateFor', {
-                      email: member.email,
-                    })}
-                  >
-                    {t('console:members.reactivate')}
-                  </DropdownMenuItem>
-                ) : null}
-                {onToReplace ? (
-                  <DropdownMenuItem
-                    onSelect={onToReplace}
-                    aria-label={t('console:toReplace.openFor', {
-                      email: member.email,
-                    })}
-                  >
-                    {t('console:toReplace.open')}
-                  </DropdownMenuItem>
-                ) : null}
-                {canEnd ? (
-                  <DropdownMenuItem
-                    onSelect={() => onEndSessions(member)}
-                    aria-label={t('console:members.endSessionsFor', {
-                      email: member.email,
-                    })}
-                  >
-                    {t('console:members.endSessions')}
-                  </DropdownMenuItem>
-                ) : null}
-                {memberActions.map((action) => (
-                  <DropdownMenuItem
-                    key={action.id}
-                    onSelect={() => onMemberAction(action)}
-                    aria-label={action.labelFor(member.email)}
-                  >
-                    {action.label()}
-                  </DropdownMenuItem>
-                ))}
-                {canResetPass ? (
-                  <DropdownMenuItem
-                    onSelect={() => onResetPassword?.(member)}
-                    aria-label={t('console:members.passwordResetLabel', {
-                      email: member.email,
-                    })}
-                  >
-                    {t('console:members.passwordReset')}
-                  </DropdownMenuItem>
-                ) : null}
-                {canReset ? (
-                  <DropdownMenuItem
-                    onSelect={() => onResetTOTP(member)}
-                    aria-label={t('console:members.totpResetLabel', {
-                      email: member.email,
-                    })}
-                  >
-                    {t('console:members.totpReset')}
-                  </DropdownMenuItem>
-                ) : null}
-                {/* Removing a member is an action with a confirmation, never a switch. */}
-                {canDrop ? (
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onSelect={() => onToggle(member)}
-                    aria-label={t('console:members.toggleDisableLabel', {
-                      email: member.email,
-                    })}
-                  >
-                    {t('console:members.disable')}
-                  </DropdownMenuItem>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {/* Its words name the member, so the item reads the same to every reader. */}
+                  {onReach ? (
+                    <DropdownMenuItem onSelect={onReach}>
+                      {t('console:reach.openFor', { name: member.email })}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onSuspend ? (
+                    <DropdownMenuItem
+                      onSelect={onSuspend}
+                      aria-label={t('console:members.suspendFor', {
+                        email: member.email,
+                      })}
+                    >
+                      {t('console:members.suspend')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onReactivate ? (
+                    <DropdownMenuItem
+                      onSelect={onReactivate}
+                      aria-label={t('console:members.reactivateFor', {
+                        email: member.email,
+                      })}
+                    >
+                      {t('console:members.reactivate')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {onToReplace ? (
+                    <DropdownMenuItem
+                      onSelect={onToReplace}
+                      aria-label={t('console:toReplace.openFor', {
+                        email: member.email,
+                      })}
+                    >
+                      {t('console:toReplace.open')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canEnd ? (
+                    <DropdownMenuItem
+                      onSelect={() => onEndSessions(member)}
+                      aria-label={t('console:members.endSessionsFor', {
+                        email: member.email,
+                      })}
+                    >
+                      {t('console:members.endSessions')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {memberActions.map((action) => (
+                    <DropdownMenuItem
+                      key={action.id}
+                      onSelect={() => onMemberAction(action)}
+                      aria-label={action.labelFor(member.email)}
+                    >
+                      {action.label()}
+                    </DropdownMenuItem>
+                  ))}
+                  {canResetPass ? (
+                    <DropdownMenuItem
+                      onSelect={() => onResetPassword?.(member)}
+                      aria-label={t('console:members.passwordResetLabel', {
+                        email: member.email,
+                      })}
+                    >
+                      {t('console:members.passwordReset')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canReset ? (
+                    <DropdownMenuItem
+                      onSelect={() => onResetTOTP(member)}
+                      aria-label={t('console:members.totpResetLabel', {
+                        email: member.email,
+                      })}
+                    >
+                      {t('console:members.totpReset')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {/* Removing a member is an action with a confirmation, never a switch. */}
+                  {canDrop ? (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() => onToggle(member)}
+                      aria-label={t('console:members.toggleDisableLabel', {
+                        email: member.email,
+                      })}
+                    >
+                      {t('console:members.disable')}
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </div>
-        ) : (
-          <span className="text-muted-foreground">-</span>
-        )}
+        ) : null}
       </td>
     </tr>
   )
-}
-
-function memberStatusVariant(status: RosterMemberDTO['status']) {
-  if (status === 'active') return 'success'
-  if (status === 'suspended') return 'warning'
-  if (status === 'error') return 'danger'
-  return 'neutral'
 }
 
 function OnboardForm({
@@ -1700,17 +1766,17 @@ function OnboardForm({
   if (consent) {
     return (
       <>
-        <DialogHeader>
-          <DialogTitle>{t('console:onboard.consentRequiredTitle')}</DialogTitle>
-          <DialogDescription>
+        <SheetHeader>
+          <SheetTitle>{t('console:onboard.consentRequiredTitle')}</SheetTitle>
+          <SheetDescription>
             {t('console:onboard.consentRequiredBody', { email })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
+          </SheetDescription>
+        </SheetHeader>
+        <SheetFooter>
           <Button onClick={onClose} offlineOk>
             {t('console:onboard.done')}
           </Button>
-        </DialogFooter>
+        </SheetFooter>
       </>
     )
   }
@@ -1732,29 +1798,29 @@ function OnboardForm({
   if (invite) {
     return (
       <>
-        <DialogHeader>
-          <DialogTitle>{t('console:onboard.inviteCreatedTitle')}</DialogTitle>
-          <DialogDescription>
+        <SheetHeader>
+          <SheetTitle>{t('console:onboard.inviteCreatedTitle')}</SheetTitle>
+          <SheetDescription>
             {invite.delivery === 'sent'
               ? t('console:onboard.inviteSentBody', { email })
               : t('console:onboard.inviteFailedBody', { email })}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
+          </SheetDescription>
+        </SheetHeader>
+        <SheetFooter>
           <Button onClick={onClose} offlineOk>
             {t('console:onboard.done')}
           </Button>
-        </DialogFooter>
+        </SheetFooter>
       </>
     )
   }
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{t('console:onboard.title')}</DialogTitle>
-        <DialogDescription>{t('console:onboard.body')}</DialogDescription>
-      </DialogHeader>
+      <SheetHeader>
+        <SheetTitle>{t('console:onboard.title')}</SheetTitle>
+        <SheetDescription>{t('console:onboard.body')}</SheetDescription>
+      </SheetHeader>
 
       <div className="flex flex-col gap-4">
         <SecondPersonStopsSessions />
@@ -1859,7 +1925,7 @@ function OnboardForm({
         ) : null}
       </div>
 
-      <DialogFooter className="sm:flex-wrap">
+      <SheetFooter className="sm:flex-wrap">
         <Button
           variant="secondary"
           onClick={onClose}
@@ -1891,7 +1957,7 @@ function OnboardForm({
               : t('console:onboard.submit')}
           </Button>
         </DisabledReason>
-      </DialogFooter>
+      </SheetFooter>
     </>
   )
 }
@@ -1922,13 +1988,13 @@ function InviteLinkPanel({
   const expires = new Date(expiresAt).toLocaleDateString(currentLanguage())
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>
+      <SheetHeader>
+        <SheetTitle>{title}</SheetTitle>
+        <SheetDescription>
           {t('console:onboard.inviteLinkFor', { email })}
           {replaced ? ` ${t('console:people.newLinkNote')}` : null}
-        </DialogDescription>
-      </DialogHeader>
+        </SheetDescription>
+      </SheetHeader>
       <Field
         label={t('console:onboard.inviteLinkLabel')}
         htmlFor="ob-invite-link"
@@ -1942,7 +2008,7 @@ function InviteLinkPanel({
           onFocus={(e) => e.currentTarget.select()}
         />
       </Field>
-      <DialogFooter>
+      <SheetFooter>
         <Button variant="secondary" onClick={() => void copy(link)}>
           {state === 'copied' ? <Check /> : <Copy />}
           {state === 'copied'
@@ -1952,7 +2018,7 @@ function InviteLinkPanel({
         <Button variant="primary" onClick={onClose} offlineOk>
           {t('console:onboard.done')}
         </Button>
-      </DialogFooter>
+      </SheetFooter>
     </>
   )
 }
@@ -2019,7 +2085,7 @@ function ToggleSuperadminPanel({
 }
 
 /**
- * The members table's foot ( C19): how many people the organization has, how many are
+ * The members table's foot: how many people the organization has, how many are
  * active and suspended, and how many the search and the state filter show. Counted from the
  * roster the engine answered; a part with nothing in it is left out.
  */

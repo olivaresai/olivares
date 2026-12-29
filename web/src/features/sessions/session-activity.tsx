@@ -21,7 +21,7 @@ import {
   Terminal,
   Workflow,
 } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Button } from '@/components/ui/button'
@@ -38,7 +38,7 @@ import { useAuth } from '@/lib/auth/context'
 import { formatInt, formatTimeOfDay } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ContextFacts, StateGlyph, elapsed, summaryOf } from './activity-parts'
-import { AgentTree, AgentView } from './session-agent-tree'
+import { AgentTree } from './session-agent-tree'
 import '@/features/agentops/i18n'
 import './i18n'
 
@@ -119,35 +119,19 @@ function countLabel(t: TFunction, total: number, running: number): string {
     : formatInt(total)
 }
 
-/** How often an open agent's view reads the activity again while that agent runs, beside
- * the refresh the session's own stream asks for (session-conversation.tsx): a subagent
- * writes its own transcript, and the view follows it without a reload. */
-const OPEN_AGENT_REFRESH_MS = 4000
-
 export function SessionActivity({
   run,
   onOpenChanges,
-  openAgent: controlled,
   onOpenAgent,
 }: {
   run: RunDTO
   /** Opens the session's Changes, where a file's text and its diff are read. */
   onOpenChanges?: () => void
-  /** The agent whose own view is open (its tool_use_id), when the pane holds it. */
-  openAgent?: string
-  onOpenAgent?: (toolUseId: string | undefined) => void
+  /** Opens one agent's page (its tool_use_id). */
+  onOpenAgent: (toolUseId: string) => void
 }) {
   const { t } = useTranslation(['sessions', 'common'])
   const { activeTenant } = useAuth()
-  const [own, setOwn] = useState<string | undefined>()
-  // The agent a person came back from takes the focus in the list it returns to.
-  const [cameFrom, setCameFrom] = useState<string | undefined>()
-  const openAgent = onOpenAgent ? controlled : own
-  const open = (toolUseId: string | undefined, from?: string) => {
-    setCameFrom(toolUseId ? undefined : from)
-    if (onOpenAgent) onOpenAgent(toolUseId)
-    else setOwn(toolUseId)
-  }
   const query = useQuery({
     // The run's state is in the key: a session that stops ends what ran under it.
     queryKey: [
@@ -156,16 +140,7 @@ export function SessionActivity({
     ],
     queryFn: ({ signal }) => agentOpsApi.activity(run.run_ref, { signal }),
     placeholderData: keepPreviousData,
-    refetchInterval: (q) =>
-      openAgent &&
-      q.state.data?.agents.find((a) => a.tool_use_id === openAgent)?.state ===
-        'running'
-        ? OPEN_AGENT_REFRESH_MS
-        : false,
   })
-  const agent = openAgent
-    ? query.data?.agents.find((a) => a.tool_use_id === openAgent)
-    : undefined
 
   if (query.isPending)
     return (
@@ -206,23 +181,12 @@ export function SessionActivity({
   return (
     // A state change asks again; until the answer comes, what is shown is the last one.
     <div aria-busy={query.isPlaceholderData || undefined}>
-      {agent ? (
-        <AgentView
-          key={agent.tool_use_id}
-          run={run}
-          agents={query.data.agents}
-          agent={agent}
-          onOpen={open}
-        />
-      ) : (
-        <ActivityBody
-          run={run}
-          activity={query.data}
-          onOpenChanges={onOpenChanges}
-          onOpenAgent={open}
-          focusAgent={cameFrom}
-        />
-      )}
+      <ActivityBody
+        run={run}
+        activity={query.data}
+        onOpenChanges={onOpenChanges}
+        onOpenAgent={onOpenAgent}
+      />
     </div>
   )
 }
@@ -232,13 +196,11 @@ function ActivityBody({
   activity: a,
   onOpenChanges,
   onOpenAgent,
-  focusAgent,
 }: {
   run: RunDTO
   activity: RunActivityDTO
   onOpenChanges?: () => void
   onOpenAgent: (toolUseId: string) => void
-  focusAgent?: string
 }) {
   const { t } = useTranslation('sessions')
   const quiet =
@@ -317,7 +279,6 @@ function ActivityBody({
             onOpen={onOpenAgent}
             label={t('activity.agents')}
             itemTestId="activity-agent"
-            focusKey={focusAgent}
           />
         </Section>
       ) : null}

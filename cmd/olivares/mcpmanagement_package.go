@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -26,29 +27,63 @@ import (
 // and pnpm 9 and 10; pnpm 12 leaves the mode alone.
 var packageRunners = []string{"npm", "npx", "pnpm", "pnpx"}
 
-// packageOptions are their options, besides --package, whose value may be the next argument.
-var packageOptions = []string{"--cache", "--call", "--loglevel", "--node-options", "--prefix", "--registry", "--script-shell", "--userconfig", "--workspace"}
+// packageOptions are the shared options, besides --package, whose value may be the next argument.
+var packageOptions = []string{
+	"--cache", "--call", "--loglevel", "--node-options",
+	"--prefix", "--registry", "--script-shell", "--userconfig", "--workspace",
+}
 
-// packageProgramsLimit is how many programs one server sees as copies of its own.
+func takesPackageOptionValue(manager, arg string) bool {
+	if slices.Contains(packageOptions, arg) {
+		return true
+	}
+	// In npm and npx, -c (--call) and -w (--workspace) take a value; in pnpm and pnpx,
+	// -c (--shell-mode) and -w (--workspace-root) are boolean flags without a value.
+	return (manager == "npm" || manager == "npx") && (arg == "-c" || arg == "-w")
+}
+
+// packageProgramsLimit is how many programs one server sees as copies of its own, and how many
+// program names one package manifest lookup inspects.
 const packageProgramsLimit = 100
+
+var packageWarn = func(msg string, args ...any) {
+	slog.Warn(msg, args...)
+}
 
 // ownPackagePrograms lets a package manager run a server from the packages in folders, which are
 // read-only for it: it sees their programs as copies of its own (confine.OwnCopy), whose mode it may
-// set. A program that is no file of its package's folder gets no copy.
+// set. A program that gets no copy is logged with the reason; the 256 MiB per-launch byte budget is
+// enforced and logged in one place by core/runtime/confine.
 func ownPackagePrograms(spec *sessions.LaunchSpec, folders []string) {
 	own := spec.ConfinementMounts.Own
+	seenFolders := make([]string, 0, len(folders))
 	for _, dir := range folders {
+		if slices.Contains(seenFolders, dir) {
+			continue
+		}
+		seenFolders = append(seenFolders, dir)
 		folder, err := confine.OpenDirectory(dir)
 		if err != nil {
 			continue
 		}
-		for _, name := range packagePrograms(folder) {
+		names, capped := packagePrograms(folder)
+		if capped {
+			packageWarn("mcp: package declares more than 100 program names; skipped remaining entries",
+				"package", dir, "limit", packageProgramsLimit)
+		}
+		for _, name := range names {
 			if len(own) == packageProgramsLimit {
-				break
+				packageWarn("mcp: package program got no writable copy",
+					"package", dir, "program", cmp.Or(name, "(empty)"), "reason", "server already has 100 program copies")
+				continue
 			}
 			file, info, err := confine.FindInFolder(folder, name)
-			if err != nil || !info.Mode().IsRegular() || !mcpPathWithin(dir, file) || file == spec.Program ||
-				slices.ContainsFunc(own, func(c confine.OwnCopy) bool { return c.File.Path == file }) {
+			if err != nil || !info.Mode().IsRegular() || !mcpPathWithin(dir, file) {
+				packageWarn("mcp: package program got no writable copy",
+					"package", dir, "program", cmp.Or(name, "(empty)"), "reason", "not a regular file of the package folder")
+				continue
+			}
+			if file == spec.Program || slices.ContainsFunc(own, func(c confine.OwnCopy) bool { return c.File.Path == file }) {
 				continue
 			}
 			own = append(own, confine.OwnCopy{File: confine.ReadFileOf(file, info)})
@@ -84,7 +119,7 @@ func packageArguments(command, program string, args []string) []int {
 			}
 		case strings.HasPrefix(arg, "--package=") || strings.HasPrefix(arg, "-p="):
 			places = append(places, i)
-		case slices.Contains(packageOptions, arg):
+		case takesPackageOptionValue(manager, arg):
 			i++
 		case strings.HasPrefix(arg, "-"):
 		case subcommand:
@@ -112,27 +147,28 @@ func packageRunner(word string) string {
 	return ""
 }
 
-// packagePrograms names the programs of the package in folder, as its package.json does: its bin,
-// which is one path, a list of them or one for each command, or the files of its directories.bin.
+// packagePrograms names up to packageProgramsLimit programs of the package in folder, as its
+// package.json does (its bin — one path, a list of them or one for each command — or the files of
+// its directories.bin), and reports whether more than packageProgramsLimit names were present.
 // Each is a path in the folder, as npm reads it: neither ".." nor a leading "/" leads out of it.
-func packagePrograms(folder *os.File) []string {
+func packagePrograms(folder *os.File) ([]string, bool) {
 	root, err := os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", folder.Fd()))
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer root.Close()
 	// O_NONBLOCK: a pipe with one of these names must not hold the launch.
 	file, err := root.OpenFile("package.json", os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer file.Close()
 	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return nil
+		return nil, false
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, 1<<20))
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var manifest struct {
 		Bin         any            `json:"bin"`
@@ -141,10 +177,23 @@ func packagePrograms(folder *os.File) []string {
 	// A field of another kind stays empty, and so does everything in a file that is no JSON.
 	_ = json.Unmarshal(bytes.TrimPrefix(raw, []byte("\ufeff")), &manifest)
 	var names []string
+	seen := make(map[string]struct{})
+	capped := false
 	add := func(name any) {
-		if name, ok := name.(string); ok {
-			names = append(names, inPackage(name))
+		rawName, ok := name.(string)
+		if !ok {
+			return
 		}
+		clean := inPackage(rawName)
+		if _, dup := seen[clean]; dup {
+			return
+		}
+		if len(names) >= packageProgramsLimit {
+			capped = true
+			return
+		}
+		seen[clean] = struct{}{}
+		names = append(names, clean)
 	}
 	switch bin := manifest.Bin.(type) {
 	case string:
@@ -154,27 +203,32 @@ func packagePrograms(folder *os.File) []string {
 			add(name)
 		}
 	case map[string]any:
-		for _, name := range bin {
-			add(name)
+		keys := make([]string, 0, len(bin))
+		for k := range bin {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		for _, k := range keys {
+			add(bin[k])
 		}
 	case nil:
 		dir, ok := manifest.Directories["bin"].(string)
 		if !ok {
-			return nil
+			return nil, false
 		}
 		dir = inPackage(dir)
 		list, err := root.OpenFile(cmp.Or(dir, "."), os.O_RDONLY|syscall.O_NONBLOCK, 0)
 		if err != nil {
-			return nil
+			return nil, false
 		}
 		defer list.Close()
-		entries, _ := list.ReadDir(packageProgramsLimit)
+		entries, _ := list.ReadDir(packageProgramsLimit + 1)
 		for _, entry := range entries {
 			add(path.Join(dir, entry.Name()))
 		}
 	}
 	slices.Sort(names)
-	return names
+	return names, capped
 }
 
 // inPackage is name, a path in a package.json, as a path in the package's folder.

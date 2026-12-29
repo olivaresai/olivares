@@ -3,15 +3,15 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE PAGE PRIMITIVES WEAR THE 1.0 LOOK, WITH THE SAME API (console 1.0). Each
-// case names the part of the look the design fixes for that primitive. The controls are drawn
-// as direction A2 draws them: bold labels; the regular button on the selection token (10 % of
-// its ink in the drawing, 15 % under the pointer, 24 % pressed); the orange with the graphite ink
-// for the one suggested action; the destructive answer outlined, never filled at rest; small 28,
+// case names the part of the look the design fixes for that primitive. The controls: labels at
+// 500, the suggested action at 600; the regular button a tile with one line (9 % of the text over
+// it under the pointer, 16 % pressed); the orange with the graphite ink for the one suggested
+// action; the destructive answer outlined, never filled at rest; small 28,
 // regular by the density token (32), large 40, and 44 px high on a phone; icon buttons with a 40 px
 // hit area; a press scaled to 0.97; one press layer; a control that cannot act faded to 45 %, and one that keeps its pointer
 // events (aria-disabled) never looks pressable; a 2 px focus outline (an outline, so forced-colors mode
 // keeps it); fields as wells; the switch a full pill that turns orange; the toggle group's choice
-// raised and bold; the keycap a soft key. Then the selected tab as a raised segment, and the
+// a raised plate in a well; the keycap a soft key. Then the selected tab as a raised segment, and the
 // state panels in the state set's words and tones. The states and overlays are drawn as
 // direction A2 draws them too: the state page with its large icon, a real title, Retry and the
 // description at the large body step, made small inside a panel; a menu item's focus ring
@@ -58,6 +58,7 @@ import { Badge } from './badge'
 import { Tag } from './tag'
 import { BoxedList, BoxedListRow } from './boxed-list'
 import { Card, CardContent, CardHeader, CardTitle } from './card'
+import { Tile } from './tile'
 
 const classes = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/)
 
@@ -76,7 +77,7 @@ describe('the v26.10 look of the page primitives', () => {
     expect(screen.getByText('2')).toHaveClass('rounded-full', 'bg-warn-soft')
   })
 
-  it('Tabs lie flat with no track; Segmented keeps the neutral track and 28 px selection', () => {
+  it('Tabs lie flat with no track; Segmented is a well with one line and 28 px options', () => {
     render(
       <>
         <Tabs defaultValue="one">
@@ -97,12 +98,15 @@ describe('the v26.10 look of the page primitives', () => {
       'rounded-ctl',
     )
     expect(screen.getByRole('radiogroup')).toHaveClass(
-      'bg-hover',
+      'border',
+      'border-line',
+      'bg-well',
       'rounded-ctl',
     )
-    // The toggle group is concentric: 9 px outside, 6 px inside, 3 px between.
-    expect(screen.getByRole('radiogroup')).toHaveClass('p-[3px]')
-    expect(screen.getByRole('radio')).toHaveClass('h-7', 'rounded-sm')
+    // The toggle group is concentric: 9 px outside, 7 px inside, 2 px between (its line and
+    // 1 px), so it is as high as the button beside it: 28 + 4 = 32.
+    expect(screen.getByRole('radiogroup')).toHaveClass('p-px')
+    expect(screen.getByRole('radio')).toHaveClass('h-7', 'rounded-[7px]')
   })
 
   it('small segmented controls retain the 28 px face', () => {
@@ -149,19 +153,20 @@ describe('the v26.10 look of the page primitives', () => {
     )
     expect(screen.getByText('Valid')).not.toHaveClass('border')
   })
-  it('Button: the suggested action is the orange with the graphite ink, flat, with a bold label', () => {
+  it('Button: the suggested action is the orange with the graphite ink, flat, with a semibold label', () => {
     render(<Button variant="primary">New session</Button>)
     const c = classes(screen.getByRole('button'))
     expect(c).toEqual(
       expect.arrayContaining([
         'bg-accent',
         'text-on-accent',
-        'font-bold',
+        'font-semibold',
         'hover:bg-accent-hover',
         'active:bg-accent-active',
       ]),
     )
     // Flat: no edge of its own and no lift.
+    expect(c).toContain('border-transparent')
     expect(c).not.toContain('border-accent-border')
     expect(c.some((k) => /^(hover:)?brightness/.test(k))).toBe(false)
   })
@@ -184,7 +189,8 @@ describe('the v26.10 look of the page primitives', () => {
   it('Button: an aria-disabled control keeps its rest look under the pointer and when pressed', () => {
     // It keeps its pointer events so its reason shows on hover, so every hover and press layer
     // has an aria-disabled twin that paints the rest look back: it must not look pressable.
-    // brightness-100 and scale-100 are the rest look itself (no filter, no press scale).
+    // brightness-100, scale-100 and, where nothing casts one at rest, shadow-none are the rest
+    // look itself (no filter, no press scale, no second edge).
     const variants = [
       'primary',
       'secondary',
@@ -194,6 +200,7 @@ describe('the v26.10 look of the page primitives', () => {
       'danger',
       'destructive',
       'destructive-solid',
+      'solid',
       'link',
     ] as const
     render(
@@ -219,7 +226,9 @@ describe('the v26.10 look of the page primitives', () => {
             expect(
               atRest.includes(look) ||
                 look === 'brightness-100' ||
-                look === 'scale-100',
+                look === 'scale-100' ||
+                (look === 'shadow-none' &&
+                  !atRest.some((k) => k.startsWith('shadow-'))),
               `${v}: ${t} paints the rest look`,
             ).toBe(true)
           }
@@ -228,7 +237,7 @@ describe('the v26.10 look of the page primitives', () => {
     }
   })
 
-  it('Button: the regular button rests on the selection token (10 % in the drawing), 15 % of its ink under the pointer, 24 % pressed, and outline is the same button', () => {
+  it('Button: the regular button is a tile with one line, 9 % of the text over it under the pointer, 16 % pressed, and outline is the same button', () => {
     render(
       <>
         <Button variant="secondary">Export</Button>
@@ -239,20 +248,25 @@ describe('the v26.10 look of the page primitives', () => {
     const outline = classes(screen.getByRole('button', { name: 'Filters' }))
     expect(secondary).toEqual(
       expect.arrayContaining([
-        'bg-active',
+        'bg-tile',
+        'border-line-strong',
         'text-text',
-        'font-bold',
-        'hover:bg-[color-mix(in_srgb,var(--text)_15%,transparent)]',
-        'active:bg-[color-mix(in_srgb,var(--text)_24%,transparent)]',
+        'font-medium',
+        'hover:bg-[color-mix(in_srgb,var(--tile),var(--text)_9%)]',
+        'active:bg-[color-mix(in_srgb,var(--tile),var(--text)_16%)]',
       ]),
     )
-    expect(secondary).not.toContain('border-line-strong')
+    // One line, on the button's own edge, and one weight: a label is never bold beside it.
+    expect(secondary).not.toContain('border-transparent')
+    expect(secondary).not.toContain('font-bold')
     // Motion comes from the duration token (none under reduced motion), not a fixed time.
     expect(secondary.some((k) => /^duration-\d+$/.test(k))).toBe(false)
     expect(outline).toEqual(secondary)
   })
 
-  it('Button: the destructive answer is outlined in its colour and never filled at rest', () => {
+  // Deny and Cancel stand side by side in every dialog: their lines are on the same edge, so
+  // neither looks smaller than the other.
+  it('Button: the destructive answer is outlined in its colour, on the edge of the button beside it, and never filled at rest', () => {
     render(
       <>
         <Button variant="danger">Deny</Button>
@@ -264,11 +278,15 @@ describe('the v26.10 look of the page primitives', () => {
       expect.arrayContaining([
         'bg-transparent',
         'text-bad',
-        'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--bad)_45%,transparent)]',
+        'border-bad/45',
+        'hover:border-bad/70',
         'hover:bg-[color-mix(in_srgb,var(--bad)_8%,transparent)]',
-        'active:shadow-[inset_0_0_0_2px_var(--bad)]',
+        // Pressed, the edge is 2 px: the border and one more inside it.
+        'active:border-bad',
+        'active:shadow-[inset_0_0_0_1px_var(--bad)]',
       ]),
     )
+    expect(deny.filter((k) => /^shadow-/.test(k))).toEqual([])
     expect(deny).not.toContain('bg-bad-soft')
     // The solid fill is for the confirm step of an irreversible act only.
     expect(
@@ -279,6 +297,22 @@ describe('the v26.10 look of the page primitives', () => {
         'text-danger-solid-foreground',
       ]),
     )
+  })
+
+  // Send stands on every page beside whatever that page suggests, so it takes no orange: the
+  // one orange button of a page stays with the request a person can approve there.
+  it('Button: solid is filled with the color of the text, with its ink in the color of the page', () => {
+    render(<Button variant="solid">Send</Button>)
+    const send = classes(screen.getByRole('button', { name: 'Send' }))
+    expect(send).toEqual(
+      expect.arrayContaining([
+        'bg-text',
+        'text-canvas',
+        'border-transparent',
+        'text-body',
+      ]),
+    )
+    expect(send.filter((k) => k.includes('accent'))).toEqual([])
   })
 
   it('Button: small 30, regular by the density token, large 44, and 44 px high on a phone', () => {
@@ -399,16 +433,18 @@ describe('the v26.10 look of the page primitives', () => {
         ...hitArea,
       ]),
     )
-    // A pressed toggle button is selected: the selection fill, the full ink and a bold label.
-    expect(
-      classes(screen.getByRole('button', { name: 'Show the panel' })),
-    ).toEqual(
+    // A pressed toggle button is selected: the selection fill and the full ink. Its label
+    // keeps its weight, so pressing it moves nothing beside it.
+    const pressed = classes(
+      screen.getByRole('button', { name: 'Show the panel' }),
+    )
+    expect(pressed).toEqual(
       expect.arrayContaining([
         'aria-pressed:bg-active',
         'aria-pressed:text-text',
-        'aria-pressed:font-bold',
       ]),
     )
+    expect(pressed.filter((k) => /^aria-pressed:font-/.test(k))).toEqual([])
   })
 
   it('Button: focus is a 2 px outline in the focus color', () => {
@@ -512,6 +548,24 @@ describe('the v26.10 look of the page primitives', () => {
     )
   })
 
+  it('Select: a value that does not fit is cut at its end, on one line, from the side it starts on', () => {
+    render(
+      <Select defaultValue="fable">
+        <SelectTrigger aria-label="Model">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="fable">Fable 5.2</SelectItem>
+        </SelectContent>
+      </Select>,
+    )
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveClass(
+      'text-start',
+      '[&>span]:min-w-0',
+      '[&>span]:truncate',
+    )
+  })
+
   it('Select: an option is 44 px high on a phone', () => {
     render(
       <Select defaultOpen defaultValue="en">
@@ -532,7 +586,7 @@ describe('the v26.10 look of the page primitives', () => {
       )
   })
 
-  it('Switch: a full pill, a grey track and a white knob off, the ink with a canvas knob and an ink edge on (#4936 V15: a value is not orange)', () => {
+  it('Switch: a full pill, a grey track and a white knob off, the ink with a canvas knob and an ink edge on (a value is not orange)', () => {
     render(<Switch aria-label="Notify" defaultChecked />)
     const track = screen.getByRole('switch', { name: 'Notify' })
     expect(classes(track)).toEqual(
@@ -573,7 +627,7 @@ describe('the v26.10 look of the page primitives', () => {
     expect(knob).not.toContain('dark:bg-text')
   })
 
-  it('Checkbox: checked and mixed are the ink with the canvas mark and an ink edge (#4936 V15: a value is not orange)', () => {
+  it('Checkbox: checked and mixed are the ink with the canvas mark and an ink edge (a value is not orange)', () => {
     render(
       <>
         <Checkbox aria-label="Agree" defaultChecked />
@@ -614,7 +668,7 @@ describe('the v26.10 look of the page primitives', () => {
     }
   })
 
-  it('Segmented: the chosen option sits on the surface with the card shadow and a bold label', () => {
+  it('Segmented: the chosen option is a raised plate with one line and the full ink, at the weight of the others', () => {
     render(
       <Segmented
         aria-label="Theme"
@@ -629,23 +683,24 @@ describe('the v26.10 look of the page primitives', () => {
     const chosen = classes(screen.getByRole('radio', { name: 'Dark' }))
     expect(chosen).toEqual(
       expect.arrayContaining([
-        'data-[state=on]:bg-surface',
-        'data-[state=on]:font-bold',
+        'font-medium',
+        'text-text-3',
+        'hover:text-text',
+        'data-[state=on]:bg-raised',
         'data-[state=on]:text-text',
-        'data-[state=on]:shadow-[var(--shadow-card)]',
-        'dark:data-[state=on]:bg-[color-mix(in_srgb,var(--text)_15%,transparent)]',
-        'hover:bg-hover',
+        'data-[state=on]:shadow-[0_0_0_1px_var(--line)]',
         'focus-ring',
         'max-md:min-h-11',
       ]),
     )
-    expect(chosen).not.toContain('data-[state=on]:bg-raised')
+    // One fill in every theme, and the choice never changes a label's width.
+    expect(chosen.filter((k) => k.startsWith('dark:'))).toEqual([])
+    expect(chosen.filter((k) => /:font-/.test(k))).toEqual([])
   })
 
   it('Segmented: a count in an option takes the option ink, pressed or chosen', () => {
-    // Dark, measured by the AT gate on /inventory: over the chosen option's 15 % ink tint and the
-    // count's own 10 % tint, the count's second tone (--text-2) is 3.74:1. The option's ink
-    // (--text) is 5.8:1 there, and the second tone stays where nothing is tinted.
+    // The count sits on its own tint, so it wears the ink of the option it counts: the third
+    // tone at rest (5.1:1 or more on the tinted well), the full ink on the choice.
     render(
       <Segmented
         aria-label="Kind"
@@ -675,7 +730,7 @@ describe('the v26.10 look of the page primitives', () => {
       const option = classes(screen.getByRole('radio', { name }))
       expect(option).toEqual(
         expect.arrayContaining([
-          'text-text-2',
+          'text-text-3',
           'hover:text-text',
           'active:text-text',
           'data-[state=on]:text-text',
@@ -831,7 +886,7 @@ describe('the v26.10 look of the page primitives', () => {
     )
   })
 
-  it('error state: a state page whose 48 px tile is red-tinted, a real title, Retry and the cause last', () => {
+  it('error state: a state page whose 56 px tile is red-tinted, a real title, Retry and the cause last', () => {
     render(
       <StateBlock state="error" onRetry={() => {}} requestId="01J8ZK4Q7M" />,
     )
@@ -841,10 +896,13 @@ describe('the v26.10 look of the page primitives', () => {
       expect.arrayContaining([
         'text-bad',
         'bg-bad-soft',
-        'size-12',
-        'rounded-[14px]',
+        'size-14',
+        'rounded-card',
       ]),
     )
+    // The tint is its fill: no grey line around it, and no tile under it.
+    expect(classes(icon)).toContain('border-transparent')
+    expect(classes(icon)).not.toContain('bg-tile')
     expect(alert.querySelector('[data-slot="notice"]')).toBeNull()
     expect(classes(screen.getByText('Something went wrong'))).toEqual(
       expect.arrayContaining(['text-[1.375rem]/7', 'font-extrabold']),
@@ -853,14 +911,14 @@ describe('the v26.10 look of the page primitives', () => {
     expect(alert.lastElementChild).toHaveTextContent('01J8ZK4Q7M')
   })
 
-  it('error state: in a panel, the same page made small, with a 40 px tile and the title at the heading step', () => {
+  it('error state: in a panel, the same page made small, with a 38 px tile and the title at the heading step', () => {
     render(<StateBlock state="error" size="panel" onRetry={() => {}} />)
     const alert = screen.getByRole('alert')
     expect(classes(alert)).toContain('py-8')
     expect(classes(alert)).not.toContain('pt-26')
     const icon = classes(alert.querySelector('[data-slot="state-icon"]')!)
-    expect(icon).toEqual(expect.arrayContaining(['text-bad', 'size-10']))
-    expect(icon).not.toContain('size-12')
+    expect(icon).toEqual(expect.arrayContaining(['text-bad', 'size-9.5']))
+    expect(icon).not.toContain('size-14')
     const title = classes(screen.getByText('Something went wrong'))
     expect(title).toEqual(
       expect.arrayContaining(['text-heading', 'font-extrabold']),
@@ -909,7 +967,7 @@ describe('the v26.10 look of the page primitives', () => {
       .getByText('A session reaches only its provider.')
       .closest('[data-slot="notice"]')!
     expect(classes(calm)).toEqual(
-      expect.arrayContaining(['rounded-card', 'text-caption', 'text-text-2']),
+      expect.arrayContaining(['rounded-tile', 'text-caption', 'text-text-2']),
     )
     expect(classes(calm).some((c) => /^border/.test(c))).toBe(false)
     expect(classes(calm).some((c) => c.startsWith('shadow-'))).toBe(false)
@@ -1001,7 +1059,7 @@ describe('the v26.10 look of the page primitives', () => {
       </StatGrid>,
     )
     const label = screen.getByText('Sessions')
-    // A2: a surface one step above the page with the card shadow and no outline.
+    // A surface one step above the page inside one line: the token's, never a border too.
     const strip = label.closest('[data-slot="figures"]')!
     expect(strip).toHaveClass(
       'rounded-card',
@@ -1189,17 +1247,25 @@ describe('the v26.10 look of the page primitives', () => {
     expect(classes(header)).not.toContain('border-b')
     // The header keeps its padding, so a header alone or over a flush table still has it;
     // the content right under a header drops its own top padding instead of doubling it.
-    expect(header).toHaveClass('p-4')
+    // 12 px above and below, 16 at the sides: where a table's cells start, so a title stands
+    // over its first column.
+    expect(header).toHaveClass('px-4', 'py-3')
     expect(screen.getByText('$41.20')).toHaveClass(
-      'p-4',
+      'px-4',
+      'py-3',
       '[[data-slot=card-header]+&]:pt-0',
+    )
+    // The title is a step under the page's own, and its sentence is quieter than both.
+    expect(screen.getByRole('heading', { name: 'Spend' })).toHaveClass(
+      'text-body-l',
+      'font-semibold',
     )
     expect(header.parentElement).toHaveAttribute('data-slot', 'card')
   })
 
-  // S9: the session tile of CONCEPT §3.2 is a card that is one link: it rises under the
-  // pointer, settles when pressed, and wears the focus ring while its link has focus.
-  it('Card: an interactive card rises on hover, settles when pressed and shows focus on itself', () => {
+  // The session tile of CONCEPT §3.2 is a card that is one link: its line darkens under
+  // the pointer, it never lifts, and it wears the focus ring while its link has focus.
+  it('Card: an interactive card darkens its line on hover, never lifts, and shows focus on itself', () => {
     render(
       <>
         <Card interactive aria-label="Refactor cart totals">
@@ -1219,10 +1285,10 @@ describe('the v26.10 look of the page primitives', () => {
       'relative',
       'transition-shadow',
       'duration-fast',
-      'hover:shadow-[var(--shadow-raised)]',
-      'active:shadow-[var(--shadow-card)]',
+      'hover:shadow-[0_0_0_1px_color-mix(in_srgb,var(--line-strong),var(--text)_12%)]',
       'focus-within-ring',
     )
+    expect(classes(tile).filter((k) => /shadow-raised/.test(k))).toEqual([])
     // At rest it is the card it always was.
     expect(tile).toHaveClass(
       'rounded-card',
@@ -1231,7 +1297,87 @@ describe('the v26.10 look of the page primitives', () => {
     )
     const spend = screen.getByLabelText('Spend')
     expect(spend).not.toHaveAttribute('data-interactive')
-    expect(classes(spend)).not.toContain('hover:shadow-[var(--shadow-raised)]')
+    expect(classes(spend).filter((k) => k.startsWith('hover:'))).toEqual([])
+  })
+
+  // A card that waits for a person, or that failed, says it with its line. It is the card's one
+  // line in another color, in the same place, so the card keeps the size of its neighbors.
+  it('Card: a tone draws the one line in its color, in place of the neutral one, and hover leaves it', () => {
+    render(
+      <>
+        <Card tone="warn" interactive aria-label="Waits">
+          a
+        </Card>
+        <Card tone="bad" aria-label="Failed">
+          b
+        </Card>
+        <Card tone="ok" aria-label="Passed">
+          c
+        </Card>
+      </>,
+    )
+    for (const [name, color] of [
+      ['Waits', 'warn'],
+      ['Failed', 'bad'],
+      ['Passed', 'ok'],
+    ]) {
+      const c = classes(screen.getByLabelText(name))
+      expect(
+        c.filter((k) => /shadow-\[/.test(k)),
+        name,
+      ).toEqual([
+        `shadow-[0_0_0_1px_color-mix(in_srgb,var(--${color})_60%,transparent)]`,
+      ])
+      // Forced colors remove shadows and paint a transparent border: the line is still there.
+      expect(c, name).toEqual(
+        expect.arrayContaining(['border', 'border-transparent']),
+      )
+    }
+  })
+
+  // The square a mark or an icon stands in. Three sizes and no fourth: a row, the head of a
+  // card, an empty page.
+  it('Tile: 28 px in a row, 38 at the head of a card, 56 on an empty page, one line on the tile fill', () => {
+    const { container } = render(
+      <>
+        <Tile size="row">
+          <svg />
+        </Tile>
+        <Tile>
+          <svg />
+        </Tile>
+        <Tile size="page">
+          <svg />
+        </Tile>
+      </>,
+    )
+    const tiles = [...container.querySelectorAll('[data-slot="tile"]')]
+    expect(tiles).toHaveLength(3)
+    const [row, card, page] = tiles.map(classes)
+    expect(row).toEqual(
+      expect.arrayContaining([
+        'size-7',
+        'rounded-[8px]',
+        '[&_svg]:size-[15px]',
+      ]),
+    )
+    expect(card).toEqual(
+      expect.arrayContaining(['size-9.5', 'rounded-tile', '[&_svg]:size-4.5']),
+    )
+    expect(page).toEqual(
+      expect.arrayContaining(['size-14', 'rounded-card', '[&_svg]:size-6.5']),
+    )
+    for (const [i, tile] of tiles.entries()) {
+      // A border, not a shadow: forced colors keep it, so the square is still there.
+      expect(tile, `${i}`).toHaveClass(
+        'border',
+        'border-line',
+        'bg-tile',
+        'text-text-2',
+      )
+      // The words beside it name it.
+      expect(tile, `${i}`).toHaveAttribute('aria-hidden', 'true')
+    }
   })
 
   it('Meter: a 6 px fill on a 2 px rail anyone can see, amber where the caller says so', () => {
@@ -1296,11 +1442,11 @@ describe('the v26.10 look of the page primitives', () => {
     expect(plain.firstElementChild).toHaveClass('bg-bad')
   })
 
-  it('ForbiddenState: calm, a shield in the third tone and never the failure color', () => {
+  it('ForbiddenState: calm, a lock in the quiet tile and never the failure color', () => {
     render(<ForbiddenState />)
     const status = screen.getByRole('status')
     expect(status.innerHTML).not.toMatch(/\b(bg|text|border)-(bad|danger)/)
-    expect(status.querySelector('[data-slot="state-icon"]')).not.toBeNull()
+    expect(status.querySelector('[data-slot="state-tile"] svg')).not.toBeNull()
   })
 
   it('Skeleton and Kbd: the selection fill, and the keycap a soft key', () => {

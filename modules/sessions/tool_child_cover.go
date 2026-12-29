@@ -8,13 +8,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 
+	"github.com/olivaresai/olivares/core/driverfacts"
+	coreegress "github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/modules/sessions/accounthome"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // ToolChildOwner says on whose behalf a child outside the sessions runner runs a tool.
@@ -90,6 +96,123 @@ func ConfinedToolCommandInDomain(ctx context.Context, owner ToolChildOwner, what
 	}
 	state.Reason = joinReasons(state.Reason, reason)
 	return cmd, state, release, nil
+}
+
+// ToolChildNetwork is the network of its own a tool child runs in (WallToolChild): the
+// organization's network, never this server's loopback, addresses, metadata services or Unix
+// sockets, as a session's. A nil one is a child that keeps this server's network.
+type ToolChildNetwork struct {
+	ready   func() error
+	release func()
+	preview string
+}
+
+// Ready waits, after the child was started, until its network stands. On an error the child has not
+// run its tool, and its caller ends it.
+func (n *ToolChildNetwork) Ready() error {
+	if n == nil {
+		return nil
+	}
+	return toolNetworkErr(n.ready())
+}
+
+// toolNetworkErr is err, why a tool child has no network of its own, as the refusal of that child.
+func toolNetworkErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: a network of its own could not be set up: %w", ErrToolChildNotWalled, err)
+}
+
+// Release ends the network. The caller calls it on a start error or once the child has exited.
+func (n *ToolChildNetwork) Release() {
+	if n != nil {
+		n.release()
+	}
+}
+
+// Dial connects to address, a loopback host:port of the child's own network, which nothing else on
+// this server reaches: where a tool's login waits for its callback.
+func (n *ToolChildNetwork) Dial(ctx context.Context, address string) (net.Conn, error) {
+	if n == nil {
+		return nil, errors.New("this child keeps the server's network")
+	}
+	return egress.DialPreview(ctx, n.preview, address)
+}
+
+// WallToolChild puts cmd, a command ConfinedToolCommand built with its environment set, in a network
+// of its own. A session can write the home such a child reads, so what it left in the tool's
+// configuration must reach from here no more than it reaches from the session. The child goes out
+// through the proxy its environment names for this server (HTTPS_PROXY and the like), which the
+// engine dials for it.
+//
+// A host that gives no user and network namespaces refuses the child (ErrToolChildNotWalled) on a
+// server of two or more people, and on a server of one person keeps it on the server's network, as
+// every other cover of these children does; the engine's log says so. A command that does not start
+// through the confinement helper is left as it is: ConfinedToolCommand gives one only where this
+// host cannot confine at all, and has already refused it for two or more people.
+func WallToolChild(ctx context.Context, what string, cmd *exec.Cmd) (*ToolChildNetwork, error) {
+	if len(cmd.Args) < 3 || cmd.Args[1] != confine.HelperArg {
+		return nil, nil
+	}
+	if missing := hostBoundaryMissing(); missing != "" {
+		if !onePersonServer(ctx) {
+			return nil, fmt.Errorf("%w: this server cannot keep %s off its own network (this host does not give the engine %s), and it has more than one person; run olivares doctor (session-confinement)%s", ErrToolChildNotWalled, what, missing, toAllow(errors.New(missing)))
+		}
+		noteToolOnServerNetwork(what, missing)
+		return nil, nil
+	}
+	ready, release, preview, err := egress.Wrap(ctx, cmd, toolReadPolicy(cmd.Env))
+	if err != nil {
+		return nil, toolNetworkErr(err)
+	}
+	return &ToolChildNetwork{ready: ready, release: release, preview: preview}, nil
+}
+
+// toolReadPolicy is the network of a tool that reads an account's state or signs it in: held to no
+// host, as a session of a tool that lists none, from a namespace of its own. env names the proxy
+// this server goes out through, if any.
+func toolReadPolicy(env []string) egress.Policy {
+	return egress.Policy{Open: true, Upstream: coreegress.UpstreamFromEnv(env)}
+}
+
+// toolReadNetwork is toolReadPolicy for a read the sessions runner starts (a tool's model list, the
+// sign-in it needs). It is nil only on a server of one person whose host gives no namespaces
+// (WallToolChild's rule); a server of more people keeps the policy, and the runner refuses the read
+// with what its host lacks.
+func toolReadNetwork(ctx context.Context, what string) *egress.Policy {
+	if onePersonServer(ctx) {
+		if missing := hostBoundaryMissing(); missing != "" {
+			noteToolOnServerNetwork(what, missing)
+			return nil
+		}
+	}
+	policy := toolReadPolicy(serverProxyEnv())
+	return &policy
+}
+
+// serverProxyEnv is the proxy this server goes out through, from the engine's own environment, less
+// a variable the engine reads as a secret: that one is the engine's, not its host's way out.
+func serverProxyEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if proxy, _ := driverfacts.NetworkEnv(name); proxy && !engineSecretEnvName(name) &&
+			!engineSecretEnvName(strings.ToUpper(name)) && !engineSecretEnvName(strings.ToLower(name)) {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
+// toolsOnServerNetwork is what was already logged by noteToolOnServerNetwork.
+var toolsOnServerNetwork sync.Map
+
+// noteToolOnServerNetwork says once, per kind of child, that it keeps this server's network.
+func noteToolOnServerNetwork(what, missing string) {
+	if _, said := toolsOnServerNetwork.LoadOrStore(what, true); !said {
+		slog.Warn("sessions: "+what+" runs on this server's own network, because this host gives it none of its own; run olivares doctor (session-confinement)", "missing", missing)
+	}
 }
 
 // toolChildCommand builds the confined command of ConfinedToolCommand; a test replaces it to

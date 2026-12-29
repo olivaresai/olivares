@@ -20,6 +20,11 @@ vi.mock('@/features/extensions', () => ({
   PANEL_EXTENSIONS: {},
   FEATURE_EXTENSIONS: [],
 }))
+// The boxes other folders add are read in their own tests; here only the page's own are drawn.
+vi.mock('./overview-figures', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./overview-figures')>()),
+  OVERVIEW_BOXES: [],
+}))
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => null,
   useRouterState: () => '',
@@ -152,14 +157,14 @@ describe("a member's home (J6: sees only theirs)", () => {
     )
   })
 
-  it('shows no figures of the day: no cost, no glance strip', async () => {
+  it('says no cost of the day', async () => {
     memberEstate()
     const gets = vi.spyOn(http, 'get')
     renderIntel(<HomeView />)
     await screen.findByRole('region', { name: 'Your folders' })
     expect(await screen.findByText('Payment reminders')).toBeInTheDocument()
     expect(
-      screen.queryByRole('navigation', { name: 'Sessions at a glance' }),
+      document.querySelector('[data-testid="home-day"] [data-fact="cost"]'),
     ).toBeNull()
     expect(screen.queryByText(/\$1\.42/)).toBeNull()
     expect(gets.mock.calls.map(([path]) => path)).not.toContain(

@@ -54,6 +54,12 @@ type LineFunc func(line []byte) error
 // mode it blocks until ctx is done — returning ctx.Err() — or until fn returns an
 // error, polling for appended data and re-opening the path on rotation or
 // truncation. The file is opened read-only and is never modified.
+//
+// After a rename, Tail leaves the old file only when a whole poll interval passed with
+// nothing new in it, so the lines a writer adds before it takes the new file are read.
+// Two things cannot be seen from the path: a second rename before Tail left the first
+// file (the file in between is not read), and a truncated file that is already longer
+// than what was read of it (its first part is not read).
 func Tail(ctx context.Context, path string, opts Options, fn LineFunc) error {
 	if opts.PollInterval <= 0 {
 		opts.PollInterval = DefaultPollInterval
@@ -68,6 +74,8 @@ func Tail(ctx context.Context, path string, opts Options, fn LineFunc) error {
 	var (
 		offset  int64  // bytes consumed from the current file
 		pending []byte // incomplete trailing line, awaiting its newline
+		hole    bool   // truncated, and no byte of the new content seen yet
+		leaving bool   // renamed, and nothing new in the old file since that was seen
 	)
 
 	// deliver splits buf into complete lines, calls fn for each non-blank line,
@@ -104,15 +112,23 @@ func Tail(ctx context.Context, path string, opts Options, fn LineFunc) error {
 		case size < offset:
 			// Truncated in place (copytruncate) — restart from the beginning of
 			// the same fd. Any held partial line is from the old content; drop it.
-			offset, pending = 0, nil
+			offset, pending, hole = 0, nil, true
 			continue
 
 		case size > offset:
+			leaving = false
 			buf := make([]byte, min(size-offset, readChunk))
 			n, rerr := f.ReadAt(buf, offset)
 			if n > 0 {
 				offset += int64(n)
-				rest, derr := deliver(append(pending, buf[:n]...))
+				chunk := buf[:n]
+				if hole {
+					// A writer that keeps its own position goes on where it was, and the
+					// file then starts with NUL bytes. They are not part of its next line.
+					chunk = bytes.TrimLeft(chunk, "\x00")
+					hole = len(chunk) == 0
+				}
+				rest, derr := deliver(append(pending, chunk...))
 				if derr != nil {
 					return derr
 				}
@@ -138,25 +154,22 @@ func Tail(ctx context.Context, path string, opts Options, fn LineFunc) error {
 		// Follow mode: detect rotation (a different file now lives at path), then
 		// wait before polling again.
 		rotated, rerr := rotatedAway(path, fi)
-		if rerr == nil && rotated {
-			if len(pending) > 0 {
-				if err := emitFinal(pending, fn); err != nil {
+		rotated = rotated && rerr == nil
+		if rotated && leaving {
+			// A new file that cannot be opened yet is tried again at the next poll; the
+			// old one and its held line stay as they are until then.
+			if nf, oerr := os.Open(path); oerr == nil {
+				_ = f.Close()
+				f = nf
+				last := pending
+				offset, pending, hole, leaving = 0, nil, false, false
+				if err := emitFinal(last, fn); err != nil {
 					return err
-				}
-			}
-			nf, oerr := os.Open(path)
-			if oerr != nil {
-				// New file not readable yet; try again next poll on the old fd.
-				if werr := wait(ctx, opts.PollInterval); werr != nil {
-					return werr
 				}
 				continue
 			}
-			_ = f.Close()
-			f = nf
-			offset, pending = 0, nil
-			continue
 		}
+		leaving = rotated
 		if err := wait(ctx, opts.PollInterval); err != nil {
 			return err
 		}

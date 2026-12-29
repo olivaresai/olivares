@@ -14,8 +14,8 @@ por sí sola acceso a las APIs enterprise.
 
 Esta página es la vía del **conector y del hook PEP**. Para instalar o verificar la
 CLI oficial, registrar un recibo de sondeo y lanzar o detener una sesión gobernada,
-use [Instalar la CLI de Codex](/how-to/install-codex-cli/). La vía de operación es
-[Operar una sesión de proveedor](/how-to/operate-provider-sessions/)
+use [Instalar la CLI de Codex](/es/how-to/install-codex-cli/). La vía de operación es
+[Operar una sesión de proveedor](/es/how-to/operate-provider-sessions/)
 (`OLIVARES_SESSION_RUNTIME_CODEX_BIN` como selección explícita; si no está definido, la instalación
 gestionada verificada más reciente y después `codex` en el `PATH` del motor,
 más un perfil de proveedor).
@@ -35,7 +35,7 @@ más un perfil de proveedor).
   `127.0.0.1:8448`; no lo comparta con Claude o Grok porque cada agente interpreta una forma de
   respuesta distinta.
 
-1. Entre en **Administration** (`/console`) y abra **Connectors**.
+1. Entre en **Administración** (`/console`) y abra **Conectores**.
 2. Añada una fuente de tipo `codex`, un nombre estable, el tenant y un intervalo por lotes. Un
    valor de `300` segundos es un punto de partida razonable para un piloto; ajuste la frecuencia
    al presupuesto de las APIs y al objetivo de frescura.
@@ -46,8 +46,8 @@ más un perfil de proveedor).
 También se puede añadir `codex` sin credencial para inventario local del catálogo. Ese modo no
 consulta Analytics, Compliance, Audit Logs ni Costs y `Gather` no emite observaciones remotas.
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="Configura quién entra y qué puede administrar: alta de usuarios, conexión de SSO y gestión de workspaces y grupos de agentes.">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="Configura quién entra y qué puede administrar: alta de usuarios, conexión de SSO y gestión de workspaces y grupos de agentes.">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="La pestaña de conectores: los conectores de Claude Code, Codex y Grok Build, cada uno con su modo y su estado, sobre la lista de conectores compatibles.">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="La pestaña de conectores: los conectores de Claude Code, Codex y Grok Build, cada uno con su modo y su estado, sobre la lista de conectores compatibles.">
 
 ## Configurar Codex
 
@@ -194,8 +194,8 @@ no los incruste en `hooks.json`.
 Sin confianza, Codex puede omitir un hook sin evento ni aviso: una instalación silenciosa no es
 evidencia de enforcement.
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="Se requiere reautenticación reforzada: AAL3 (hardware, resistente al phishing)">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="El diálogo para editar un conector: cambiar un conector requiere una passkey o una llave de seguridad.">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="El diálogo para editar un conector: cambiar un conector requiere una passkey o una llave de seguridad.">
 
 ## Uso por CLI
 
@@ -229,7 +229,7 @@ vía recomendada para cambios en vivo.
 
 ### Prueba de conectividad y su límite
 
-La medición reproducible del 30 de agosto de 2026 en el host de capturas registró este resultado:
+El comando y su resultado, medidos el 30 de agosto de 2026 en un servidor de prueba:
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -283,22 +283,21 @@ en un host donde el hook esté marcado como confiable.
 
 | Dónde | Qué se ve | Condición para que aparezca |
 |---|---|---|
-| **Administration > Connectors** (`/console`) | Fuente, modo, frecuencia, configuración no secreta y acciones Test/Save/Reload. | El alta persistida aparece de inmediato; los datos no. |
-| **Health > Connectors** (`/health`) | Estado del conector, mensaje, tendencia y última actividad. | Tras recargar el roster. |
-| **Observability > Ingestion** (`/observability`) | Contadores por `olivares.codex`, tipos de observación y primera/última recepción. | Después de que `Gather` emita datos. Son contadores globales desde el arranque y se reinician. |
-| **Budgets** (`/stored-budgets`) | Consumo frente a cada límite de presupuesto guardado, calculado a partir del uso estimado de Analytics y, si se habilita, del coste diario facturado. | Credencial válida, `workspace_id` y APIs autorizadas; `costs` requiere su opt-in. |
-| **Security** (`/security`) | Hallazgos de adopción, superficies enterprise no disponibles y análisis estructural opt-in de Compliance. | Después de una recogida; los 403/404 de superficies enterprise se materializan como postura, no como éxito. |
-| **Sessions** (`/sessions`) | Sesiones y timeline con acción, modelo, identidad, coste y postura. | Procede del hook gobernado. La fuente batch por sí sola no crea la sesión en vivo. |
-| **Audit** (`/audit`) | Evidencia de actividad importada y decisiones del PEP ancladas en el ledger. | Una vez recibidos logs o decisiones atribuibles. |
+| **Administración > Conectores** (`/console`) | Fuente, modo, frecuencia, configuración no secreta y acciones Test/Save/Reload. | El alta persistida aparece de inmediato; los datos no. |
+| **Salud > Conectores** (`/health`) | Estado del conector, mensaje, tendencia y última actividad. | Tras recargar el roster. |
+| **Observabilidad > Salud de ingesta** (`/observability`) | Contadores por `olivares.codex`, tipos de observación y primera/última recepción. | Después de que `Gather` emita datos. Son contadores globales desde el arranque y se reinician. |
+| **Presupuestos** (`/stored-budgets`) | Consumo frente a cada límite de presupuesto guardado, calculado a partir del uso estimado de Analytics y, si se habilita, del coste diario facturado. | Credencial válida, `workspace_id` y APIs autorizadas; `costs` requiere su opt-in. |
+| **Seguridad** (`/security`) | Hallazgos de adopción, superficies enterprise no disponibles y análisis estructural opt-in de Compliance. | Después de una recogida; los 403/404 de superficies enterprise se materializan como postura, no como éxito. |
+| **Sesiones** (`/sessions`) | Sesiones y timeline con acción, modelo, identidad, coste y postura. | Procede del hook gobernado. La fuente batch por sí sola no crea la sesión en vivo. |
+| **Registro de auditoría** (`/audit`) | Evidencia de actividad importada y decisiones del PEP ancladas en el ledger. | Una vez recibidos logs o decisiones atribuibles. |
 
 No use el catálogo offline como prueba de que el panel de modelos contiene inventario remoto: el
-conector ofrece un catálogo al runtime, pero en este árbol no hay un consumidor de módulo que lo
-publique en esa pantalla.
+conector ofrece un catálogo al runtime, pero ningún módulo lo muestra en esa pantalla.
 
-<img class="light:sl-hidden" src="/console/health-dark.png" alt="Liveness, fiabilidad y dependencias de tu infraestructura, derivado de la actividad observada y del barrido de inactividad, nunca sondeando la infraestructura.">
-<img class="dark:sl-hidden" src="/console/health-light.png" alt="Liveness, fiabilidad y dependencias de tu infraestructura, derivado de la actividad observada y del barrido de inactividad, nunca sondeando la infraestructura.">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="Hallazgos de guardrail, la postura de enforcement, la cola de anomalías y el forense de incidentes con evidencias cuya manipulación puede detectarse. El plano es detective por defecto. Registra, no bloquea por su cuenta salvo que el enforcement esté habilitado y gobernado.">
+<img class="light:sl-hidden" src="/console/health-dark.png" alt="Salud: cuántos agentes están bien, degradados o caídos, y el estado de cada uno.">
+<img class="dark:sl-hidden" src="/console/health-light.png" alt="Salud: cuántos agentes están bien, degradados o caídos, y el estado de cada uno.">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Seguridad: lo que limita cada sesión, las paradas activas y las comprobaciones mientras trabajan los agentes.">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Seguridad: lo que limita cada sesión, las paradas activas y las comprobaciones mientras trabajan los agentes.">
 
 ## Uso profesional
 

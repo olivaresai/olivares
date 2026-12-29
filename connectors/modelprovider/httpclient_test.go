@@ -5,6 +5,11 @@ package modelprovider
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -13,6 +18,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 )
 
 // stubDoer is a test transport: it records the last request it saw and returns a
@@ -235,5 +243,73 @@ func TestNewClientHardensTransportAndRefusesCrossOriginRedirect(t *testing.T) {
 	}
 	if injected.Timeout != 0 || injected.CheckRedirect != nil || injected.Transport != nil {
 		t.Fatal("caller's injected *http.Client was mutated")
+	}
+}
+
+// ownDoer is a doer that is no *http.Client, as the one that signs a request for AWS.
+type ownDoer func(*http.Request) (*http.Response, error)
+
+func (d ownDoer) Do(req *http.Request) (*http.Response, error) { return d(req) }
+
+// A provider is never sent a private key, whichever client the connector was given: one that has
+// its own timeout, transport and redirect policy needs nothing else from NewClient.
+func TestClientRefusesAPrivateKeyWhicheverDoerItHas(t *testing.T) {
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(ec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := base64.StdEncoding.EncodeToString(der)
+
+	var received atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	transport := &http.Transport{DisableKeepAlives: true}
+	complete := &http.Client{Timeout: 5 * time.Second, Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	ctx := context.Background()
+	for name, doer := range map[string]Doer{
+		"none":                     nil,
+		"a complete client":        complete,
+		"a client with no timeout": &http.Client{Transport: transport},
+		"a doer of its own":        ownDoer(complete.Do),
+	} {
+		for _, scheme := range []AuthScheme{AuthBearer, AuthAnthropicKey, AuthGoogleKey, AuthFalKey} {
+			reads, answers := NewClient(server.URL, doer, scheme, key, nil), NewInferenceClient(server.URL, doer, scheme, key, nil)
+			for call, do := range map[string]func() error{
+				"GetJSON":  func() error { return reads.GetJSON(ctx, "/models", nil, nil) },
+				"GetText":  func() error { _, err := reads.GetText(ctx, "/metrics", nil); return err },
+				"PostJSON": func() error { return answers.PostJSON(ctx, "/messages", struct{}{}, nil, nil) },
+				"PostStream": func() error {
+					stream, err := answers.PostStream(ctx, "/messages", struct{}{}, nil)
+					if stream != nil {
+						_ = stream.Close()
+					}
+					return err
+				},
+				"GetBytes": func() error { _, err := answers.GetBytes(ctx, server.URL+"/results", nil); return err },
+			} {
+				if err := do(); !errors.Is(err, keyguard.ErrPrivateKey) || strings.Contains(err.Error(), key[:16]) {
+					t.Errorf("%s, %s: %s with a key as its credential = %v; want it refused, saying nothing of the key", name, scheme, call, err)
+				}
+			}
+		}
+		if received.Load() != 0 {
+			t.Fatalf("%s: the provider received %d requests that carry the key", name, received.Load())
+		}
+		if err := NewClient(server.URL, doer, AuthBearer, "sk-token", nil).GetJSON(ctx, "/models", nil, nil); err != nil {
+			t.Errorf("%s: a token = %v; want it sent", name, err)
+		}
+		received.Store(0)
+	}
+	if complete.Transport != transport {
+		t.Error("the caller's own client was changed")
 	}
 }

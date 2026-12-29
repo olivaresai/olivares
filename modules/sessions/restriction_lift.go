@@ -210,6 +210,16 @@ func restrictionAdmin(mc api.ModuleContext) error {
 	return nil
 }
 
+// restrictionLifter refuses whoever may not lift a stored restriction: everyone restrictionAdmin
+// refuses, and a session. A session acts with its person's rights, an administrator's included,
+// but what the organization closed is a person's to open.
+func restrictionLifter(mc api.ModuleContext) error {
+	if mc.Principal.SessionIdentity != "" {
+		return forbiddenErr("a person lifts a stored restriction, not a session")
+	}
+	return restrictionAdmin(mc)
+}
+
 // handleFolderRestriction says whether folders stay reached only through their grants below Olivares AI Engineer, and exactly which folders a lift would open, and to whom.
 func (m *Module) handleFolderRestriction(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	if err := restrictionAdmin(mc); err != nil {
@@ -240,10 +250,6 @@ func (m *Module) handleProviderRestriction(w http.ResponseWriter, r *http.Reques
 
 // handleLiftFolderRestriction lifts the stored folder restriction below Olivares AI Engineer for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
 func (m *Module) handleLiftFolderRestriction(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if err := refuseSessionFolderChange(mc); err != nil {
-		writeRunErr(w, r, err)
-		return
-	}
 	m.liftRestriction(w, r, mc, m.folderRestriction, func(ctx context.Context, meta map[string]any) (bool, error) {
 		lifter, ok := m.folderGuard.(FolderAccessLifter)
 		if !ok {
@@ -255,7 +261,7 @@ func (m *Module) handleLiftFolderRestriction(w http.ResponseWriter, r *http.Requ
 
 // handleLiftProviderRestriction lifts a legacy tenant-wide provider assignment row left from an earlier release, on explicit confirmation, and records it in the audit log under the administrator.
 func (m *Module) handleLiftProviderRestriction(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if err := restrictionAdmin(mc); err != nil {
+	if err := restrictionLifter(mc); err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
@@ -287,13 +293,13 @@ func (m *Module) handleLiftProviderRestriction(w http.ResponseWriter, r *http.Re
 	})
 }
 
-// liftRestriction is both lifts: the administrator, the confirmation, the edition, and what
+// liftRestriction is every lift: the administrator, the confirmation, the edition, and what
 // opens, measured right before the lift and recorded with it.
 func (m *Module) liftRestriction(w http.ResponseWriter, r *http.Request, mc api.ModuleContext,
 	view func(context.Context, api.ModuleContext) (restrictionView, error),
 	lift func(context.Context, map[string]any) (bool, error),
 ) {
-	if err := restrictionAdmin(mc); err != nil {
+	if err := restrictionLifter(mc); err != nil {
 		writeRunErr(w, r, err)
 		return
 	}

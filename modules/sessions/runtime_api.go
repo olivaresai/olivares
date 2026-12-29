@@ -316,8 +316,9 @@ func (m *Module) runtimeRoutes(reg api.RouteRegistrar) {
 	reg.HandleEntity("GET", "/runs/{ref}/activity", permRunOutput, outputEntity, m.handleRunActivity)
 	reg.HandleEntity("GET", "/runs/{ref}/activity/agents/{agent}", permRunOutput, outputEntity, m.handleRunAgentTranscript)
 	// What a conversation row opens to (session_activity_call.go): one call whole, its
-	// result a page at a time, and a subagent's records as conversation lines. Read-only.
+	// result a page at a time, and a subagent's records as conversation lines or live SSE stream. Read-only.
 	reg.HandleEntity("GET", "/runs/{ref}/activity/agents/{agent}/lines", permRunOutput, outputEntity, m.handleRunAgentLines)
+	reg.HandleEntity("GET", "/runs/{ref}/activity/agents/{agent}/stream", permRunOutput, outputEntity, m.handleRunAgentStream)
 	reg.HandleEntity("GET", "/runs/{ref}/activity/calls/{call}", permRunOutput, outputEntity, m.handleRunActivityCall)
 	// The messages of the session, from the same transcript (session_messages.go): its
 	// index, its search and a time anchor, in pages. Read-only.
@@ -363,6 +364,8 @@ func (m *Module) runtimeRoutes(reg api.RouteRegistrar) {
 	// Rebinds a stopped session to another profile of its tool, carrying the tool's
 	// own conversation state (session_move.go). It starts nothing.
 	reg.HandleEntity("POST", "/runs/{ref}/move", permRunWrite, runEntity, m.handleMoveRun)
+	// Hot mid-session model, effort and provider switch with dry_run preview (runtime_switch.go).
+	reg.HandleEntity("POST", "/runs/{ref}/switch", permRunWrite, runEntity, m.handleSwitchRun)
 	// The caller's own pins (run_pin.go): a pinned session stays first in THIS
 	// person's list, on the server, following them across browsers and devices.
 	// READ permission on purpose — a pin is interface state, not a session
@@ -786,8 +789,26 @@ func (m *Module) handleListRuns(w http.ResponseWriter, r *http.Request, mc api.M
 	// as running, and deriveRunState tells them apart from the last activity and from
 	// the live handle's wait for input, which is memory no predicate can see. The
 	// store narrows to stored running and deriveRunState, the one rule, decides.
+	// Optional rail/scope and oversight audit-mode filters.
+	// own_only=true or scope=mine restricts GET /runs to the caller's own sessions even for
+	// administrators under Business oversight, avoiding passive oversight ledger bloat.
+	forceOwnOnly, auditMode, listFilterErr := parseRunListScopeParams(r.URL.Query())
+	if listFilterErr != nil {
+		writeRunErr(w, r, listFilterErr)
+		return
+	}
 	// The caller's own runs, before every other narrowing and the store read.
-	own, ownOnly := m.sessionsListed(auth.WithAuthorizationRecording(r.Context(), nil), mc)
+	var own model.Filter
+	var ownOnly bool
+	if forceOwnOnly {
+		if mc.Principal.UserID.IsZero() && !tokenOwnsRuns(mc.Principal) {
+			writeJSON(w, http.StatusOK, listResponse[runDTO]{Items: []runDTO{}})
+			return
+		}
+		own, ownOnly = ownRunsOf(mc.Principal), true
+	} else {
+		own, ownOnly = m.sessionsListed(auth.WithAuthorizationRecording(r.Context(), nil), mc)
+	}
 	if ownOnly {
 		q.Filters = append(q.Filters, storeFilters(own)...)
 	}
@@ -970,7 +991,7 @@ func (m *Module) handleListRuns(w http.ResponseWriter, r *http.Request, mc api.M
 			decorateRunPin(&dto, rec, pins)
 			decorateRunMark(&dto, rec, marks)
 			dto.WorkLeaseState = runWorkLeaseState(r.Context(), sc, rec)
-			if (dto.State == stateStopped && (endedByTheEngine(dto.Reason) || dto.ResumeApprovalRef != "")) || strings.Contains(dto.Reason, approvalCutDetail) {
+			if (dto.State == stateStopped && (endedByTheEngine(dto.Reason) || dto.ResumeApprovalRef != "" || isBootHibernatedCut(dto.Reason))) || strings.Contains(dto.Reason, approvalCutDetail) {
 				if lt, ltErr := lastRunTurn(r.Context(), sc, dto.RunRef); ltErr == nil {
 					dto.LastTurn = lt
 				}
@@ -992,12 +1013,42 @@ func (m *Module) handleListRuns(w http.ResponseWriter, r *http.Request, mc api.M
 	// A page that shows an overseer runs other people started is in the record before it is
 	// served (run_oversight_record.go); only oversight lists another person's run here.
 	if !ownOnly {
-		if err := recordRunListOversight(r.Context(), mc, shown); err != nil {
+		if err := m.recordRunListOversightMode(r.Context(), mc, shown, "GET /runs", auditMode); err != nil {
 			writeStoreError(w, r, err)
 			return
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func parseRunListScopeParams(q interface{ Get(string) string }) (forceOwnOnly bool, auditMode string, err error) {
+	rawOwn := strings.ToLower(strings.TrimSpace(q.Get("own_only")))
+	switch rawOwn {
+	case "", "false", "0":
+	case "true", "1":
+		forceOwnOnly = true
+	default:
+		return false, "", badRequest("own_only must be true or false")
+	}
+	rawScope := strings.ToLower(strings.TrimSpace(q.Get("scope")))
+	switch rawScope {
+	case "":
+	case "mine":
+		forceOwnOnly = true
+	case "org", "organization":
+		if rawOwn == "true" || rawOwn == "1" {
+			return false, "", badRequest("own_only=true cannot be combined with scope=org")
+		}
+	default:
+		return false, "", badRequest("scope must be mine or org")
+	}
+	auditMode = strings.ToLower(strings.TrimSpace(q.Get("audit")))
+	switch auditMode {
+	case "", "open", "poll":
+	default:
+		return false, "", badRequest("audit must be open or poll")
+	}
+	return forceOwnOnly, auditMode, nil
 }
 
 func (m *Module) handleGetRun(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
@@ -1137,8 +1188,29 @@ func (m *Module) handleRunInput(w http.ResponseWriter, r *http.Request, mc api.M
 		}
 		r = r.WithContext(withRunCommand(r.Context(), command))
 	}
+	m.adoptQueued(r.Context(), mc.Tenant, ref, mc.Principal)
+	var woke bool
+	if body.WorkLeaseFence == nil {
+		actor, actorKind := controlActor(r.Context(), mc.Principal)
+		cred, _ := auth.QueuedCredentialFrom(mc.Principal)
+		cred = m.bindResumeCredential(r.Context(), ref, cred)
+		principalRef, hasPrincipalRef := mc.Principal.Ref()
+		r = r.WithContext(withWakeCaller(r.Context(), wakeCaller{
+			actor:           actor,
+			actorKind:       actorKind,
+			agentIdentity:   mc.Principal.AgentIdentity,
+			asks:            m.callerQuestions(r.Context(), mc),
+			credential:      cred,
+			principalRef:    principalRef,
+			hasPrincipalRef: hasPrincipalRef,
+			rawText:         body.Text,
+			attachments:     body.Attachments,
+			commandID:       commandID,
+			woke:            &woke,
+		}))
+	}
 	if len(body.Attachments) > 0 {
-		m.handleRunInputWithImages(w, r, mc, ref, body)
+		m.handleRunInputWithImages(w, r, mc, ref, body, &woke)
 		return
 	}
 	// `text` is the input of a session driven by an OWNED provider protocol: the
@@ -1171,7 +1243,11 @@ func (m *Module) handleRunInput(w http.ResponseWriter, r *http.Request, mc api.M
 		}
 		m.auditReviewComment(r, mc, ref, body.ReviewComment)
 		m.titleFromFirstInput(r.Context(), mc, ref, body.Text)
-		writeJSON(w, http.StatusAccepted, inputReceipt(body.CommandID))
+		receipt := inputReceipt(body.CommandID)
+		if woke {
+			receipt["woke"] = true
+		}
+		writeJSON(w, http.StatusAccepted, receipt)
 		return
 	}
 	line := []byte(body.Line)
@@ -1194,7 +1270,11 @@ func (m *Module) handleRunInput(w http.ResponseWriter, r *http.Request, mc api.M
 	}
 	m.auditReviewComment(r, mc, ref, body.ReviewComment)
 	m.titleFromFirstInput(r.Context(), mc, ref, inputLineText(line))
-	writeJSON(w, http.StatusAccepted, inputReceipt(body.CommandID))
+	receipt := inputReceipt(body.CommandID)
+	if woke {
+		receipt["woke"] = true
+	}
+	writeJSON(w, http.StatusAccepted, receipt)
 }
 
 type actorOverrideKey struct{}
@@ -1322,11 +1402,25 @@ func (m *Module) handleResumeRun(w http.ResponseWriter, r *http.Request, mc api.
 		return
 	}
 	var body struct {
-		PermissionMode string `json:"permission_mode"`
-		AtReset        bool   `json:"at_reset"`
-		CancelReset    bool   `json:"cancel_reset"`
+		PermissionMode      string `json:"permission_mode"`
+		AtReset             bool   `json:"at_reset"`
+		CancelReset         bool   `json:"cancel_reset"`
+		ContinueCutApproval bool   `json:"continue_cut_approval"`
 	}
 	if !decodeOptionalJSONBody(w, r, &body) {
+		return
+	}
+	if body.ContinueCutApproval {
+		if body.PermissionMode != "" || body.AtReset || body.CancelReset {
+			writeJSON(w, http.StatusBadRequest, errorBody("continue_cut_approval cannot be combined with access or scheduling"))
+			return
+		}
+		dto, err := m.continueRestartCutApproval(r.Context(), mc, chi.URLParam(r, "ref"))
+		if err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto)
 		return
 	}
 	if body.PermissionMode != "" {
@@ -1399,6 +1493,7 @@ func (m *Module) handleResumeRun(w http.ResponseWriter, r *http.Request, mc api.
 			return
 		}
 	}
+	m.adoptQueued(r.Context(), mc.Tenant, ref, mc.Principal)
 	dto, err := m.resumeRunAsCaller(r.Context(), mc.Tenant, ref, mc.Principal.Actor(), mc.Principal.ActorKind(), mc.Principal.AgentIdentity, asks)
 	if err != nil {
 		writeRunErr(w, r, err)
@@ -1859,7 +1954,7 @@ func (m *Module) auditRunRead(r *http.Request, mc api.ModuleContext, ref, action
 // `text`, the images by the id the upload returned. It speaks to every run the same
 // way; the engine encodes it for the run's tool (a Claude user message with image
 // blocks, a Codex turn with image inputs) and refuses a tool that takes neither.
-func (m *Module) handleRunInputWithImages(w http.ResponseWriter, r *http.Request, mc api.ModuleContext, ref string, body inputRequest) {
+func (m *Module) handleRunInputWithImages(w http.ResponseWriter, r *http.Request, mc api.ModuleContext, ref string, body inputRequest, woke *bool) {
 	switch {
 	case body.Line != "" || len(body.Message) > 0:
 		writeJSON(w, http.StatusBadRequest, errorBody("send attachments with text, not with a raw line or message"))
@@ -1900,7 +1995,11 @@ func (m *Module) handleRunInputWithImages(w http.ResponseWriter, r *http.Request
 		return
 	}
 	m.titleFromFirstInput(r.Context(), mc, ref, body.Text)
-	writeJSON(w, http.StatusAccepted, inputReceipt(body.CommandID))
+	receipt := inputReceipt(body.CommandID)
+	if woke != nil && *woke {
+		receipt["woke"] = true
+	}
+	writeJSON(w, http.StatusAccepted, receipt)
 }
 
 func (m *Module) appendRunReadAudit(ctx context.Context, mc api.ModuleContext, ref, action string) error {
@@ -2057,6 +2156,22 @@ func logRunFault(r *http.Request, status int, err error) {
 func writeInputErr(w http.ResponseWriter, r *http.Request, err error, commandID string) {
 	if commandID != "" && errors.Is(err, errCommandDuplicate) {
 		writeJSON(w, http.StatusAccepted, inputReceipt(commandID))
+		return
+	}
+	var wakeApr *wakeApprovalRequiredErr
+	if errors.As(err, &wakeApr) {
+		receipt := map[string]any{
+			"accepted":            false,
+			"waking":              true,
+			"resume_approval_ref": wakeApr.approvalRef,
+			"approval_url":        approvalURL(wakeApr.approvalRef),
+			"stashed":             wakeApr.stashed,
+		}
+		if commandID != "" {
+			receipt["command_id"] = commandID
+		}
+		w.Header().Set("Location", approvalURL(wakeApr.approvalRef))
+		writeJSON(w, http.StatusAccepted, receipt)
 		return
 	}
 	writeRuntimeControlErr(w, r, err)

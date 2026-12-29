@@ -34,7 +34,13 @@ type runDTO struct {
 	// Title is a phrase cut from the first message (run_title.go), shown where the run has no
 	// name; it is never the name and never an address. toRunDTO leaves it empty: only
 	// showContent sets it, for a caller who may read the conversation it was cut from.
-	Title           string `json:"title,omitempty"`
+	Title string `json:"title,omitempty"`
+	// StatusLine, Phase, and StatusUpdatedAt are the active session's self-reported
+	// one-line status and phase, cleared at turn end. Like Title, toRunDTO leaves them
+	// empty and only showContent populates them for callers who may read conversation output.
+	StatusLine      string `json:"status_line,omitempty"`
+	Phase           string `json:"phase,omitempty"`
+	StatusUpdatedAt string `json:"status_updated_at,omitempty"`
 	Transport       string `json:"transport"`
 	PermissionMode  string `json:"permission_mode"`
 	Effort          string `json:"effort,omitempty"`
@@ -93,22 +99,29 @@ type runDTO struct {
 	GitRead string `json:"git_read,omitempty"`
 	// Credentials names the managed credentials this session was given a way to use
 	// (Business). Names only: no read of a run returns a secret.
-	Credentials     []string         `json:"credentials,omitempty"`
-	MaxDurationSecs int64            `json:"max_duration_secs,omitempty"`
-	Isolation       string           `json:"isolation"`
-	State           string           `json:"state"`
-	ProcessState    string           `json:"process_state"`
-	WorkScope       *runWorkScopeDTO `json:"work_scope,omitempty"`
-	ClaudeSessionID string           `json:"claude_session_id,omitempty"`
-	PID             *int64           `json:"pid,omitempty"` // the session's root process; on Linux the session guard, which holds TERM, INT, HUP and QUIT
-	CredentialID    string           `json:"credential_id,omitempty"`
-	ExitCode        *int64           `json:"exit_code,omitempty"`
-	Reason          string           `json:"reason,omitempty"`
-	LastEventSeq    int64            `json:"last_event_seq"`
-	CreatedAt       string           `json:"created_at,omitempty"`
-	StartedAt       string           `json:"started_at,omitempty"`
-	LastActivityAt  string           `json:"last_activity_at,omitempty"`
-	StoppedAt       string           `json:"stopped_at,omitempty"`
+	Credentials     []string `json:"credentials,omitempty"`
+	MaxDurationSecs int64    `json:"max_duration_secs,omitempty"`
+	Isolation       string   `json:"isolation"`
+	State           string   `json:"state"`
+	// Hibernated is true when the idle policy stopped this finished session to free
+	// host RAM and it can be woken in-place by sending a message or resuming it.
+	// State stays "stopped" for backwards compatibility with existing clients.
+	Hibernated bool `json:"hibernated,omitempty"`
+	// RestartCutApproval is true when a server restart closed a pending human approval
+	// on this session, so the console can offer 1-click continuation & re-request.
+	RestartCutApproval bool             `json:"restart_cut_approval,omitempty"`
+	ProcessState       string           `json:"process_state"`
+	WorkScope          *runWorkScopeDTO `json:"work_scope,omitempty"`
+	ClaudeSessionID    string           `json:"claude_session_id,omitempty"`
+	PID                *int64           `json:"pid,omitempty"` // the session's root process; on Linux the session guard, which holds TERM, INT, HUP and QUIT
+	CredentialID       string           `json:"credential_id,omitempty"`
+	ExitCode           *int64           `json:"exit_code,omitempty"`
+	Reason             string           `json:"reason,omitempty"`
+	LastEventSeq       int64            `json:"last_event_seq"`
+	CreatedAt          string           `json:"created_at,omitempty"`
+	StartedAt          string           `json:"started_at,omitempty"`
+	LastActivityAt     string           `json:"last_activity_at,omitempty"`
+	StoppedAt          string           `json:"stopped_at,omitempty"`
 	// ArchivedAt is when the session was archived (run_name_archive.go); absent when
 	// it is not. Every reader sees the same mark: lists are not narrowed by it.
 	ArchivedAt string `json:"archived_at,omitempty"`
@@ -300,6 +313,8 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 		MaxDurationSecs:        rec.Int(colTemplateCeiling),
 		Isolation:              rec.String(colIsolation),
 		State:                  m.deriveRunState(rec),
+		Hibernated:             isHibernatedRecord(rec),
+		RestartCutApproval:     restartCutApprovalPending(rec.String(colReason)),
 		ProcessState:           rec.String(colState),
 		WorkScope:              runWorkScope(rec),
 		ClaudeSessionID:        rec.String(colClaudeSessionID),

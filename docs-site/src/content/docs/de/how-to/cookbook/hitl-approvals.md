@@ -63,15 +63,22 @@ kein Lesen ist. Siehe [Sitzungsberechtigungen](/de/reference/permission-modes/).
 Eine Genehmigungsrichtlinie lässt eine Aktion in jeder Sitzung warten, egal welche Berechtigung die
 Sitzung hat:
 
-1. Öffnen Sie **Regeln > Berechtigungen > Richtlinien** und wählen Sie **Neue Genehmigungsschwelle**.
-2. Geben Sie einen Namen ein. Füllen Sie **Aktion abgleichen** und **Gegenstandsart abgleichen** nach
-   dieser Tabelle aus und lassen Sie **Erforderliche Genehmigungen** leer.
+1. Öffnen Sie **Regeln > Berechtigungen > Richtlinien** und wählen Sie **Neue Regel**. Wählen Sie
+   unter **Art** **Genehmigung**.
+2. Geben Sie einen Namen ein. Füllen Sie **Aktion abgleichen** und **Nur für Anfragen, die wirken auf**
+   nach dieser Tabelle aus und lassen Sie **Erforderliche Genehmigungen** leer.
 3. Wählen Sie **Richtlinie erstellen**. Sie gilt sofort, auch für offene Sitzungen.
 
-| Was wartet | Aktion abgleichen | Gegenstandsart abgleichen |
+| Was wartet | Aktion abgleichen | Nur für Anfragen, die wirken auf |
 |---|---|---|
 | Jeder Werkzeugaufruf von Claude Code, auch Lesen | `claude.tool.use` | `claude.tool` |
 | Jede Aktion, zu der ein anderes KI-Werkzeug den Server fragt | `sessions.provider.approval` | `session_run` |
+
+In Olivares AI Business öffnet **Neue Regel** den Editor für alle Regeln. Wählen Sie unter **Was** **Ein
+Werkzeug in einer Sitzung verwenden** und dann das KI-Werkzeug. Wählen Sie **Nur mit Genehmigung** und
+**Genehmigungsregel speichern**. Eine Regel für eine Abteilung oder Gruppe wird ausgeschaltet gespeichert:
+Ein anderer Administrator genehmigt, für wen sie gilt, und danach schalten Sie sie in der Liste der Regeln
+ein.
 
 Was eine Richtlinie erfasst, genehmigt ein Administrator. Starten Sie die Sitzungen, die diese
 Genehmigung brauchen, in einem gemeinsamen Ordner.

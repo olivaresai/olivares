@@ -52,8 +52,12 @@ func TestL4B2PrefixNeighborAndUnknown(t *testing.T) {
 		t.Fatalf("gpt-5.6-sol = %+v ok %v", p, ok)
 	}
 	terra, _, ok := pricingFor("gpt-5.6-terra")
-	if !ok || terra.InputPerMTokUSD != 2.50 || terra.OutputPerMTokUSD != 15 {
+	if !ok || terra.InputPerMTokUSD != 2 || terra.OutputPerMTokUSD != 12 {
 		t.Fatalf("gpt-5.6-terra = %+v ok %v", terra, ok)
+	}
+	luna, _, ok := pricingFor("gpt-5.6-luna")
+	if !ok || luna.InputPerMTokUSD != 0.20 || luna.OutputPerMTokUSD != 1.20 {
+		t.Fatalf("gpt-5.6-luna = %+v ok %v", luna, ok)
 	}
 	if _, _, ok := pricingFor("gpt-6-nope"); ok {
 		t.Fatal("unknown id resolved to a family row")

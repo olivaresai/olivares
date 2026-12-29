@@ -285,7 +285,6 @@
   "shell": {
     "more": "Більше",
     "searchCommands": "Пошук і команди",
-    "search": "Пошук",
     "searchGo": "Пошук, перехід…",
     "stopAll": "Зупинити все",
     "workspaceCount": "Робочі простори: {{count}}",
@@ -294,6 +293,10 @@
       "seeAll_few": "Показати всі {{count}} сесії",
       "seeAll_many": "Показати всі {{count}} сесій",
       "seeAll_other": "Показати всі {{count}} сесії",
+      "more_one": "ще {{count}}",
+      "more_few": "ще {{count}}",
+      "more_many": "ще {{count}}",
+      "more_other": "ще {{count}}",
       "groups": {
         "needsYou": "Потрібні ви",
         "working": "Виконується",

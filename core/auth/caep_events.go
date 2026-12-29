@@ -67,7 +67,11 @@ type CAEPEventEnvelope struct {
 	Action CAEPEventAction
 	// SubjectEmail is set when the SSF sub_id format is "email".
 	SubjectEmail string
-	// SubjectExternalID is set when the SSF sub_id format is "iss_sub" (the sub component).
+	// SubjectIssuer and SubjectExternalID are set when the SSF sub_id format is "iss_sub":
+	// the provider that names the person, and its subject for them. Together they are the
+	// link that the person signs in by (User.SsoSubject); the subject alone names nobody
+	// when more than one member carries it as their external id.
+	SubjectIssuer     string
 	SubjectExternalID string
 	// SubjectUserID is set when the SSF sub_id format is "opaque": either an internal
 	// user ID or — for session-revoked events — a session ID. Subject resolution

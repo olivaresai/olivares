@@ -3,8 +3,9 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // WHAT THE SESSION CHANGED, beside its conversation (TARGET §2, the Conductor concept): the
-// files in the session's folder that changed since it started, newest first, and the text of
-// one of them on click. The engine reads the folder without running anything in it
+// files in the session's folder that changed since it started, newest first, and the lines of
+// one of them under its row on click (file-in-place.tsx), or large, over the thread, to
+// compare side by side, comment on a line and stage one change at a time. The engine reads the folder without running anything in it
 // (modules/sessions/run_changes.go).
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ChevronDown, ChevronRight, FileDiff } from 'lucide-react'
@@ -12,6 +13,7 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
+import { Well } from '@/components/ui/well'
 import { PathText } from '@/components/ui/path-text'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
@@ -24,9 +26,10 @@ import {
   ReviewedMark,
   SessionBranchChanges,
   useFolderChanges,
+  useOpenFile,
   ViewDiffButton,
-  type CommentPlace,
 } from './session-branch-changes'
+import { FileInPlace, FileLines } from './file-in-place'
 import { CodeDiff } from '@/components/ui/code-diff'
 import { headUnavailable } from '@/features/shared/head-unavailable'
 import { OpenInEditor } from '@/features/shared/open-in-editor'
@@ -78,19 +81,12 @@ export function SessionChanges({
   const boundary = useAuthBoundary()
   const client = useQueryClient()
   const folderDiffKey = agentOpsKeys.runWorktreeDiff(activeTenant, run.run_ref)
-  const [open, setOpen] = useState<string | null>(null)
-  const [place, setPlace] = useState<CommentPlace>({
-    side: 'modified',
-    line: '',
-  })
-  // The opened file's hunks, each staged or unstaged on its own, are read when asked for.
-  const [hunksOpen, setHunksOpen] = useState(false)
+  const reading = useOpenFile()
+  const { open, place, setPlace } = reading
+  // The file whose hunks, each staged or unstaged on its own, are asked for in the large view.
+  const [hunksOf, setHunksOf] = useState<string | null>(null)
+  const hunksOpen = open !== null && hunksOf === open
   const hunksId = useId()
-  const openFile = (path: string | null) => {
-    setOpen(path)
-    setPlace({ side: 'modified', line: '' })
-    setHunksOpen(false)
-  }
   const [chosen, setScope] = useState('session')
   const working = run.state === 'running' || run.state === 'idle'
   const changes = useFolderChanges(run)
@@ -190,8 +186,7 @@ export function SessionChanges({
     setHandledRequest(openRequest)
     if (workingOffered) setScope('working')
     else if (scope === 'branch') setScope('session')
-    setOpen(openRequest.path)
-    setPlace({ side: 'modified', line: '' })
+    reading.enlarge(openRequest.path)
   }
   const turn =
     scope === 'latest'
@@ -340,7 +335,7 @@ export function SessionChanges({
       value={scope}
       onChange={(event) => {
         setScope(event.target.value)
-        openFile(null)
+        reading.close()
       }}
       className={`h-7 ${width} min-w-0 shrink rounded-ctl border border-ctl-border bg-surface px-1.5 text-caption text-text focus-ring`}
     >
@@ -364,6 +359,46 @@ export function SessionChanges({
     ) : (
       picker(width)
     )
+  const editor =
+    open !== null && run.workspace_path ? (
+      <OpenInEditor root={run.workspace_path} file={open} line={firstChange} />
+    ) : null
+  // What the open file says before its lines, under its row and in the large view alike.
+  const unread = file.isPending ? (
+    <p className="text-caption text-muted-foreground">{t('changes.loading')}</p>
+  ) : file.isError ? (
+    <p className="text-caption text-danger">{t('changes.error')}</p>
+  ) : file.data.binary || head.data?.binary ? (
+    <p className="text-caption text-muted-foreground">
+      {tip
+        ? t('branchChanges.binary')
+        : t('changes.binary', { size: formatBytes(file.data.size) })}
+    </p>
+  ) : null
+  // A file with nothing to compare it with (no commit holds it, or a text was cut) is its
+  // text as it stands, and why when the comparison failed.
+  const plain = file.data ? (
+    <>
+      <Well
+        data-testid="changes-file"
+        label={t('git.hunks', { path: open })}
+        className={reading.large ? 'max-h-96' : 'max-h-80'}
+      >
+        {file.data.text}
+      </Well>
+      {(baseline ? head.isError : headUnavailable(head.error)) ? (
+        <p role="status" className="text-caption text-danger">
+          {t('changes.error')}
+        </p>
+      ) : null}
+    </>
+  ) : null
+  const cut =
+    file.data?.truncated || head.data?.truncated ? (
+      <p className="text-caption text-muted-foreground">
+        {t('changes.fileTruncated')}
+      </p>
+    ) : null
 
   return (
     <section
@@ -388,7 +423,7 @@ export function SessionChanges({
             {title}
           </h3>
         </div>
-        {open === null ? scopeControl('max-w-full') : null}
+        {reading.large ? null : scopeControl('max-w-full')}
       </div>
       {notRepository ? (
         <p role="status" className="text-caption text-muted-foreground">
@@ -404,27 +439,21 @@ export function SessionChanges({
         <SessionBranchChanges key={run.run_ref} run={run} />
       ) : (
         <>
-          {open !== null ? (
-            <DiffDialog title={open} onClose={() => openFile(null)}>
+          {open !== null && reading.large ? (
+            <DiffDialog title={open} onClose={reading.shrink}>
               {scopeControl('max-w-[60%]')}
-              <FilePicker files={files} value={open} onValue={openFile} />
+              <FilePicker files={files} value={open} onValue={reading.pick} />
               <div className="flex flex-wrap items-center justify-between gap-x-2">
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => openFile(null)}
+                  onClick={reading.close}
                   offlineOk
                 >
                   <ArrowLeft className="size-3.5" />
                   {t('changes.back')}
                 </Button>
-                {run.workspace_path ? (
-                  <OpenInEditor
-                    root={run.workspace_path}
-                    file={open}
-                    line={firstChange}
-                  />
-                ) : null}
+                {editor}
               </div>
               <PathText value={open} wrap />
               {gitFile && run.workspace_path && !notRepository ? (
@@ -435,7 +464,7 @@ export function SessionChanges({
                     className="self-start"
                     aria-expanded={hunksOpen}
                     aria-controls={hunksOpen ? hunksId : undefined}
-                    onClick={() => setHunksOpen(!hunksOpen)}
+                    onClick={() => setHunksOf(hunksOpen ? null : open)}
                   >
                     {hunksOpen ? (
                       <ChevronDown className="size-3.5" aria-hidden="true" />
@@ -454,87 +483,52 @@ export function SessionChanges({
                   ) : null}
                 </>
               ) : null}
-              {file.isPending ? (
-                <p className="text-caption text-muted-foreground">
-                  {t('changes.loading')}
-                </p>
-              ) : file.isError ? (
-                <p className="text-caption text-danger">{t('changes.error')}</p>
-              ) : file.data.binary || head.data?.binary ? (
-                <p className="text-caption text-muted-foreground">
-                  {tip
-                    ? t('branchChanges.binary')
-                    : t('changes.binary', {
-                        size: formatBytes(file.data.size),
-                      })}
-                </p>
-              ) : (
-                <>
-                  {committed !== undefined ? (
-                    <>
-                      <label className="flex items-center gap-2 text-caption">
-                        <Checkbox
-                          checked={reviewed}
-                          onCheckedChange={(checked) =>
-                            setReviewed(checked === true)
-                          }
-                        />
-                        {t('shared:diff.reviewed')}
-                      </label>
-                      <CodeDiff
-                        original={committed}
-                        modified={file.data.text}
-                        language="text"
-                        originalLabel={baseline ? t('changes.before') : 'HEAD'}
-                        modifiedLabel={t('changes.after')}
-                        height="55vh"
-                        onLineClick={(side, line) =>
-                          setPlace({ side, line: String(line) })
+              {unread ??
+                (file.data && committed !== undefined ? (
+                  <>
+                    <label className="flex items-center gap-2 text-caption">
+                      <Checkbox
+                        checked={reviewed}
+                        onCheckedChange={(checked) =>
+                          setReviewed(checked === true)
                         }
                       />
-                      <LineCommentForm
-                        key={`${scope}:${open}`}
-                        run={run}
-                        path={open}
-                        original={committed}
-                        modified={file.data.text}
-                        place={place}
-                        onPlace={setPlace}
-                        comparison={{
-                          original: baseline
-                            ? `${t('checkpoints.turn', { n: baseline.seq })} · ${t('changes.before')}`
-                            : 'HEAD',
-                          modified:
-                            tip && scope !== 'session'
-                              ? `${t('checkpoints.turn', { n: tip.seq })} · ${t('changes.after')}`
-                              : t('shared:diff.working'),
-                        }}
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <pre
-                        data-testid="changes-file"
-                        className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted p-2 font-mono text-caption text-foreground"
-                      >
-                        {file.data.text}
-                      </pre>
-                      {(
-                        baseline ? head.isError : headUnavailable(head.error)
-                      ) ? (
-                        <p role="status" className="text-caption text-danger">
-                          {t('changes.error')}
-                        </p>
-                      ) : null}
-                    </>
-                  )}
-                  {file.data.truncated || head.data?.truncated ? (
-                    <p className="text-caption text-muted-foreground">
-                      {t('changes.fileTruncated')}
-                    </p>
-                  ) : null}
-                </>
-              )}
+                      {t('shared:diff.reviewed')}
+                    </label>
+                    <CodeDiff
+                      original={committed}
+                      modified={file.data.text}
+                      language="text"
+                      originalLabel={baseline ? t('changes.before') : 'HEAD'}
+                      modifiedLabel={t('changes.after')}
+                      height="55vh"
+                      onLineClick={(side, line) =>
+                        setPlace({ side, line: String(line) })
+                      }
+                    />
+                    <LineCommentForm
+                      key={`${scope}:${open}`}
+                      run={run}
+                      path={open}
+                      original={committed}
+                      modified={file.data.text}
+                      place={place}
+                      onPlace={setPlace}
+                      comparison={{
+                        original: baseline
+                          ? `${t('checkpoints.turn', { n: baseline.seq })} · ${t('changes.before')}`
+                          : 'HEAD',
+                        modified:
+                          tip && scope !== 'session'
+                            ? `${t('checkpoints.turn', { n: tip.seq })} · ${t('changes.after')}`
+                            : t('shared:diff.working'),
+                      }}
+                    />
+                  </>
+                ) : (
+                  plain
+                ))}
+              {unread ? null : cut}
             </DiffDialog>
           ) : null}
           {changes.isPending ||
@@ -564,9 +558,35 @@ export function SessionChanges({
           ) : (
             <ChangedFileList
               files={files}
-              hidden={open !== null}
+              hidden={reading.large}
               testId="changes-list"
-              onOpen={canReadFiles ? openFile : undefined}
+              onOpen={canReadFiles ? reading.toggle : undefined}
+              open={reading.inPlace}
+              detail={
+                <FileInPlace
+                  reviewed={
+                    unread === null && committed !== undefined
+                      ? reviewed
+                      : undefined
+                  }
+                  onReviewed={setReviewed}
+                  editor={editor}
+                  onEnlarge={() => open !== null && reading.enlarge(open)}
+                >
+                  {unread ??
+                    (open !== null && file.data && committed !== undefined ? (
+                      <FileLines
+                        label={t('git.hunks', { path: open })}
+                        original={committed}
+                        modified={file.data.text}
+                        onEnlarge={() => reading.enlarge(open)}
+                      />
+                    ) : (
+                      plain
+                    ))}
+                  {unread ? null : cut}
+                </FileInPlace>
+              }
               trailing={(f) => (
                 <>
                   <ReviewedMark
@@ -595,12 +615,15 @@ export function SessionChanges({
           !checkpoints.isPending &&
           !changes.isError &&
           !(scope === 'working' && (git.isPending || git.isError)) ? (
-            <ViewDiffButton files={files} onOpen={openFile} />
+            <ViewDiffButton
+              files={files}
+              onOpen={(first) => reading.enlarge(open ?? first)}
+            />
           ) : null}
         </>
       )}
       {/* What each turn changed, under the files: the way back, once the work is read. */}
-      {open === null && scope === 'session' ? (
+      {!reading.large && scope === 'session' ? (
         <TurnCheckpoints run={run} />
       ) : null}
     </section>

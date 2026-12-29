@@ -57,6 +57,9 @@ sidebar:
 | `path` | 是 | 单个 CloudTrail 文件，或一个包含 `*.json` / `*.json.gz` 文件的目录 |
 | `shared_accounts` | 否 | 由多个调用者共享的角色 ARN，以逗号分隔 —— 它们的边会被诚实地标为 `approximate` |
 
+服务器每次启动时，该源都会读取所有文件；设置 `poll_seconds` 后，它还会在每个间隔重新读取。
+每次读取都会再次计入所有条目，重启后的那次读取也是如此。
+
 （`s3-cloudtrail` 被接受为 `kind` 的别名。）
 
 ## 3. 你将在控制台中看到什么

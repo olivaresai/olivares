@@ -79,8 +79,14 @@ export interface ConversationItem {
   /** Claude Code's id of the task the call started: a task update names only it. */
   taskId?: string
   /** What an edit changed: lines added and removed, and the first lines of its diff, each
-   * marked `+`, `-` or ` ` (unchanged). */
-  toolDiff?: { added: number; removed: number; lines: string[] }
+   * marked `+`, `-` or ` ` (unchanged). `numbers`: where each line is in its file (a removed
+   * one in the file before the edit), where the tool said; `wholeDiff` reads all of them. */
+  toolDiff?: {
+    added: number
+    removed: number
+    lines: string[]
+    numbers?: number[]
+  }
   /** The Agent call a subagent's call or reply belongs to (Claude Code
    * `parent_tool_use_id`). */
   parentToolId?: string
@@ -334,14 +340,58 @@ function linesOf(text: string): string[] {
   return text === '' ? [] : text.replace(/\n$/, '').split('\n')
 }
 
-function diffOf(removed: string[], added: string[]): ToolDiff {
+/** `whole`: the lines are the whole file, so each is numbered from its first. */
+function diffOf(
+  removed: string[],
+  added: string[],
+  limit: number,
+  whole = false,
+): ToolDiff {
+  const lines = [
+    ...removed.map((line) => `-${line}`),
+    ...added.map((line) => `+${line}`),
+  ].slice(0, limit)
   return {
     added: added.length,
     removed: removed.length,
-    lines: [
-      ...removed.map((line) => `-${line}`),
-      ...added.map((line) => `+${line}`),
-    ].slice(0, EXCERPT_LINES),
+    lines,
+    ...(whole && lines.length > 0
+      ? { numbers: lines.map((_, i) => i + 1) }
+      : {}),
+  }
+}
+
+/** A patch as a diff: its counts, and its lines from the first change on, with the unchanged
+ * line before it, each with its number where every hunk says where it starts. */
+function patchDiff(
+  hunks: readonly {
+    oldStart?: number
+    newStart?: number
+    lines: readonly string[]
+  }[],
+  limit: number,
+): ToolDiff | undefined {
+  const lines = hunks.flatMap((hunk) => hunk.lines)
+  const first = lines.findIndex((line) => line[0] === '+' || line[0] === '-')
+  if (first < 0) return undefined
+  const numbers = hunks.flatMap((hunk) => {
+    let before = hunk.oldStart ?? Number.NaN
+    let after = hunk.newStart ?? Number.NaN
+    return hunk.lines.map((line) => {
+      const number = line[0] === '-' ? before : after
+      if (line[0] !== '+') before++
+      if (line[0] !== '-') after++
+      return number
+    })
+  })
+  const start = Math.max(0, first - 1)
+  return {
+    added: lines.filter((line) => line[0] === '+').length,
+    removed: lines.filter((line) => line[0] === '-').length,
+    lines: lines.slice(start, start + limit),
+    ...(numbers.some(Number.isNaN)
+      ? {}
+      : { numbers: numbers.slice(start, start + limit) }),
   }
 }
 
@@ -396,16 +446,17 @@ function inputCard(
 function inputDiff(
   name: string,
   input: Record<string, unknown> | null,
+  limit = EXCERPT_LINES,
 ): ToolDiff | undefined {
   const tool = name.toLowerCase()
   if (tool === 'write' && typeof input?.content === 'string')
-    return diffOf([], linesOf(input.content))
+    return diffOf([], linesOf(input.content), limit, true)
   if (
     tool === 'edit' &&
     typeof input?.old_string === 'string' &&
     typeof input.new_string === 'string'
   )
-    return diffOf(linesOf(input.old_string), linesOf(input.new_string))
+    return diffOf(linesOf(input.old_string), linesOf(input.new_string), limit)
   return undefined
 }
 
@@ -642,29 +693,106 @@ function claudeThinkingState(
 /** The diff the tool answered with (Claude Code `tool_use_result.structuredPatch`, or the
  * content of a file it created): its counts, and its lines from the first change on, with
  * the unchanged line before it. */
-function answeredDiff(outcome: unknown): ToolDiff | undefined {
+function answeredDiff(
+  outcome: unknown,
+  limit = EXCERPT_LINES,
+): ToolDiff | undefined {
   const rec = asRecord(outcome)
   if (!rec) return undefined
-  const lines = (Array.isArray(rec.structuredPatch) ? rec.structuredPatch : [])
-    .flatMap((hunk) => {
-      const hunkLines = asRecord(hunk)?.lines
-      return Array.isArray(hunkLines) ? hunkLines : []
-    })
-    .filter(
-      (line): line is string =>
-        typeof line === 'string' && !line.startsWith('\\'),
-    )
-  const first = lines.findIndex((line) => line[0] === '+' || line[0] === '-')
-  if (first < 0)
-    return rec.type === 'create' && typeof rec.content === 'string'
-      ? diffOf([], linesOf(rec.content))
-      : undefined
-  const start = Math.max(0, first - 1)
+  const hunks = Array.isArray(rec.structuredPatch) ? rec.structuredPatch : []
+  const patch = patchDiff(
+    hunks.map((raw) => {
+      const hunk = asRecord(raw)
+      return {
+        oldStart: asNumber(hunk?.oldStart),
+        newStart: asNumber(hunk?.newStart),
+        lines: (Array.isArray(hunk?.lines) ? hunk.lines : []).filter(
+          (line): line is string =>
+            typeof line === 'string' && !line.startsWith('\\'),
+        ),
+      }
+    }),
+    limit,
+  )
+  if (patch) return patch
+  return rec.type === 'create' && typeof rec.content === 'string'
+    ? diffOf([], linesOf(rec.content), limit, true)
+    : undefined
+}
+
+/** What a Codex file change did: the lines it added and removed over every file it names, and
+ * the lines of the first. A new or a deleted file comes as its content, any other as a patch. */
+function codexDiff(
+  changes: readonly Record<string, unknown>[],
+  limit = EXCERPT_LINES,
+): ToolDiff | undefined {
+  const diffs = changes.flatMap((change): ToolDiff[] => {
+    const text = asString(change.diff)
+    if (!text) return []
+    const hunks: { oldStart: number; newStart: number; lines: string[] }[] = []
+    for (const line of linesOf(text)) {
+      const at = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(line)
+      if (at)
+        hunks.push({
+          oldStart: Number(at[1]),
+          newStart: Number(at[2]),
+          lines: [],
+        })
+      else if (!line.startsWith('\\')) hunks.at(-1)?.lines.push(line || ' ')
+    }
+    const patch = patchDiff(hunks, limit)
+    if (patch) return [patch]
+    const kind = asString(asRecord(change.kind)?.type) ?? asString(change.kind)
+    if (kind === 'add') return [diffOf([], linesOf(text), limit, true)]
+    if (kind === 'delete') return [diffOf(linesOf(text), [], limit, true)]
+    return []
+  })
+  const first = diffs[0]
+  if (!first) return undefined
   return {
-    added: lines.filter((line) => line[0] === '+').length,
-    removed: lines.filter((line) => line[0] === '-').length,
-    lines: lines.slice(start, start + EXCERPT_LINES),
+    ...first,
+    added: diffs.reduce((sum, diff) => sum + diff.added, 0),
+    removed: diffs.reduce((sum, diff) => sum + diff.removed, 0),
   }
+}
+
+/** An edit's diff with every line, for the opened call. Its row keeps the first ones, so the
+ * rest are read again here from the frames the item holds, and nothing is kept twice. */
+export function wholeDiff(item: ConversationItem): ToolDiff | undefined {
+  const own = item.toolDiff
+  if (!own || own.lines.length < EXCERPT_LINES) return own
+  const input = asRecord(item.toolInput)
+  const all = Number.POSITIVE_INFINITY
+  for (const raw of item.raw.toReversed()) {
+    let frame: Record<string, unknown> | null
+    try {
+      frame = asRecord(JSON.parse(raw) as unknown)
+    } catch {
+      continue
+    }
+    const params = asRecord(frame?.params)
+    const update = asRecord(params?.update)
+    const changes = asRecord(params?.item)?.changes
+    const diff =
+      answeredDiff(frame?.tool_use_result ?? frame?.toolUseResult, all) ??
+      (Array.isArray(changes)
+        ? codexDiff(
+            changes
+              .map(asRecord)
+              .filter((c): c is Record<string, unknown> => !!c),
+            all,
+          )
+        : undefined) ??
+      (update
+        ? acpToolDiff(update, input, asString(update.kind), all)
+        : undefined)
+    if (diff && diff.added === own.added && diff.removed === own.removed)
+      return diff
+  }
+  const sent = inputDiff(item.toolName ?? '', input, all)
+  return sent && sent.added === own.added && sent.removed === own.removed
+    ? sent
+    : own
 }
 
 /** The answer to a call started in the background is a receipt (an id and where its output
@@ -1267,6 +1395,7 @@ function codexItem(
         .map((c) => asString(c.diff))
         .filter(Boolean)
         .join('\n')
+      const read = codexDiff(changes)
       return {
         kind: 'tool',
         id: nextId('tool', n, id),
@@ -1278,6 +1407,7 @@ function codexItem(
         ...(first ? { toolPath: first } : {}),
         toolInput: { changes },
         ...(diff ? { toolResultText: diff } : {}),
+        ...(read ? { toolDiff: read } : {}),
         ...ended,
         raw: [raw],
       }
@@ -1566,6 +1696,7 @@ function acpToolDiff(
   update: Record<string, unknown>,
   input: Record<string, unknown> | null,
   acpKind: string | undefined,
+  limit = EXCERPT_LINES,
 ): ToolDiff | undefined {
   const blocks = Array.isArray(update.content) ? update.content : []
   for (const rawBlock of blocks) {
@@ -1578,12 +1709,13 @@ function acpToolDiff(
       return diffOf(
         linesOf(typeof inner.oldText === 'string' ? inner.oldText : ''),
         linesOf(typeof inner.newText === 'string' ? inner.newText : ''),
+        limit,
       )
     }
   }
   if (!input) return undefined
   if (typeof input.Target === 'string' && typeof input.Replacement === 'string')
-    return diffOf(linesOf(input.Target), linesOf(input.Replacement))
+    return diffOf(linesOf(input.Target), linesOf(input.Replacement), limit)
   if (
     typeof input.TargetContent === 'string' &&
     typeof input.ReplacementContent === 'string'
@@ -1591,15 +1723,16 @@ function acpToolDiff(
     return diffOf(
       linesOf(input.TargetContent),
       linesOf(input.ReplacementContent),
+      limit,
     )
   if (
     typeof input.old_string === 'string' &&
     typeof input.new_string === 'string'
   )
-    return diffOf(linesOf(input.old_string), linesOf(input.new_string))
+    return diffOf(linesOf(input.old_string), linesOf(input.new_string), limit)
   const written = input.Content ?? input.CodeContent ?? input.content
   if (acpKind === 'edit' && typeof written === 'string')
-    return diffOf([], linesOf(written))
+    return diffOf([], linesOf(written), limit, true)
   return undefined
 }
 

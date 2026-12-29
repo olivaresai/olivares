@@ -94,6 +94,9 @@ sidebar:
 
 報告は、Olivares AI Engineer のページである **セキュリティ** に表示されます。Olivares AI Community には、これを表示するページがありません。Olivares AI Engineer では、コンソールの **管理ポリシー** で管理対象の設定ファイルを検証し、書き込むこともできます。
 
+<img class="light:sl-hidden" src="/console/claude-policy-dark.png" alt="管理ポリシー：あるコンピューターの設定ファイルに欠けている、ポリシーの 2 つのルール。">
+<img class="dark:sl-hidden" src="/console/claude-policy-light.png" alt="管理ポリシー：あるコンピューターの設定ファイルに欠けている、ポリシーの 2 つのルール。">
+
 ## 制限
 
 - ルールが適用されるのは、設定にフックがある Claude Code だけです。ユーザーは自分のファイルからフックを削除できますが、管理対象の設定ファイルからは削除できません。

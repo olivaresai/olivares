@@ -15,13 +15,28 @@ export type ResolvedTheme = 'light' | 'dark'
 
 const STORAGE_KEY = 'olivares.theme'
 
-/** The theme of an operator who never chose one (see readStored). Settings resets to it. */
-export const DEFAULT_THEME: Theme = 'system'
+function isTheme(v: unknown): v is Theme {
+  return v === 'light' || v === 'dark' || v === 'black' || v === 'system'
+}
+
+/**
+ * The theme of an operator who never chose one (see readStored), as the document came with it:
+ * a server that has a default theme of its own writes it on <html> (`data-default-theme`),
+ * where the bootstrap reads it too; any other server has the system's.
+ */
+function readDefault(): Theme {
+  const named =
+    typeof document === 'undefined'
+      ? undefined
+      : document.documentElement.dataset.defaultTheme
+  return isTheme(named) ? named : 'system'
+}
 
 /**
  * THE DEFAULT FOLLOWS THE SYSTEM (acceptance, Root 2026-10-01). It was DARK from C1 to
  * 26.10; the hands-on review reversed that: an operator who never chose a theme gets
- * the one their operating system asks for, and Light or Dark only when they pick one.
+ * the one their operating system asks for (or the server's own default, readDefault), and
+ * Light or Dark only when they pick one.
  * The theme toggle still offers all three, and every token pair stays AA+ in both.
  *
  * ⛔ THE BOOTSTRAP IN `index.html` MUST AGREE WITH THIS FUNCTION. It runs before any
@@ -29,15 +44,14 @@ export const DEFAULT_THEME: Theme = 'system'
  *    load. `resolveDark` below is the mirror; theme.test.ts runs the bootstrap itself
  *    against both OS preferences, so a drift fails there.
  */
-function readStored(): Theme {
+function readStored(fallback: Theme): Theme {
   try {
     const v = localStorage.getItem(STORAGE_KEY)
-    if (v === 'light' || v === 'dark' || v === 'black' || v === 'system')
-      return v
+    if (isTheme(v)) return v
   } catch {
     /* localStorage may be unavailable (private mode) */
   }
-  return DEFAULT_THEME
+  return fallback
 }
 
 function systemPrefersDark(): boolean {
@@ -55,7 +69,7 @@ function systemPrefersDark(): boolean {
  * function under a name that says it is a seam, not a second implementation.
  */
 export function readStoredThemeForTest(): Theme {
-  return readStored()
+  return readStored(readDefault())
 }
 
 /** resolveDark mirrors the index.html bootstrap exactly. */
@@ -91,34 +105,51 @@ export const THEME_SETTABLE_VARIABLES: readonly string[] = [
   '--accent-soft',
   '--accent-line',
   '--accent-border',
+  '--accent-foreground',
+  '--accent-hover',
+  '--accent-active',
+  '--accent-soft-foreground',
+  '--accent-strong',
   '--brand-logo',
 ]
 
-/** Sets the allowlisted variables on the document root and returns the names it refused. */
+/**
+ * Makes the document root hold exactly these allowlisted variables: one left out goes back to
+ * the host's. Returns the names it refused.
+ */
 export function applyThemeVariables(
   variables: Readonly<Record<string, string>>,
   root: HTMLElement = document.documentElement,
 ): string[] {
-  const refused: string[] = []
-  for (const [name, value] of Object.entries(variables)) {
-    if (THEME_SETTABLE_VARIABLES.includes(name))
-      root.style.setProperty(name, value)
-    else refused.push(name)
+  for (const name of THEME_SETTABLE_VARIABLES) {
+    const value = variables[name]
+    if (value === undefined) root.style.removeProperty(name)
+    else root.style.setProperty(name, value)
   }
-  return refused
+  return Object.keys(variables).filter(
+    (name) => !THEME_SETTABLE_VARIABLES.includes(name),
+  )
 }
 
 interface ThemeState {
   theme: Theme
   resolved: ResolvedTheme
+  /** What a person who chose no theme gets; Settings resets to it. */
+  defaultTheme: Theme
   setTheme: (theme: Theme) => void
+  /** Forgets the person's choice: they follow the default again. */
+  resetTheme: () => void
+  /** The server's own default theme, or undefined when it has none. */
+  setDefaultTheme: (theme: Theme | undefined) => void
 }
 
-const initial = readStored()
+const initialDefault = readDefault()
+const initial = readStored(initialDefault)
 
-export const useThemeStore = create<ThemeState>((set) => ({
+export const useThemeStore = create<ThemeState>((set, get) => ({
   theme: initial,
   resolved: resolveDark(initial) ? 'dark' : 'light',
+  defaultTheme: initialDefault,
   setTheme: (theme) => {
     try {
       localStorage.setItem(STORAGE_KEY, theme)
@@ -126,6 +157,20 @@ export const useThemeStore = create<ThemeState>((set) => ({
       /* ignore */
     }
     set({ theme, resolved: applyTheme(theme) })
+  },
+  resetTheme: () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      /* ignore */
+    }
+    const theme = get().defaultTheme
+    set({ theme, resolved: applyTheme(theme) })
+  },
+  setDefaultTheme: (named) => {
+    const defaultTheme = named ?? 'system'
+    const theme = readStored(defaultTheme)
+    set({ defaultTheme, theme, resolved: applyTheme(theme) })
   },
 }))
 

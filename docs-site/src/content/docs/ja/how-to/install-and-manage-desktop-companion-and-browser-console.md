@@ -29,7 +29,7 @@ openssl x509 -in olivares-ca.crt -noout -fingerprint -sha256
 
 フィンガープリントが一致しない場合は中止し、証明書をインストールしないでください。インストール後、ブラウザを再起動し、TLS の鍵マークが正常な状態で `https://<server-name>:8443` を開きます。
 
-企業 CA またはパブリック CA によって署名された証明書を使用している場合（`olivares certificate upload --cert chain.pem --key server-key.pem` または **設定 › サーバーアドレス › 証明書 › アップロード**）、`/trust` にはローカル CA のインストールは不要と表示されます。
+企業 CA またはパブリック CA によって署名された証明書を使用している場合（`olivares certificate upload --cert chain.pem --key server-key.pem` または **設定 › サーバーのアドレス › 証明書 › アップロード**）、`/trust` にはローカル CA のインストールは不要と表示されます。
 
 ## 2. コンソールをデスクトップ／モバイル PWA としてインストールする
 
@@ -43,7 +43,7 @@ openssl x509 -in olivares-ca.crt -noout -fingerprint -sha256
 ## 3. LAN、VPN、または SSH トンネル経由で接続する
 
 - **LAN と VPN：** クライアントサブネットおよび VPN プールから TCP ポート `8443`（`olivares port set 443` やリバースプロキシで変更した場合は `443`）へ到達できることを確認してください。ポート `8444` は gRPC テレメトリコレクター専用であり、ブラウザには不要です。
-- **パスキーと DNS 名：** ブラウザはドットを含む DNS 名（例：`ai.example.lan`）でのみ WebAuthn パスキーを実行し、裸の IP アドレスでは実行しません。`OLIVARES_PUBLIC_URL=https://ai.example.lan:8443` または **設定 › サーバーアドレス** で DNS 名を宣言してください。
+- **パスキーと DNS 名：** ブラウザはドットを含む DNS 名（例：`ai.example.lan`）でのみ WebAuthn パスキーを実行し、裸の IP アドレスでは実行しません。`OLIVARES_PUBLIC_URL=https://ai.example.lan:8443` または **設定 › サーバーのアドレス** で DNS 名を宣言してください。
 - **SSH トンネルによる代替接続：** DNS 名を宣言せず IP アドレスでサーバーへ接続する場合は、ポート `8443` をループバックへ転送します：
 
 ```sh

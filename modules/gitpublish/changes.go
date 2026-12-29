@@ -37,17 +37,38 @@ func pushBase(ctx context.Context, host gp.Host, tok gp.Token, tg Target, s spec
 		return s.req.ExpectedOld, nil
 	}
 	if len(tg.MergeBases) == 0 {
-		return "", refuse("content_mismatch", http.StatusUnprocessableEntity)
+		return "", mismatched("The publication target names no merge base, so there is no branch to compare this push with. Ask an administrator to add the branch it will be merged into, such as main, to the target's merge bases in the console under Git publication, then publish again.")
 	}
 	return hostBaseHead(ctx, host, tok, tg.MergeBases[0])
 }
 
+// checkCommit refuses a request whose commit the managed repository does not hold, or whose
+// tree is not that commit's.
+func (m *Module) checkCommit(ctx context.Context, rb RepositoryBinding, req Requested) *Error {
+	commit := shortSHA(req.Commit)
+	tree, err := m.opts.Git.CommitTree(ctx, rb.LocalPath, req.Commit)
+	switch {
+	case err != nil:
+		return mismatched("Commit %s could not be read from the repository this server publishes from. Push it from the session whose folder has it, naming that session's run (session_run).", commit)
+	case req.Tree != "" && tree != req.Tree:
+		return mismatched("The tree that the request names is not the tree of commit %s. Publish again with the commit's own tree (git rev-parse %s^{tree}).", commit, commit)
+	}
+	return nil
+}
+
 // mismatch is the refusal of a change that could not be compared with from, a commit the
 // host reported: when the managed repository lacks from, the host's branch moved on
-// without this folder, and the answer names the branch and the way out.
+// without this folder, and the answer names the branch and the way out. A merge brings no
+// commit from a folder, so the managed repository may lack its pull request's head too.
 func (m *Module) mismatch(ctx context.Context, rb RepositoryBinding, tg Target, s spec, from string) *Error {
-	if _, err := m.opts.Git.CommitTree(ctx, rb.LocalPath, from); errors.Is(err, gp.ErrContent) {
+	lacks := func(commit string) bool {
+		_, err := m.opts.Git.CommitTree(ctx, rb.LocalPath, commit)
+		return errors.Is(err, gp.ErrContent)
+	}
+	if lacks(from) || (s.effect == effectMerge && lacks(s.req.ExpectedHead)) {
 		switch {
+		case s.effect == effectMerge:
+			return mismatched("The repository this server publishes from does not have the latest commit of the pull request or of the branch it goes into, so what the merge would change cannot be compared. In the folder of the session that made the change, fetch and merge that branch and ship again; then merge the pull request's new commit.")
 		case s.effect == effectPullRequest:
 			return notInFolder(s.req.Base, true)
 		case s.effect == effectPush && s.req.ExpectedOld != "":
@@ -56,7 +77,7 @@ func (m *Module) mismatch(ctx context.Context, rb RepositoryBinding, tg Target, 
 			return notInFolder(tg.MergeBases[0], true)
 		}
 	}
-	return refuse("content_mismatch", http.StatusUnprocessableEntity)
+	return mismatched("The files of this change could not be compared with those on the Git host: it may change too many at once. Publish again; if the answer is the same, publish the change in smaller parts.")
 }
 
 // PushChanges lists the paths the commit of a push would change on the host,
@@ -195,9 +216,8 @@ func (m *Module) source(actx context.Context, c Caller, workspace model.ID, s *s
 	}
 	// What a person is asked to approve is refused here as the publish would:
 	// the commit is in the repository and has the tree the proposal names.
-	tree, err := m.opts.Git.CommitTree(actx, rb.LocalPath, s.req.Commit)
-	if err != nil || (s.req.Tree != "" && tree != s.req.Tree) {
-		return refused(refuse("content_mismatch", http.StatusUnprocessableEntity))
+	if e := m.checkCommit(actx, rb, s.req); e != nil {
+		return refused(e)
 	}
 	return tg, cb, rb, nil
 }

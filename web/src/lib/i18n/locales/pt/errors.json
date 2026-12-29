@@ -112,6 +112,7 @@
     "cannot_reset_own_password": "Altere a sua própria palavra-passe no menu Conta (Alterar palavra-passe), com a que tem agora.",
     "certificate_address_required": "Guarde primeiro o endereço do servidor em Definições › Endereço do servidor.",
     "confirm_step_up": "Confirme com uma chave de acesso ou chave de segurança, ou com o código da sua aplicação de autenticação quando a mensagem o pedir. Registe qualquer uma delas em Definições › Início de sessão.",
+    "content_mismatch": "Corrija o que a mensagem indica e publique de novo. Se se tratar de uma ramificação no anfitrião Git, faça fetch e merge dessa ramificação na pasta da sessão, ou escolha outra ramificação ou outro destino de publicação.",
     "conversation_owner_unknown": "Peça a um administrador do servidor que copie o ficheiro da transcrição da conversa da pasta pessoal da conta partilhada para a da sua própria conta da ferramenta e, depois, importe-a a partir da sua própria conta.",
     "correct_and_resend": "Corrija o que a mensagem indica e envie o pedido novamente.",
     "domain_claimed": "Escolha o único fornecedor de identidade ou diretório com que as pessoas iniciam sessão com este domínio; a mensagem indica aquele que o detém agora.",

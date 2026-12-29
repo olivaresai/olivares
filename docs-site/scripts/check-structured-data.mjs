@@ -19,7 +19,7 @@ import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { OG_CLASS_CARDS } from '../src/site-locales.mjs'
+import { LOCALES, OG_CLASS_CARDS, OPENAPI_BASES, PUBLISHED_LOCALES } from '../src/site-locales.mjs'
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 const APEX_ORG = 'https://olivares.ai/#org'
@@ -102,6 +102,20 @@ for (const testCase of CASES) {
       if (!existsSync(`${DIST}/${dest}`)) {
         findings.push(`${testCase.note}: the breadcrumb «${item.name}» points to ${item.item}, which is NOT built`)
       }
+    }
+  }
+}
+
+// English-only OpenAPI overviews must not advertise non-English hreflang alternates that 301 back
+// to English (measured in production: 2,310 invalid hreflang links across 385 REST pages).
+const NON_EN_HREFLANGS = new Set(PUBLISHED_LOCALES.map((loc) => LOCALES[loc].lang))
+for (const base of OPENAPI_BASES) {
+  const apiOverview = `${DIST}/${base}/index.html`
+  if (!existsSync(apiOverview)) continue
+  const html = await readFile(apiOverview, 'utf8')
+  for (const [, hreflang] of html.matchAll(/<link\b[^>]*\brel="alternate"[^>]*\bhreflang="([^"]+)"/g)) {
+    if (NON_EN_HREFLANGS.has(hreflang)) {
+      findings.push(`${base}/index.html emits non-English hreflang="${hreflang}" for an English-only OpenAPI route`)
     }
   }
 }

@@ -9,6 +9,7 @@ package sessions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -304,6 +306,33 @@ func TestHandoff_ARunningSessionIsStoppedThenHandedOff(t *testing.T) {
 	}
 }
 
+// What the secret of its template asks of the caller is asked before the source is stopped: an
+// administrator's API token cannot give a session its secrets, and leaves this one running.
+func TestHandoff_ASecretItsCallerMayNotGiveStopsNothing(t *testing.T) {
+	if !templatesHeld {
+		t.Skip("session templates are part of Olivares AI Engineer; this build does not carry them")
+	}
+	f := newMoveFixture(t)
+	runs := f.runCount(t)
+	setRunColumn(t, f, colTemplateID, seedTemplate(t, f.m, f.tenant, "with-secret", tplBody{Settings: &tplSettings{SecretEnv: githubSecretEnv}}))
+	issued := f.h.doJSON("POST", "/v1/tokens", f.admin, map[string]any{"name": "ci", "tenant": f.tenant.String(), "role": auth.RoleAdmin}, nil)
+	token, _ := issued.body["token"].(string)
+	if issued.code != http.StatusCreated || token == "" {
+		t.Fatalf("issue an API token = %d, want 201", issued.code)
+	}
+	r := f.h.doJSON("POST", "/v1/m/sessions/runs/"+f.runRef+"/handoff", token, map[string]any{"provider_profile_ref": f.b}, f.hdr)
+	wantStepUpRefusal(t, "an API token hands off a running session whose template gives a secret", r)
+	if strings.Contains(r.raw, "was stopped") {
+		t.Fatalf("the refusal says the session was stopped: %s", r.raw)
+	}
+	if d, _ := f.m.getRun(context.Background(), f.tenant, f.runRef); d.State != stateRunning {
+		t.Fatalf("the refusal left the source %s, want it running", d.State)
+	}
+	if f.runCount(t) != runs || len(attachmentsIn(t, f.homeB)) != 0 {
+		t.Fatal("the refusal started a session or wrote an attachment")
+	}
+}
+
 // Everything that can be refused without touching the running session is refused
 // before it is stopped: a person who gets a refusal still has a running session.
 func TestHandoff_ARunningSessionIsNotStoppedByARefusal(t *testing.T) {
@@ -376,6 +405,26 @@ func TestHandoff_ARunningSessionIsNotStoppedByARefusal(t *testing.T) {
 		t.Fatalf("handoff onto a held name = %d %s, want 409 naming it", r.code, r.raw)
 	}
 	still("a handoff name another session holds")
+
+	// A server that does not lead starts no session, so it stops none for one either.
+	f.m.rt.leads.set(store.ErrNotLeader, false)
+	if r := f.post(t, "handoff", map[string]any{"provider_profile_ref": f.b}); r.code != http.StatusServiceUnavailable {
+		t.Fatalf("handoff on a server that does not lead = %d %s", r.code, r.raw)
+	}
+	still("a server that does not lead")
+}
+
+// A server whose turn ends once it has stopped the source says that it stopped it, and that the
+// handoff can be asked again.
+func TestHandoff_TheEndOfTheTurnAfterTheStopSaysSo(t *testing.T) {
+	for _, refusal := range []error{store.ErrNotLeader, takingOver("this server has just taken over")} {
+		err := afterStop(fmt.Errorf("start: %w", refusal))
+		var said *runErr
+		if seconds, passes := RetryAfter(err); !passes || seconds == 0 || !errors.As(err, &said) ||
+			said.status != http.StatusServiceUnavailable || !strings.Contains(said.msg, "the session was stopped and can be resumed") {
+			t.Errorf("%v after the stop = %v", refusal, err)
+		}
+	}
 }
 
 // A name another person's session holds is free for a handoff too, as it is for a launch and a

@@ -509,8 +509,12 @@ func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmis
 	if name == "" {
 		name = normalizeEmail(ad.identity.Email)
 	}
+	externalID, err := unclaimedExternalID(ctx, as, ad.slot.TenantID, ad.identity.Subject)
+	if err != nil {
+		return model.User{}, joinedMembership{}, err
+	}
 	user, err = as.Users().Create(ctx, model.User{Email: normalizeEmail(ad.identity.Email), DisplayName: name,
-		Status: model.StatusActive, ExternalID: ad.identity.Subject, SsoSubject: string(ad.key),
+		Status: model.StatusActive, ExternalID: externalID, SsoSubject: string(ad.key),
 		CredentialCustody: model.CustodyTenant, CustodyTenantID: ad.slot.TenantID})
 	if err != nil {
 		return model.User{}, joinedMembership{}, err

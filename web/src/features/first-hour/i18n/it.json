@@ -57,6 +57,8 @@
     "lostTouch": "Connessione al server persa. L'accesso potrebbe essere ancora in corso.",
     "method": "Metodo di accesso",
     "methods": {
+      "claudeai": "Abbonamento Claude",
+      "console": "Anthropic Console (pagamento a consumo)",
       "opencode": "OpenCode Zen e modelli gratuiti (chiave API)",
       "opencode-go": "OpenCode Go (chiave API)",
       "chatgpt-headless": "ChatGPT Pro/Plus (senza browser)",

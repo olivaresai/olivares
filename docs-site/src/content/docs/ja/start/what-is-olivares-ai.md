@@ -12,6 +12,9 @@ Olivares AI は、家族、小さなチーム、会社など、複数の人で�
 テレメトリは送信しません。モデルのプロバイダーも、ログ、Webhook、埋め込み用のテキストを別のサービスに
 送るかどうかも、あなたが決めます。
 
+<img class="light:sl-hidden" src="/overview/01-hero-now-dark.webp" alt="概要：回答を待っているもの、実行中のもの、自分のアカウント。">
+<img class="dark:sl-hidden" src="/overview/01-hero-now-light.webp" alt="概要：回答を待っているもの、実行中のもの、自分のアカウント。">
+
 ## 3 つのエディション
 
 どのエディションにも、人数の上限はありません。ライセンスは 1 台のサーバーで同時に 1 つだけ有効です。
@@ -31,10 +34,28 @@ Olivares AI は、家族、小さなチーム、会社など、複数の人で�
 属するかは、リポジトリの `docs/editions.md` の 1 か所に書かれています。有償機能を説明する
 このサイトの各ページは、そのエディションを明記します。
 
+Olivares AI Engineer のコックピットには、複数のセッションが同時に表示されます。
+
+<img class="light:sl-hidden" src="/overview/02-cockpit-dark.webp" alt="コックピット：複数のセッションが並び、それぞれにツール、状態、コストが表示されています。">
+<img class="dark:sl-hidden" src="/overview/02-cockpit-light.webp" alt="コックピット：複数のセッションが並び、それぞれにツール、状態、コストが表示されています。">
+
+**会話**ビューでは最大 4 つの会話が並び、1 つのメッセージ欄から、選択したセッションに書き込みます。
+
+<img class="light:sl-hidden" src="/overview/13-cockpit-parallel-dark.webp" alt="コックピット（Olivares AI Engineer）：複数のセッションを並べて表示し、それぞれに独自の会話があります。">
+<img class="dark:sl-hidden" src="/overview/13-cockpit-parallel-light.webp" alt="コックピット（Olivares AI Engineer）：複数のセッションを並べて表示し、それぞれに独自の会話があります。">
+
+Olivares AI Business のエグゼクティブ概要には、コスト、利用状況、リスク、コンプライアンスが 1 ページに表示されます。
+
+<img class="light:sl-hidden" src="/overview/12-executive-overview-dark.webp" alt="Olivares AI Business のエグゼクティブ概要：コスト、利用状況、リスク、コンプライアンスを 1 ページに表示。">
+<img class="dark:sl-hidden" src="/overview/12-executive-overview-light.webp" alt="Olivares AI Business のエグゼクティブ概要：コスト、利用状況、リスク、コンプライアンスを 1 ページに表示。">
+
 ## アクセスマップ（Olivares AI Engineer）
 
 アクセスマップは Olivares AI Engineer と Olivares AI Business の一部です。
 複数ある機能の 1 つであり、製品のすべてではありません。
+
+<img class="light:sl-hidden" src="/overview/08-access-map-dark.webp" alt="1 つのフォルダーのアクセスマップ：ユーザー、そのセッション、各セッションが読み取りまたは書き込みを行う対象。">
+<img class="dark:sl-hidden" src="/overview/08-access-map-light.webp" alt="1 つのフォルダーのアクセスマップ：ユーザー、そのセッション、各セッションが読み取りまたは書き込みを行う対象。">
 
 それらの能力の中に、**R/RW アクセスマップ**があります。ソースが観察した各起点（エージェント、
 非人間 ID、セッション）について、そのシグナルが接触を示す各リソースへのエッジを構築し、
@@ -68,7 +89,7 @@ MCP とスキル、ID、デプロイ、ナレッジ、セキュリティ、モ�
 サンドボックス、レッドチーム、コンプライアンス、カタログ、出力統合、音声、ヘルスをカバーします。
 API はすべてのエディションでエンジンに属します。manage-as-code とエグゼクティブダッシュボードは
 Olivares AI Business の一部であり、1 つのデプロイメントでの複数組織は契約である Olivares AI
-Enterprise の一部です。136件の統合がありますが、この数は各統合の成熟度を示すものではありません。
+Enterprise の一部です。135件の統合がありますが、この数は各統合の成熟度を示すものではありません。
 一部の機能は部分的、計画中、または設定が必要です。
 
 Olivares AI Community は、セッションとチャット、プロバイダー、ファイル、変更、Git、ローカルユーザー、

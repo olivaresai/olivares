@@ -31,11 +31,16 @@ func sessionsSessionBodyResponses(method, pattern string) (map[string]any, bool)
 	waiting := func(description string, schema map[string]any) {
 		responses["202"] = oas.JSONRespSchema(description, schema)
 	}
+	// Reading or starting a tool waits for the server that leads and for the tool's home.
+	notNow := func() {
+		responses["503"] = oas.JSONResp("This server does not lead or has just taken over, a session's start keeps the tool's home busy, or a store is unavailable; try again in a few seconds, or after Retry-After when the answer has it")
+	}
 	run := sessionsRunWithFactsSchema()
 	live := oas.SchemaFor[liveDTO]()
 	timeline := sessionsListSchema(oas.SchemaFor[timelineDTO]())
 	binding := oas.SchemaFor[providerBindingDTO]()
 	handoff := oas.SchemaFor[handoffResultDTO]()
+	switched := sessionsSwitchResponseSchema()
 	deleted := oas.SchemaFor[deletedDTO]()
 	switch method + " " + pattern {
 	case http.MethodPost + " /runs":
@@ -53,9 +58,15 @@ func sessionsSessionBodyResponses(method, pattern string) (map[string]any, bool)
 		ok("The session with its peer choice stored", run)
 	case http.MethodGet + " /runs/{ref}/handoff":
 		ok("What a handoff of the session would carry", oas.SchemaFor[handoffPreviewDTO]())
+		notNow()
 	case http.MethodPost + " /runs/{ref}/handoff":
 		created("The session the work was handed to", handoff)
 		waiting("The handoff, waiting for a person's approval (Location names the approval)", handoff)
+		notNow()
+	case http.MethodPost + " /runs/{ref}/switch":
+		ok("The switch preview (dry_run) or completed switch result", switched)
+		waiting("The switch, waiting for human launch approval (Location names the approval)", switched)
+		notNow()
 	case http.MethodGet + " /runs/{ref}/activity":
 		ok("What the session's agents did", oas.SchemaFor[activityDTO]())
 	case http.MethodGet + " /runs/{ref}/activity/agents/{agent}":
@@ -66,6 +77,7 @@ func sessionsSessionBodyResponses(method, pattern string) (map[string]any, bool)
 		ok("One call of the session whole, its result a page at a time", oas.SchemaFor[activityCallDTO]())
 	case http.MethodGet + " /runs/{ref}/messages":
 		ok("A page of the session's messages", sessionsMessagesSchema())
+		notNow()
 	case http.MethodGet + " /runs/{ref}/events":
 		ok("A page of the session's events", sessionsListSchema(oas.SchemaFor[runEventDTO]()))
 	case http.MethodGet + " /runs/{ref}/changes":
@@ -151,5 +163,14 @@ func sessionsSessionBodyResponses(method, pattern string) (map[string]any, bool)
 func sessionsMessagesSchema() map[string]any {
 	return sessionsWithProperties(oas.SchemaFor[messagesDTO](), oas.Obj(
 		"items", oas.Obj("type", "array", "items", oas.SchemaFor[messageDTO]()),
+	))
+}
+
+// sessionsSwitchResponseSchema is switchRunResponse with its mode enum and embedded run
+// published through the canonical run schema (sessionsRunWithFactsSchema).
+func sessionsSwitchResponseSchema() map[string]any {
+	return sessionsWithProperties(oas.SchemaFor[switchRunResponse](), oas.Obj(
+		"mode_applied", oas.Obj("type", "string", "enum", oas.Enum(switchModeLiveHot, switchModeInPlaceRelaunch, switchModeHandoffCreated)),
+		"run", sessionsRunWithFactsSchema(),
 	))
 }

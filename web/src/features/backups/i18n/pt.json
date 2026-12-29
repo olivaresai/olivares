@@ -105,6 +105,7 @@
     "keep_last": "Mínimo de cópias",
     "lastBackup": "Última cópia de segurança",
     "lastVerify": "Última verificação",
+    "nothingToVerify": "Ainda não há nada para verificar. A verificação é executada após a primeira cópia de segurança agendada.",
     "freeSpace": "Espaço livre no destino",
     "notAvailable": "Não disponível",
     "overdue": "Objetivo de ponto de recuperação excedido",

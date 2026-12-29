@@ -176,7 +176,7 @@ func credentialParams(mayUse bool, names ...string) CreateRunParams {
 	}
 	return CreateRunParams{
 		Transport: TransportStreamJSON, Isolation: IsolationNative, PermissionMode: "default",
-		Actor: actorU, ActorKind: actorKindU, Credentials: names, MayUseSecretEnv: mayUse,
+		Actor: actorU, ActorKind: actorKindU, Credentials: names, MayUseSecretEnv: mayUse, asks: stepUpMet,
 	}
 }
 

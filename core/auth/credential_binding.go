@@ -609,15 +609,17 @@ func (a *Authenticator) credentialBindingAuthorizer(
 // admittedCredential reconstructs ref in tenant through ResolvePrincipalScope
 // and classifies a refusal. The resolver folds domain refusals (a credential
 // not admitted to the tenant) and unavailable evidence into one sentinel, so
-// the domain conditions are established first from the rows themselves:
-// whatever the resolver still refuses after they hold is operational.
+// the domain conditions are established first from the rows themselves. The
+// resolver establishes one more, a token whose person holds no role in the
+// tenant any more, and says so (TenantAccessLost). Whatever else it still
+// refuses is operational.
 func (a *Authenticator) admittedCredential(ctx context.Context, ref PrincipalRef, tenant model.TenantID) (Principal, error) {
 	if err := a.credentialBindingAdmission(ctx, ref, tenant); err != nil {
 		return Principal{}, err
 	}
 	resolved, err := a.ResolvePrincipalScope(ctx, ref, tenant)
 	switch {
-	case errors.Is(err, ErrUnauthenticated):
+	case TenantAccessLost(err):
 		return Principal{}, ErrCredentialBindingInvalid
 	case err != nil:
 		return Principal{}, credentialBindingUnavailable("reconstruct the credential", err)

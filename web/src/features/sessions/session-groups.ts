@@ -22,7 +22,13 @@
 //    asking to be logged in are both work FOR A PERSON; a session that went quiet
 //    within tolerance is not. Collapsing the two would make the group the operator is
 //    supposed to trust the one they learn to ignore.
-import { primaryRun, type UnifiedSession, sessionWorkspace } from './provenance'
+import {
+  primaryRun,
+  restartFailedRun,
+  runAwaitedApproval,
+  type UnifiedSession,
+  sessionWorkspace,
+} from './provenance'
 import { sessionDisplayState } from './session-display-state'
 
 /**
@@ -147,6 +153,26 @@ export function inSection(s: UnifiedSession, group: WorkGroupId): boolean {
   )
 }
 
+/** The run of this session that waits on an approval request, or undefined. */
+export function awaitingRun(
+  s: Pick<UnifiedSession, 'runs'>,
+): UnifiedSession['runs'][number] | undefined {
+  return s.runs.find((run) => !!runAwaitedApproval(run))
+}
+
+/**
+ * NEEDS YOU, THE OLDEST REQUEST FIRST. A session does nothing more while it waits, so its last
+ * activity is when it asked: a request that arrives goes behind the ones already there and
+ * never takes the place of the one a person is reading. What needs a person for another reason
+ * (a sign-in, a stop after repeated denials) follows, in the order the join gave.
+ */
+function requestsFirst(rows: readonly UnifiedSession[]): UnifiedSession[] {
+  const asks = rows
+    .filter((s) => !!awaitingRun(s))
+    .sort((a, b) => a.lastActivityMs - b.lastActivityMs)
+  return [...asks, ...gatherWorkspaces(rows.filter((s) => !awaitingRun(s)))]
+}
+
 /** When the session began, 0 when no half of it says: the run's start, else its creation
  * (a run not yet started), else the first event of what was observed. */
 function startedMs(s: UnifiedSession): number {
@@ -216,7 +242,7 @@ export function groupSessions(
     },
     {
       id: 'attention',
-      sessions: gatherWorkspaces(byGroup.get('attention') ?? []),
+      sessions: requestsFirst(byGroup.get('attention') ?? []),
     },
     { id: 'active', sessions: gatherWorkspaces(byGroup.get('active') ?? []) },
     { id: 'today', sessions: gatherWorkspaces(doneToday) },
@@ -251,10 +277,14 @@ export function isFinishedGroup(id: RailGroupId): boolean {
 /**
  * Whether a session FINISHED: it is Done or Failed, or the person marked it done. The
  * finished sections also hold sessions that only sit at rest (an observed one that is Idle,
- * a Paused one), and those are not finished: Show finished neither hides nor counts them.
+ * a Paused one, one that is Asleep), and those are not finished: Show finished neither hides nor counts them.
+ * Nor is one that a restart ended and the server could not continue: the person did not end
+ * it, and hidden it looks as if the restart had lost it. Marking it done files it.
  */
 export function isFinishedSession(s: UnifiedSession): boolean {
   if (isMarkedDone(s)) return true
+  const run = primaryRun(s.runs)
+  if (run && restartFailedRun(run)) return false
   const { status, rail } = sessionDisplayState(s)
   // A live run that answered its turn says Done on its badge, but its process runs and it
   // waits for its person: it is at rest, not finished, so Show finished never hides it.

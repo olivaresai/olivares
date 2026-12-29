@@ -3,9 +3,9 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE FIGURES STRIP: the headline numbers a view leads with (total spend, pass rate, open
-// findings…). One strip on a surface above the page, with the card shadow and no outline,
-// whose cells are split by hairlines, not a card per number: a label in the second tone,
-// the figure in the display face, one comparison line.
+// findings…). One strip on a surface above the page, inside one line, whose cells are split
+// by hairlines, not a card per number: a label in the second tone, the figure in the display
+// face, one comparison line.
 // The cells wrap as the width shrinks, and the hairlines follow them; from 761 to 960 px, where
 // the sidebar is the rail, they go two per row; `columns={2}` keeps two columns at every width instead (a side column, and the phone, where four figures would
 // otherwise take four rows). A cell with an `href` is one link to the page its figure comes

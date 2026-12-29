@@ -6,7 +6,7 @@ description: >-
 ---
 
 このページでは、Olivares AI が行わないことを説明します。
-現在のリリースは **<!-- release -->1.0.6<!-- /release -->** です。
+現在のリリースは **<!-- release -->1.0.7<!-- /release -->** です。
 
 ## AI
 

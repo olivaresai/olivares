@@ -94,7 +94,7 @@ describe('command palette groups', () => {
     expect(names.indexOf('Settings')).toBeGreaterThan(names.indexOf('Go to'))
     expect(names.indexOf('Sessions')).toBeGreaterThan(names.indexOf('Settings'))
     expect(screen.getByText('in telescopes')).toBeInTheDocument()
-    expect(screen.getByRole('dialog')).toHaveClass('sm:max-w-[640px]')
+    expect(screen.getByRole('dialog')).toHaveClass('w-[min(580px,92%)]')
     const footer = document.querySelector('[data-slot="palette-footer"]')
     expect(footer).toHaveTextContent(/↑\s*↓\s*move\s*↵\s*open\s*Esc\s*close/)
     // Esc is drawn once, where the footer says what it does.

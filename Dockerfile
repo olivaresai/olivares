@@ -12,7 +12,7 @@
 
 # ---- web stage: build the React/Vite UI into the Go embed dir -----------------
 # Pinned by digest; Dependabot's docker entry keeps the digest current.
-FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9 AS web
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS web
 WORKDIR /src
 # Node.js stopped bundling corepack in version 25, so this stage installs a pinned
 # corepack and enables its pnpm shims only; corepack then runs the pnpm that
@@ -126,6 +126,8 @@ RUN dnf -y upgrade --refresh \
 RUN floor() { [ "$(rpm --eval "%{lua: print(rpm.vercmp('$2', '$3'))}")" -ge 0 ] || \
       { echo "$1 $2 is older than $3: rebuild without a cached dnf layer" >&2; exit 1; }; }; \
     floor ca-certificates "$(rpm -q --qf '%{version}-%{release}' ca-certificates)" 2026.2.92_v9.0.319-100.3.el10_2; \
+    floor sqlite-libs "$(rpm -q --qf '%{version}-%{release}' sqlite-libs)" 3.46.1-8.el10_3; \
+    floor npm "$(NODE_DISABLE_COMPILE_CACHE=1 npm --version)" 11.21.3; \
     floor gh "$(rpm -q --qf '%{version}' gh)" 2.103.3; \
     test "$(node --version | cut -d. -f1)" = v24
 COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /uvx /usr/local/bin/

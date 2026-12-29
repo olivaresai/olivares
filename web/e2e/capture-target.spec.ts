@@ -22,7 +22,10 @@ import {
   exigirMarcadores,
   exigirPantallaTerminada,
   HARNESS_ADMIN_EMAIL,
+  limpiarBordeInferior,
   ocultarFechas,
+  ocultarYExigirInstante,
+  restaurarBordeInferior,
   ocultarMarcasDeRelease,
   VISTAS_DE_SESION,
   restaurarFechas,
@@ -359,6 +362,15 @@ test.describe('capture target — the instant of the photo', () => {
     await expect(
       exigirInstanteLimpio(page, 'identity', { version: VERSION }),
     ).rejects.toThrow(/loading indicator/)
+  })
+
+  test('a bar that states its value is content', async ({ page }) => {
+    await monta(
+      page,
+      '<main><h1>Budgets</h1><div role="progressbar" aria-valuenow="42" aria-valuemin="0" ' +
+        'aria-valuemax="100" style="width:40px;height:8px"></div></main>',
+    )
+    await exigirInstanteLimpio(page, 'budgets', { version: VERSION })
   })
 })
 
@@ -759,6 +771,12 @@ test.describe('capture target — a screen that looks broken or unfinished', () 
       })
     await monta(page, `<main>${banner}</main>`)
     await check()
+    // Security names the switch before the count.
+    await monta(
+      page,
+      `<main>${banner.replace('<h2>6 agent', '<span>Kill switch</span><h2>1 agent')}</main>`,
+    )
+    await check()
     await monta(
       page,
       `<main>${banner}<div role="alert">Could not read the stops</div></main>`,
@@ -978,6 +996,65 @@ test.describe('capture target — the dates a capture would carry', () => {
     )
   })
 
+  test('takes the words that only introduce a date with it, and hides a chart label whole', async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      `<main><h1>Audit</h1><p id="s">Attested through entry 793 by the checkpoint of Oct 12, 2026, 3:15 PM</p>
+        <figure><div><span id="axis">Oct 11, 4 PM</span><span>Now</span></div></figure></main>`,
+    )
+    expect(await ocultarFechas(page)).toBe(2)
+    await clean(page, 'audit')
+    expect((await page.locator('#s').innerText()).trim()).toBe(
+      'Attested through entry 793',
+    )
+    await expect(page.locator('#axis')).toBeHidden()
+    await restaurarFechas(page)
+    await expect(page.locator('#s')).toContainText('checkpoint of Oct 12, 2026')
+    await expect(page.locator('#axis')).toBeVisible()
+  })
+
+  test('keeps the days of a chart axis, and takes the date of the last day with its comma', async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      `<style>*{transition-duration:.01ms!important}</style>
+        <main><h1>Spend</h1><p id="last">Last day, Dec 28</p>
+        <svg width="300" height="40"><text x="0" y="20"><tspan>Dec 3</tspan></text><text x="90" y="20"><tspan>Dec 5</tspan></text>
+        <text x="180" y="20"><tspan>Dec 7</tspan></text></svg></main>`,
+    )
+    expect(await ocultarFechas(page)).toBe(1)
+    await clean(page, 'spend')
+    expect((await page.locator('#last').innerText()).trim()).toBe('Last day')
+    for (const day of ['Dec 3', 'Dec 5', 'Dec 7'])
+      await expect(page.getByText(day)).toBeVisible()
+  })
+
+  test('takes the date of the next refresh with the words before it', async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      '<main><p id="next">Renews automatically; next refresh 12/29/2026.</p></main>',
+    )
+    expect(await ocultarFechas(page)).toBe(1)
+    expect((await page.locator('#next').innerText()).trim()).toBe(
+      'Renews automatically.',
+    )
+  })
+
+  test('refuses a chart axis that names the year', async ({ page }) => {
+    await monta(
+      page,
+      `<main><h1>Spend</h1><svg width="300" height="40"><text y="20">Dec 3</text><text x="90" y="20">Dec 5</text>
+        <text x="180" y="20">Dec 7</text><title>Dec 7, 2026</title></svg><input value="Dec 7, 2026"></main>`,
+    )
+    await ocultarFechas(page)
+    await expect(clean(page, 'spend')).rejects.toThrow(/date/)
+  })
+
   test('is idempotent and reports nothing to mask on a clean page', async ({
     page,
   }) => {
@@ -1043,6 +1120,177 @@ test.describe('capture target — the dates a capture would carry', () => {
     ).toBe('')
     // and a second masking after the restore works again
     expect(await ocultarFechas(page)).toBe(2)
+  })
+
+  test('counts only what appeared since the last mask', async ({ page }) => {
+    await monta(
+      page,
+      '<main><h1>Audit</h1><p>Created Oct 12, 2026</p><svg><text>Oct 12</text></svg></main>',
+    )
+    expect(await ocultarFechas(page)).toBe(2)
+    expect(await ocultarFechas(page)).toBe(0)
+    await page.evaluate(() =>
+      document.querySelector('main')!.append('Updated Oct 13, 2026'),
+    )
+    expect(await ocultarFechas(page)).toBe(1)
+  })
+
+  test('masks again a chart label the page draws again after the mask', async ({
+    page,
+  }) => {
+    // The page answers the first mask with a new label, the way a chart does when its read lands.
+    const redraws = `<main><h1>Audit</h1><svg><text id="t">Oct 12</text></svg></main>
+      <script>
+        const label = document.querySelector('#t')
+        const fresh = label.cloneNode(true)
+        new MutationObserver((_, observer) => {
+          observer.disconnect()
+          label.replaceWith(fresh)
+        }).observe(label, { attributes: true })
+      </script>`
+    await monta(page, redraws)
+    await ocultarFechas(page, { version: VERSION })
+    await expect(
+      exigirInstanteLimpio(page, 'audit', { version: VERSION }),
+    ).rejects.toThrow(/dates the image/)
+
+    await monta(page, redraws)
+    await ocultarYExigirInstante(page, 'audit', { version: VERSION })
+    await expect(page.locator('#t')).toHaveCSS('visibility', 'hidden')
+  })
+
+  test('keeps the days of a chart axis the page draws again after the mask', async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      `<main><h1>Spend</h1><svg><text id="t">Nov 29</text><text>Dec 1</text><text>Dec 3</text></svg></main>
+      <script>
+        const label = document.querySelector('#t')
+        const fresh = label.cloneNode(true)
+        new MutationObserver((_, observer) => {
+          observer.disconnect()
+          label.replaceWith(fresh)
+        }).observe(label, { attributes: true })
+      </script>`,
+    )
+    await ocultarYExigirInstante(page, 'finops', { version: VERSION })
+    await expect(page.locator('#t')).toHaveCSS('visibility', 'visible')
+  })
+
+  test('still refuses a date the mask does not reach', async ({ page }) => {
+    await monta(page, '<main><h1>Audit</h1><input value="Oct 12, 2026"></main>')
+    await expect(
+      ocultarYExigirInstante(page, 'audit', { version: VERSION }),
+    ).rejects.toThrow(/dates the image/)
+  })
+})
+
+test.describe('capture target — the lower edge', () => {
+  test('leaves out the line and the control the edge cuts, and puts them back', async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      `<main><h1>Tools</h1><div style="height:90px;overflow:auto;font:16px/20px sans-serif">
+        <p id="whole" style="margin:0">One<br>Two<br>Three<br>Four<br>Five</p>
+        </div><div style="height:50px;overflow:auto"><p style="margin:0;height:30px">Row</p><button id="b" style="height:36px">Test</button></div></main>`,
+    )
+    const clip = (id: string) =>
+      page.locator(id).evaluate((el) => getComputedStyle(el).clipPath)
+    // Four lines of 20 px fit in 90 px; the fifth is cut at its middle, and the button too.
+    expect(await limpiarBordeInferior(page)).toBe(2)
+    // From the fifth line's top, which the font's own height moves by a pixel.
+    expect(await clip('#whole')).toMatch(/^inset\(0px 0px (19|20)px\)$/)
+    expect(await clip('#b')).toBe('inset(100%)')
+    await restaurarBordeInferior(page)
+    expect(await clip('#whole')).toBe('none')
+    expect(await clip('#b')).toBe('none')
+  })
+
+  test('leaves out the whole line of a row when the edge cuts its larger text or its link', async ({
+    page,
+  }) => {
+    const row = (id: string) =>
+      `<li style="display:flex;align-items:center;gap:8px;height:40px"><b id="${id}-who" style="font:20px/24px sans-serif">Noah</b>
+        <a id="${id}-what" href="#" style="display:block;font:10px/24px sans-serif">Started</a>
+        <span id="${id}-when" style="font:10px/12px sans-serif">2 minutes ago</span></li>`
+    const linked = row('link').replace('20px/24px', '10px/12px')
+    await monta(
+      page,
+      `<main><h1>Audit</h1><div style="height:68px;overflow:hidden"><ul style="margin:0;padding:0">${row('whole')}${row('cut')}</ul></div>
+        <div style="height:88px;overflow:hidden"><ul style="margin:60px 0 0;padding:0">${linked}</ul></div></main>`,
+    )
+    const clip = (id: string) =>
+      page.locator(id).evaluate((el) => getComputedStyle(el).clipPath)
+    // The edge is at 68. In the second row, 40 to 80, the name and the link end below it and the smaller time above it.
+    // In the row of its own, 60 to 100 with the edge at 88, only the link ends below.
+    expect(await limpiarBordeInferior(page)).toBe(6)
+    expect(await clip('#cut-who')).not.toBe('none')
+    for (const id of [
+      '#cut-what',
+      '#cut-when',
+      '#link-who',
+      '#link-what',
+      '#link-when',
+    ])
+      expect(await clip(id)).toBe('inset(100%)')
+    expect(await clip('#whole-who')).toBe('none')
+    expect(await clip('#whole-when')).toBe('none')
+    await restaurarBordeInferior(page)
+    expect(await clip('#cut-when')).toBe('none')
+  })
+
+  test('keeps the icon of a control whose name is only for a screen reader', async ({
+    page,
+  }) => {
+    await monta(
+      page,
+      `<main><h1>Work</h1><div style="display:flex;align-items:center;height:32px"><button id="tab" style="display:flex;align-items:center;height:24px">
+        <svg id="icon" width="16" height="16"></svg>
+        <span style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;white-space:nowrap;font:12px/10px sans-serif">Changes</span>
+        <b id="count" style="font:12px/16px sans-serif">2</b></button></div></main>`,
+    )
+    expect(await limpiarBordeInferior(page)).toBe(0)
+  })
+
+  test('leaves out a badge whose text is under the edge', async ({ page }) => {
+    await monta(
+      page,
+      `<main><h1>Tools</h1><div style="height:60px;overflow:hidden;font:12px/16px sans-serif"><p style="margin:0;height:55px">Row</p>
+        <span id="badge" style="display:inline-block;padding:8px;background:#dfd">Working</span></div></main>`,
+    )
+    expect(await limpiarBordeInferior(page)).toBe(1)
+    expect(
+      await page
+        .locator('#badge')
+        .evaluate((el) => getComputedStyle(el).clipPath),
+    ).toBe('inset(100%)')
+  })
+
+  test('leaves out a card of which only the upper edge is left, and keeps one that shows its first line', async ({
+    page,
+  }) => {
+    const card = (id: string, lines: number) =>
+      `<section id="${id}" style="border:1px solid #ccc;border-radius:8px;padding:8px;box-sizing:border-box;height:200px">
+        ${'<p style="margin:0">Line</p>'.repeat(lines)}</section>`
+    await monta(
+      page,
+      `<main><h1>Work</h1><div style="height:50px;overflow:hidden;font:16px/20px sans-serif">${card('shown', 5)}</div>
+        <div style="height:70px;overflow:hidden;font:16px/20px sans-serif"><p style="margin:0;height:50px">Row</p>${card('empty', 5)}</div></main>`,
+    )
+    const clip = (id: string) =>
+      page.locator(id).evaluate((el) => getComputedStyle(el).clipPath)
+    await limpiarBordeInferior(page)
+    expect(await clip('#shown')).toBe('none')
+    expect(await clip('#empty')).toBe('inset(100%)')
+    await restaurarBordeInferior(page)
+    expect(await clip('#empty')).toBe('none')
+  })
+
+  test('changes nothing where the page fits', async ({ page }) => {
+    await monta(page, '<main><h1>Work</h1><p>All of it</p></main>')
+    expect(await limpiarBordeInferior(page)).toBe(0)
   })
 })
 

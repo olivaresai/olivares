@@ -2,31 +2,101 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// The console's type is self-hosted and is GNOME's: Adwaita Sans (one variable face, weights
-// 100-900) for every text of the interface and its titles, Adwaita Mono 400/700 for machine
-// text, both under the SIL Open Font License 1.1. This pins what ships: the exact font files,
-// their license text next to them in the built console, the notice that credits them, and the
-// first-paint budget — two files, at most 130 KB, the bold mono declared but loaded only when
-// a page asks.
+// The console's type is self-hosted and is the website's: Inter for every text of the interface,
+// Space Grotesk for titles and figures, JetBrains Mono for machine text, each one variable, all
+// under the SIL Open Font License 1.1. This pins what ships: the exact font files and the
+// characters each one is fetched for, their license text next to them in the built console, the
+// notice that credits them, and the first-paint budget: three files, at most 115 KB.
 /// <reference types="node" />
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 // vitest runs with cwd = web/.
 const FONTS = 'src/assets/fonts'
-const SANS = `${FONTS}/adwaita-sans/adwaita-sans-latin-wght-normal.woff2`
-const MONO_400 = `${FONTS}/adwaita-mono/adwaita-mono-latin-400-normal.woff2`
-const MONO_700 = `${FONTS}/adwaita-mono/adwaita-mono-latin-700-normal.woff2`
-const LICENSE = 'public/licenses/fonts/AdwaitaFonts-OFL.txt'
-// The Latin subset every face declares and every file holds; other scripts fall back to the
-// system face of their kind.
+const LICENSES = 'public/licenses/fonts'
 const LATIN =
   'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD'
+const LATIN_EXT =
+  'U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF'
+const CYRILLIC = 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116'
 
-const sha256 = (p: string) =>
-  createHash('sha256').update(readFileSync(p)).digest('hex')
+// Every face, in the order fonts.css declares them. The files are those of the npm packages
+// @fontsource-variable/{inter,space-grotesk,jetbrains-mono} 5.3.0, byte for byte, and the ranges
+// are the ones those packages give them.
+const FACES: [
+  family: string,
+  weights: string,
+  file: string,
+  range: string,
+  sha256: string,
+][] = [
+  [
+    'Inter',
+    '100 900',
+    'inter/inter-latin-wght-normal.woff2',
+    LATIN,
+    '3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62',
+  ],
+  [
+    'Inter',
+    '100 900',
+    'inter/inter-latin-ext-wght-normal.woff2',
+    LATIN_EXT,
+    '34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956',
+  ],
+  [
+    'Inter',
+    '100 900',
+    'inter/inter-cyrillic-wght-normal.woff2',
+    CYRILLIC,
+    '71d5ee93cc1e9f1d520a3a8b66456de18c7879d8df09d57fcd2eaff75fef0075',
+  ],
+  [
+    'Space Grotesk',
+    '300 700',
+    'space-grotesk/space-grotesk-latin-wght-normal.woff2',
+    LATIN,
+    '0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d',
+  ],
+  [
+    'Space Grotesk',
+    '300 700',
+    'space-grotesk/space-grotesk-latin-ext-wght-normal.woff2',
+    LATIN_EXT,
+    '952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166',
+  ],
+  [
+    'JetBrains Mono',
+    '100 800',
+    'jetbrains-mono/jetbrains-mono-latin-wght-normal.woff2',
+    LATIN,
+    '18be452724bfdc236c074ca94a249a7f41a86752c7d04ab258ce9ed5651f6a7e',
+  ],
+  [
+    'JetBrains Mono',
+    '100 800',
+    'jetbrains-mono/jetbrains-mono-latin-ext-wght-normal.woff2',
+    LATIN_EXT,
+    '79bfdab9ba467e26eea4122e6f2567e188dd8a09a8c730d501fc487c4ab99c6e',
+  ],
+  [
+    'JetBrains Mono',
+    '100 800',
+    'jetbrains-mono/jetbrains-mono-cyrillic-wght-normal.woff2',
+    CYRILLIC,
+    'd274604c40757f98f07df623a8b8fb5194508a6fa4f5413a7a107f09e3b7452a',
+  ],
+]
+// The Latin part of each family: what a page needs before its first render.
+const FIRST_PAINT = [
+  'inter/inter-latin-wght-normal.woff2',
+  'space-grotesk/space-grotesk-latin-wght-normal.woff2',
+  'jetbrains-mono/jetbrains-mono-latin-wght-normal.woff2',
+]
+
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '')
+const indexCss = stripComments(readFileSync('src/index.css', 'utf8'))
 
 /** Every @font-face rule of a stylesheet, as a property map. */
 function fontFaces(css: string): Record<string, string>[] {
@@ -40,135 +110,135 @@ function fontFaces(css: string): Record<string, string>[] {
   )
 }
 
-describe('self-hosted type: Adwaita Sans and Adwaita Mono', () => {
-  it('ships the three font files, the Latin subsets of adwaita-fonts 49.0', () => {
-    // Made once from https://download.gnome.org/sources/adwaita-fonts/49/adwaita-fonts-49.0.tar.xz
-    // (sha256 3157c620eb5b72b25ab156d194aa4eb223f9870d547fe83fdbdf06d3e7becb37) with fontTools
-    // 4.66.1 and brotli 1.2.0, unmodified but for the subset:
-    //   pyftsubset <ttf> --unicodes=<LATIN> --layout-features='*' --name-IDs='*' --flavor=woff2
-    // sans/AdwaitaSans-Regular.ttf  8381c33b9a44f066f2b99dba3d416a2342891e28c956a35dfd8d16ee2987e6d4
-    // mono/AdwaitaMono-Regular.ttf  3c1b7072fe32be57cd7a603513e6caf5af498011bbf12372aee5fc790a3762f5
-    // mono/AdwaitaMono-Bold.ttf     0754849ae9c9c2b672ecacd4a00bfe0b1f2597b28ab4b60607848dcd9322c032
-    expect(sha256(SANS)).toBe(
-      'a85cd485afd1dd1c7a4df6b8bece3bdd976e971c9996a4104c26a6c9bdfc0695',
-    )
-    expect(sha256(MONO_400)).toBe(
-      '0c91e911219e213e011a92436f4dab2e2ef08921ee37f79c7b37ac8bdc682911',
-    )
-    expect(sha256(MONO_700)).toBe(
-      '57e3ebaab8822b71cea3e7d02951618f459921255d9fc4339bc5ec5d419b3f06',
-    )
+describe('self-hosted type: Inter, Space Grotesk and JetBrains Mono', () => {
+  it('ships the eight font files and no other', () => {
+    const shipped = readdirSync(FONTS, { recursive: true, encoding: 'utf8' })
+      .filter((f) => statSync(`${FONTS}/${f}`).isFile())
+      .sort()
+    expect(shipped).toEqual(FACES.map(([, , file]) => file).sort())
+    for (const [, , file, , sha256] of FACES)
+      expect(
+        createHash('sha256')
+          .update(readFileSync(`${FONTS}/${file}`))
+          .digest('hex'),
+        file,
+      ).toBe(sha256)
   })
 
-  it('ships the font license in the built console and credits both faces in NOTICE', () => {
-    const text = readFileSync(LICENSE, 'utf8')
-    expect(text).toContain('SIL Open Font License, Version 1.1')
+  it('declares each file for the weights it holds and the characters it draws', () => {
+    expect(fontFaces(readFileSync('src/styles/fonts.css', 'utf8'))).toEqual(
+      FACES.map(([family, weights, file, range]) => ({
+        'font-family': `'${family}'`,
+        'font-style': 'normal',
+        'font-weight': weights,
+        'font-display': 'swap',
+        'unicode-range': range,
+        src: `url('../assets/fonts/${file}') format('woff2')`,
+      })),
+    )
+    expect(indexCss).toContain("@import './styles/fonts.css';")
+  })
+
+  it('ships the license of the three families and credits them in NOTICE', () => {
+    expect(readdirSync(LICENSES)).toEqual(['OFL.txt'])
+    const text = readFileSync(`${LICENSES}/OFL.txt`, 'utf8')
+    const notice = readFileSync('../NOTICE', 'utf8')
     expect(text).toContain(
       'SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007',
     )
-    for (const line of [
-      'Copyright (c) 2016, The Inter Project Authors',
-      'Copyright (c) 2015-2025, Renzhi Li',
-      'Copyright (c) 2025, Jamie Gravendeel',
-      'Copyright (c) 2025, Florian Müllner',
-    ])
-      expect(text).toContain(line)
-    const notice = readFileSync('../NOTICE', 'utf8')
-    for (const name of ['Adwaita Sans', 'Adwaita Mono'])
-      expect(notice).toContain(name)
-    expect(notice).toContain(`web/${LICENSE}`)
-    for (const old of [
-      'Inter-OFL.txt',
-      'SpaceGrotesk-OFL.txt',
-      'JetBrainsMono-OFL.txt',
+    for (const authors of [
+      'Copyright 2016 The Inter Project Authors',
+      'Copyright 2020 The Space Grotesk Project Authors',
+      'Copyright 2020 The JetBrains Mono Project Authors',
     ]) {
-      expect(notice).not.toContain(old)
-      expect(existsSync(`public/licenses/fonts/${old}`)).toBe(false)
+      expect(text).toContain(authors)
+      expect(notice).toContain(authors)
     }
+    expect(notice).toContain(`web/${LICENSES}/OFL.txt`)
   })
 
-  it('declares Adwaita Sans as one variable face and Adwaita Mono at 400 and 700', () => {
-    const faces = fontFaces(readFileSync('src/styles/fonts.css', 'utf8'))
-    expect(faces).toHaveLength(3)
-    const family = (name: string) =>
-      faces.filter((f) => f['font-family'] === `'${name}'`)
-    const sans = family('Adwaita Sans')
-    expect(sans).toHaveLength(1)
-    expect(sans[0]['font-weight']).toBe('100 900')
-    const mono = family('Adwaita Mono')
-    expect(mono.map((f) => f['font-weight']).sort()).toEqual(['400', '700'])
-    for (const f of faces) {
-      expect(f['font-display']).toBe('swap')
-      expect(f['font-style']).toBe('normal')
-      expect(f.src).toMatch(/format\('woff2'\)$/)
-      expect(f['unicode-range']).toBe(LATIN)
-    }
-    const srcs = faces.map((f) => /url\('\.\.\/(.+?)'\)/.exec(f.src)![1])
-    expect(srcs).toEqual(
-      [SANS, MONO_400, MONO_700].map((p) => p.replace('src/', '')),
-    )
-  })
-
-  it('loads two files on first paint, within 130 KB, and the bold mono only on demand', () => {
+  it('loads three files on first paint, within 115 KB, and the others on demand', () => {
     const html = readFileSync('index.html', 'utf8')
-    const preloads = [
-      ...html.matchAll(/<link\b[^>]*\brel="preload"[^>]*>/g),
-    ].map((m) => m[0])
-    const fonts = preloads.filter((l) => /\bas="font"/.test(l))
-    expect(fonts).toHaveLength(2)
+    const fonts = [...html.matchAll(/<link\b[^>]*\brel="preload"[^>]*>/g)]
+      .map((m) => m[0])
+      .filter((l) => /\bas="font"/.test(l))
     for (const l of fonts) {
       expect(l).toContain('type="font/woff2"')
       expect(l).toMatch(/\bcrossorigin\b/)
     }
-    const hrefs = fonts.map((l) => /href="([^"]+)"/.exec(l)![1])
-    expect(hrefs).toEqual([`/${SANS}`, `/${MONO_400}`])
-    // 128,916 bytes measured: Adwaita Sans keeps both axes as drawn (opsz 14-32, wght
-    // 100-900). The three earlier faces fit 95 KB; these two do not.
-    const firstPaint = statSync(SANS).size + statSync(MONO_400).size
-    expect(firstPaint).toBeLessThanOrEqual(130_000)
-    expect(html).not.toContain('adwaita-mono-latin-700-normal')
+    expect(fonts.map((l) => /href="([^"]+)"/.exec(l)![1])).toEqual(
+      FIRST_PAINT.map((file) => `/${FONTS}/${file}`),
+    )
+    // 110,948 bytes measured.
+    const bytes = FIRST_PAINT.map((file) => statSync(`${FONTS}/${file}`).size)
+    expect(bytes.reduce((a, b) => a + b)).toBeLessThanOrEqual(115_000)
   })
 
-  it('loads no other face: no Inter, Space Grotesk, JetBrains Mono, Geist or fontsource', () => {
-    const index = readFileSync('src/index.css', 'utf8')
-    expect(stripComments(index)).toContain("@import './styles/fonts.css';")
+  it('takes no face from a package or another host', () => {
     for (const file of [
       'src/styles/fonts.css',
       'src/index.css',
       'index.html',
       'src/main.tsx',
+      'package.json',
     ])
       expect(readFileSync(file, 'utf8'), file).not.toMatch(
-        /\bInter\b|Space Grotesk|JetBrains Mono|Geist|fontsource|inter-latin|space-grotesk|jetbrains-mono/,
+        /@fontsource|fonts\.(?:googleapis|gstatic)\.com|Adwaita|Geist/,
       )
-    for (const old of ['inter', 'space-grotesk', 'jetbrains-mono', 'geist'])
-      expect(existsSync(`${FONTS}/${old}`), old).toBe(false)
-    expect([SANS, MONO_400, MONO_700].every((f) => existsSync(f))).toBe(true)
+  })
+
+  it('sets every title and figure of 17 px or more in the title face, by its step', () => {
+    const rule =
+      /:is\(([^)]*)\):not\(:lang\(ru\), :lang\(uk\)\)\s*\{\s*font-family: var\(--font-display\);/.exec(
+        indexCss,
+      )
+    const wear = rule![1].split(',').map((s) => s.trim().slice(1))
+    const steps = [
+      ...readFileSync('src/styles/tokens.css', 'utf8').matchAll(
+        /--(text-[a-z]+(?:-[a-z]+)*): ([\d.]+)rem;/g,
+      ),
+    ]
+    expect(steps.length).toBeGreaterThan(5)
+    expect(wear.sort()).toEqual(
+      steps
+        .filter(([, , rem]) => Number(rem) * 16 >= 17)
+        .map(([, step]) => step)
+        .sort(),
+    )
+    // Space Grotesk draws no Cyrillic: there the title face is Inter, by the step and by name.
+    expect(indexCss).toMatch(
+      /\.font-display:is\(:lang\(ru\), :lang\(uk\)\)\s*\{\s*font-family: var\(--font-sans\);/,
+    )
   })
 
   it('sets the text as drawn: no forced feature, no synthesized bold, emphasis still slanted', () => {
     // Bold comes from the variable face's real weights. No italic face ships, so <em>, the
     // italic classes and italic code comments keep the slant the browser draws.
-    const index = stripComments(readFileSync('src/index.css', 'utf8'))
-    const body = /\bbody\s*\{([^}]*)\}/.exec(index)![1]
+    const body = /\bbody\s*\{([^}]*)\}/.exec(indexCss)![1]
     expect(body).toMatch(/font-feature-settings:\s*normal;/)
     expect(body).toMatch(/font-synthesis-weight:\s*none;/)
-    expect(index).not.toMatch(/font-synthesis:\s*none/)
-    expect(index).not.toMatch(/font-synthesis-style:\s*none/)
-    for (const m of index.matchAll(/font-feature-settings:\s*([^;]+);/g))
+    expect(indexCss).not.toMatch(/font-synthesis:\s*none/)
+    expect(indexCss).not.toMatch(/font-synthesis-style:\s*none/)
+    for (const m of indexCss.matchAll(/font-feature-settings:\s*([^;]+);/g))
       expect(m[1]).toBe('normal')
   })
 
   it('shows code as typed: no ligature turns >= into one glyph in machine text', () => {
-    // Adwaita Mono has no ligature (HarfBuzz shapes >=, !=, -> and => in these files to one
-    // glyph per character), but a fallback face of the mono stack may have one; a command or
-    // a script must show the characters it holds. Commands in tool rows are spans with the
-    // font-mono utility, not code elements.
-    const index = stripComments(readFileSync('src/index.css', 'utf8'))
-    const off = [...index.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    // JetBrains Mono joins >=, != and -> into one sign (its `calt` feature); a command or a
+    // script must show the characters it holds. Commands in tool rows are spans with the
+    // font-mono utility, the code editor and the terminal set the face themselves.
+    const off = [...indexCss.matchAll(/([^{}]+)\{([^}]*)\}/g)]
       .filter((m) => /font-variant-ligatures:\s*none;/.test(m[2]))
       .flatMap((m) => m[1].split(',').map((s) => s.trim()))
-    for (const selector of ['code', 'kbd', 'samp', 'pre', '.font-mono'])
+    for (const selector of [
+      'code',
+      'kbd',
+      'samp',
+      'pre',
+      '.font-mono',
+      '.cm-scroller',
+      '.xterm',
+    ])
       expect(off).toContain(selector)
   })
 })

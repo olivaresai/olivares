@@ -34,6 +34,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -260,7 +261,8 @@ type Request struct {
 	// and never logged.
 	Header map[string]string
 	// Credentials are resolved secrets sent outside headers (for example a
-	// PagerDuty routing key). They are used only to scrub reflected diagnostics.
+	// PagerDuty routing key). They scrub reflected diagnostics, and a private key
+	// among them is refused: the body itself is a document and is not looked at.
 	Credentials []string
 	// Body is the request body, resent verbatim on each attempt.
 	Body []byte
@@ -332,6 +334,11 @@ func (c *Client) attempt(ctx context.Context, method string, req Request) (attem
 	for k, v := range req.Header {
 		httpReq.Header.Set(k, v)
 	}
+	// Asked here and not of the doer, whose transport may be a caller's own that asks
+	// nothing. Terminal: the same key is refused again.
+	if err := refusePrivateKey(httpReq, req.Credentials); err != nil {
+		return attemptResult{retryable: false}, 0, fmt.Errorf("delivery: %s %s: %w", method, safeURL(req.URL), err)
+	}
 
 	resp, err := c.doer.Do(httpReq)
 	if err != nil {
@@ -378,6 +385,15 @@ func (c *Client) attempt(ctx context.Context, method string, req Request) (attem
 	retryAfter := parseRetryAfter(resp.Header.Get("Retry-After"))
 	r.retryable = c.opts.retryable(resp.StatusCode)
 	return r, retryAfter, fmt.Errorf("delivery: %s %s: status %d: %s", method, safeURL(req.URL), resp.StatusCode, r.Body)
+}
+
+// refusePrivateKey refuses a request that would send a private key as its credential, in a
+// header, in the URL or in what the connector says it put in the body.
+func refusePrivateKey(req *http.Request, credentials []string) error {
+	if slices.ContainsFunc(credentials, keyguard.IsPrivateKey) {
+		return keyguard.ErrPrivateKey
+	}
+	return keyguard.Check(req)
 }
 
 // backoff returns the delay before the attempt after `attempt` (1-based). A

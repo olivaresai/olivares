@@ -23,7 +23,6 @@ import {
 import { useTranslation } from 'react-i18next'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { PathText } from '@/components/ui/path-text'
-import { StatusChip, type StatusTone } from '@/components/ui/status-chip'
 import { Tag } from '@/components/ui/tag'
 import {
   Tooltip,
@@ -36,19 +35,20 @@ import type { RunDTO } from '@/lib/api/sessions/types'
 import { formatDuration } from '@/lib/format'
 import { refTail } from '@/features/shared/entity-names'
 import { parseSessionLinkHref } from './markdown'
-import { mergeSessions, runLabel } from './provenance'
+import { isAsleepRun, mergeSessions, runLabel } from './provenance'
 import { PANE_PARAM, SESSION_PARAM } from './session-address'
-import {
-  sessionDisplayState,
-  type SessionStatus,
-} from './session-display-state'
+import { sessionDisplayState } from './session-display-state'
 import {
   runAddress,
   runIdentitySet,
   sessionHref,
   useLoadedRuns,
 } from './session-lineage'
-import { useStatusWord } from './session-status'
+import {
+  SessionStatusChip,
+  SessionStatusMark,
+  useStatusWord,
+} from './session-status'
 import { SessionToolMark } from './session-tool-mark'
 import './i18n'
 import '@/features/agentops/i18n'
@@ -56,15 +56,6 @@ import '@/features/agentops/i18n'
 export type OpenSessionHandler = (address: string, run?: RunDTO) => void
 
 export const OpenSessionContext = createContext<OpenSessionHandler | null>(null)
-
-const STATUS_TONE: Record<SessionStatus, StatusTone> = {
-  working: 'ok',
-  'needs-you': 'need',
-  done: 'neutral',
-  failed: 'bad',
-  paused: 'neutral',
-  idle: 'neutral',
-}
 
 /** Computes a session's duration in milliseconds when start and end timestamps are available. */
 export function runDurationMs(run: RunDTO): number | null {
@@ -84,7 +75,8 @@ export function runPreviewSnippet(run: RunDTO): string | null {
   if (typeof extra.summary === 'string' && extra.summary.trim()) {
     return extra.summary.trim()
   }
-  if (run.reason?.trim()) return run.reason.trim()
+  // Why a session sleeps is the engine's own mark, and its state already says it sleeps.
+  if (run.reason?.trim() && !isAsleepRun(run)) return run.reason.trim()
   if (
     run.title?.trim() &&
     run.name?.trim() &&
@@ -153,10 +145,7 @@ export function SessionPreviewBody({
 
   const merged = mergeSessions([], [run])[0]!
   const display = sessionDisplayState(merged)
-  const statusLabel =
-    display.runState === 'pending'
-      ? t('agentops:state.pending')
-      : statusWord(display.status)
+  const statusLabel = statusWord(display.status, display.runState)
   const title = runLabel(run)
   const driver = run.provider_driver || null
   const overrideModel =
@@ -172,7 +161,7 @@ export function SessionPreviewBody({
   return (
     <div data-testid="session-preview-card" className="flex flex-col gap-2">
       <div className="flex items-start gap-2">
-        <SessionToolMark driver={driver} status={display.status} size="sm" />
+        <SessionToolMark driver={driver} size="base" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-caption font-semibold text-text">
             {title}
@@ -190,12 +179,9 @@ export function SessionPreviewBody({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <StatusChip
-          tone={STATUS_TONE[display.status]}
-          ring={display.status === 'working'}
-        >
+        <SessionStatusChip status={display.status}>
           {statusLabel}
-        </StatusChip>
+        </SessionStatusChip>
         {account ? <Tag>{account}</Tag> : null}
         {duration !== null ? (
           <span className="text-metadata tabular-nums text-text-3">
@@ -292,6 +278,7 @@ export function SessionLinkChip({
   onOpenSession?: OpenSessionHandler
 }) {
   const { t } = useTranslation('sessions')
+  const statusWord = useStatusWord()
   const parsed = useMemo(() => parseSessionLinkHref(href), [href])
   const loadedRuns = useLoadedRuns(runs)
   const openSession = useNavigateToSession(onOpenSession)
@@ -353,15 +340,27 @@ export function SessionLinkChip({
               onMouseLeave={hover.onLeave}
               onFocus={hover.onEnter}
               onBlur={hover.onLeave}
-              aria-label={t('sessionLink.chipAria', { title: fallbackTitle })}
+              // The words it shows come first: a voice asks for a link by them.
+              aria-label={[
+                useCustomLabel && cleanedLabel !== fallbackTitle
+                  ? cleanedLabel
+                  : null,
+                t('sessionLink.chipAria', { title: fallbackTitle }),
+                display ? statusWord(display.status, display.runState) : null,
+              ]
+                .filter(Boolean)
+                .join(', ')}
               className="inline-flex max-w-full items-center gap-1.5 rounded-ctl border border-line bg-surface px-1.5 py-px align-baseline text-caption font-medium text-text no-underline transition-colors hover:border-line-strong hover:bg-hover focus-ring"
             >
-              <SessionToolMark
-                driver={driver}
-                status={display?.status ?? 'idle'}
-                size="sm"
-              />
-              <span className="max-w-56 truncate">{shownLabel}</span>
+              <SessionToolMark driver={driver} />
+              {/* `self-baseline`: the chip stands on the line of its words, not of its mark. */}
+              <span className="max-w-56 self-baseline truncate leading-5">
+                {shownLabel}
+              </span>
+              {/* No word fits here: the shape shows the state, and the link's name says it. */}
+              {display ? (
+                <SessionStatusMark status={display.status} decorative />
+              ) : null}
             </a>
           </TooltipTrigger>
         </PopoverAnchor>

@@ -68,7 +68,10 @@ type LocalAdmission struct {
 	target  opgate.SQLiteTarget
 	anchors []opgate.Anchor
 	root    *opgate.Lease
-	witness RestoreEnrolmentWitness
+	// releaseSetup gives back lockSQLiteSetup: from before the first key of a new data
+	// directory is made until its store is, a second command waits, then loads those keys.
+	releaseSetup func()
+	witness      RestoreEnrolmentWitness
 	// localComplete is the COMPLETE local record's keyset, where local evidence
 	// exists. It is the only source of the expected per-purpose selection: the
 	// database column carries a digest and nothing else.
@@ -130,6 +133,10 @@ func BeginLocalAdmission(ctx context.Context, cfg store.Config, dataDir string) 
 			return nil, fmt.Errorf("%w: %v", ErrRestoreCoordinationUnknown, terr)
 		}
 		adm.target = target
+		// Before the shared lease below: a process that waits here holds nothing.
+		if adm.releaseSetup, err = lockSQLiteSetup(ctx, target); err != nil {
+			return nil, err
+		}
 		if a := target.Anchor(); !a.Zero() {
 			adm.anchors = append(adm.anchors, a)
 		}
@@ -137,9 +144,11 @@ func BeginLocalAdmission(ctx context.Context, cfg store.Config, dataDir string) 
 	if len(adm.anchors) > 0 {
 		lease, ok, err := opgate.TryAcquire(opgate.ModeShared, adm.anchors...)
 		if err != nil {
+			adm.Close()
 			return nil, err
 		}
 		if !ok {
+			adm.Close()
 			return nil, fmt.Errorf(
 				"a disaster-recovery operation holds this installation (%s): its restore control is exclusive, and this command will not load signing keys or open the store while it runs. Wait for that operation to finish, or ask it for its status",
 				dataDir)
@@ -289,6 +298,9 @@ func (a *LocalAdmission) Open(ctx context.Context, signEvent store.AuditEventSig
 	if err != nil {
 		return nil, err
 	}
+	if a.releaseSetup != nil {
+		defer a.releaseSetup()
+	}
 	return openPrepared(ctx, in.cfg, register, prepareThroughReadiness, nil, in)
 }
 
@@ -361,6 +373,9 @@ func (a *LocalAdmission) Close() {
 		return
 	}
 	a.closed = true
+	if a.releaseSetup != nil {
+		a.releaseSetup()
+	}
 	// The retained PostgreSQL session is retired HERE, on every path. It was taken
 	// before the loaders and it is given back once the publication decision has been
 	// made (or the boot has failed), never held into the life of the served engine.

@@ -33,6 +33,7 @@ off and the product says so: never a fabricated empty inventory.
     "name": "anthropic-org",
     "kind": "claude-api",
     "tenant": "<tenant-id>",
+    "poll_seconds": 3600,
     "config": {
       "admin_key": "<admin-api-key-reference>",
       "cost_report": "true",
@@ -41,6 +42,9 @@ off and the product says so: never a fabricated empty inventory.
   }]
 }
 ```
+
+Both sources on this page read once, each time the server starts. `poll_seconds` repeats the
+read: here, every hour.
 
 The keys that matter (from the shipped descriptor; defaults in parentheses):
 
@@ -117,7 +121,7 @@ connector never holds it.
 
 Billed and estimated spend, sliced by the dimensions the telemetry carries
 (team and project labels become first-class), in **Budgets**; org
-members, non-human identities and their scopes in **Identity & NHI**; posture
+members, non-human identities and their scopes in **People**; posture
 findings (shadow auth, surface degradation, WIF footguns) in **Security**.
 
 ## Limits

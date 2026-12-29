@@ -81,8 +81,8 @@ func (m *Module) terminalNetwork(ctx context.Context, tenant model.TenantID, ws 
 }
 
 // terminalNetworkName is what the ledger records of a terminal's network: "organization"
-// for a shell held to no host (a terminal of the folder alone, or of a session held to none),
-// "session" for one held to its session's hosts, "none" offline. "host" is kept for the
+// for a shell whose policy opens the network (egress.Policy.OpensNetwork()), "session"
+// for one held to its session's listed hosts, "none" offline. "host" is kept for the
 // entries of terminals that had this server's network, which no terminal has any more.
 func terminalNetworkName(p *egress.Policy) string {
 	switch {
@@ -90,7 +90,7 @@ func terminalNetworkName(p *egress.Policy) string {
 		return "host"
 	case p.Offline:
 		return "none"
-	case p.Open:
+	case p.OpensNetwork():
 		return "organization"
 	default:
 		return "session"

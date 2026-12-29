@@ -57,6 +57,8 @@
     "lostTouch": "Зв’язок із сервером втрачено. Вхід може ще виконуватися.",
     "method": "Спосіб входу",
     "methods": {
+      "claudeai": "Підписка Claude",
+      "console": "Anthropic Console (оплата за використання)",
       "opencode": "OpenCode Zen і безкоштовні моделі (ключ API)",
       "opencode-go": "OpenCode Go (ключ API)",
       "chatgpt-headless": "ChatGPT Pro/Plus (без графічного інтерфейсу)",

@@ -3,7 +3,7 @@ title: 在局域网之外访问控制台
 description: 检查控制台的本地暴露情况，并使用私有 tailnet 或具名隧道进行远程访问。
 ---
 
-以系统管理员身份打开**设置 → 登录与安全 → 控制台访问**。该卡片会显示 HTTP/HTTPS 和 gRPC
+以系统管理员身份打开**设置 → 登录 → 控制台访问**。该卡片会显示 HTTP/HTTPS 和 gRPC
 监听器、本地地址、传输方式、公共 URL 以及管理操作增强认证策略。`olivares doctor` 会根据已保存的
 启动记录增加一项 `console-exposure` 检查。如果已为此本地引擎保存了 CLI 登录，它还会读取当前策略；
 否则它会把策略报告为 `not read`。经过认证的 API 是 `GET /v1/console/exposure`。

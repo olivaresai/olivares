@@ -30,7 +30,6 @@ const CONFIG_FILES = [
   'vite.config.ts',
   'package.json',
   'scripts/console-modules.ts',
-  'src/security/zod-first-chunk.ts',
 ]
 async function copyConfig(from: string, to: string) {
   for (const file of CONFIG_FILES) {

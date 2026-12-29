@@ -19,8 +19,8 @@ Two design decisions define it, and both are the security posture:
 - **It does not load eBPF programs itself.** [Tetragon](https://tetragon.io)
   does the kernel capture, deployed as a separate hardened service holding
   `CAP_BPF` + `CAP_PERFMON`. The connector is a **zero-capability, read-only
-  consumer** of Tetragon's JSON event export (a shared file/FIFO, mode
-  `0600`, or stdin).
+  consumer** of Tetragon's JSON event export (a shared file, a FIFO
+  or stdin).
 - **It is blind to TLS bodies and payloads.** It observes access
   relationships: never content.
 
@@ -60,7 +60,53 @@ side. On a single host, `connectors/ebpf/deploy/docker-compose.yaml` is the
 same split without Kubernetes. The full architecture and hardening notes are
 in `connectors/ebpf/deploy/README.md`.
 
+Tetragon creates its log with mode `0600`, and both examples run the connector as another
+user. Add `--export-file-perm=640` to Tetragon's options. On Kubernetes, set
+`fsGroup: 65532` in the pod's `securityContext`. With Compose, give the volume's folder the
+group 65532 and the mode `2750`, so that the log gets that group too.
+
+### On a host with the Olivares AI package
+
+There the server reads the log itself, as the user `olivares`. Give the log a folder of its
+own. Do not use `/run/olivares` (the same folder as `/var/run/olivares`): systemd deletes it
+each time the server stops. Do not use `/var/lib/olivares` either: only the server should
+open files there.
+
+```bash
+sudo install -d -o root -g olivares -m 2750 /srv/tetragon-export
+sudo install -d /etc/tetragon/tetragon.conf.d
+echo /srv/tetragon-export/tetragon.log | sudo tee /etc/tetragon/tetragon.conf.d/export-filename
+echo 640 | sudo tee /etc/tetragon/tetragon.conf.d/export-file-perm
+```
+
+Copy the two TracingPolicies from `connectors/ebpf/deploy/` to `/etc/tetragon/tetragon.tp.d/`.
+
+If SELinux is enforcing, give the folder a label that the server may read. `semanage` is in
+the package `policycoreutils-python-utils`.
+
+```bash
+sudo stat -c %C /srv/tetragon-export | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_var_lib_t '/srv/tetragon-export(/.*)?' && sudo restorecon -RF /srv/tetragon-export
+```
+
+If the command prints a label, the folder belongs to another service or to the system, and
+nothing changes: use another folder.
+
+Restart Tetragon and wait for its log: Tetragon creates it at the first event, not when it
+starts. Check that the user `olivares` can read it, and then restart the server.
+
+```bash
+sudo systemctl restart tetragon
+until sudo test -s /srv/tetragon-export/tetragon.log; do sleep 1; done
+sudo -u olivares head -n 1 /srv/tetragon-export/tetragon.log && sudo systemctl restart olivares
+```
+
+This checks the permissions of the file, not SELinux: `head` does not run in the server's
+domain.
+
 ## 2. Declare the source
+
+This is the path on a host with the package. For the Kubernetes and Compose examples, write
+`/var/run/olivares/tetragon.log` instead.
 
 ```json
 {
@@ -69,7 +115,7 @@ in `connectors/ebpf/deploy/README.md`.
     "kind": "ebpf",
     "tenant": "<tenant-id>",
     "config": {
-      "events_path": "/var/run/olivares/tetragon.log",
+      "events_path": "/srv/tetragon-export/tetragon.log",
       "detect_evasion": "true"
     }
   }]
@@ -96,8 +142,8 @@ marked `approximate`. The detector's output lands in **Security** as
 findings: a session that stops emitting while the kernel still sees activity
 is exactly the case this source exists for:
 
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="The Security view listing findings from the estate's detective sources." />
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="The Security view listing findings from the estate's detective sources." />
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Security: what holds every session, the active stops, and the checks while agents work." />
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Security: what holds every session, the active stops, and the checks while agents work." />
 
 ## Limits
 

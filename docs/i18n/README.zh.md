@@ -40,7 +40,7 @@
 curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh
 ```
 
-已在 AlmaLinux、Rocky Linux 和 RHEL 10、Fedora 44 和 45、Debian 12 和 13、Ubuntu 24.04 和 26.04，以及 openSUSE Leap 16（有[单独的步骤](../../INSTALL.md#native-package-rpm-with-zypper-opensuse-leap-160)）上测试。 这些命令适用于 `bash`、`sh` 和 `zsh`。如果使用 `fish`，请先运行 `bash`。
+软件包已在 AlmaLinux、Rocky Linux 和 RHEL 10、Fedora 44 和 45、Debian 12 和 13、Ubuntu 24.04 和 26.04，以及 openSUSE Leap 16 上测试。 这些命令适用于 `bash`、`sh` 和 `zsh`。如果使用 `fish`，请先运行 `bash`。
 
 然后在任意电脑上打开 `https://<server>:8443`，按照[第一个会话](#第一个会话)操作。如需使用系统自带的软件包管理器或其他平台，请展开对应的部分：
 
@@ -93,7 +93,7 @@ apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL
 
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
-img=docker.io/olivaresai/olivares:$tag && apparmor= &&
+img=docker.io/olivaresai/olivares:$tag && { docker pull $img || img=ghcr.io/olivaresai/olivares:$tag; } && apparmor= &&
 docker run --rm --entrypoint cat $img \
   /usr/share/olivares/olivares-sessions.json > olivares-sessions.json &&
 if docker info --format '{{.SecurityOptions}}' | grep -q apparmor; then
@@ -236,7 +236,7 @@ brew install olivaresai/tap/olivares && olivares quickstart
 
 | | 适用于 | 增加的功能 |
 |---|---|---|
-| **Olivares&nbsp;AI&nbsp;Community**<br>免费，AGPL-3.0 | 个人、家庭、刚起步的团队 | 以上全部 |
+| **Olivares&nbsp;AI&nbsp;Community**<br>免费，AGPL-3.0 | 个人、家庭、刚起步的团队 | 会话、聊天、自有提供商、终端、文件、Git、审批与签名记录 |
 | **Olivares&nbsp;AI&nbsp;Engineer**<br>每月&nbsp;19&nbsp;美元 | 进阶用户或小型团队 | 一屏查看多个会话、访问地图、规则、技能、知识、记忆、MCP 服务器、用量与限额、共享提供商、授予个人的文件夹，以及代理可用但无人可读的机密 |
 | **Olivares&nbsp;AI&nbsp;Business**<br>每月&nbsp;99&nbsp;美元 | 公司 | 使用你的目录登录（LDAP、SAML、OIDC、SCIM）、群组和部门、连接你的服务器、数据库和 API、面向非编程人员的门户、按人员和部门统计的成本，以及审计证据 |
 | **Olivares&nbsp;AI&nbsp;Enterprise**<br>按合同 | 多个组织，或没有互联网的场所 | 一次部署服务多个组织，以及离线隔离安装 |

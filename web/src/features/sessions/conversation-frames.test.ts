@@ -18,6 +18,7 @@ import {
   sameModel,
   stripAnsi,
   truncateSummary,
+  wholeDiff,
   type ConversationItem,
   type ConversationKind,
 } from './conversation-frames'
@@ -996,7 +997,7 @@ describe('a result the tool marked as an error (F1C)', () => {
   })
 })
 
-// The interrupt button (issue 3989, Claude Code 2.1.x): the tool answers it with a
+// The interrupt button (Claude Code 2.1.x): the tool answers it with a
 // synthetic user frame, then a `result` of subtype error_during_execution. Neither is the
 // person's message or a failure; the words the turn had streamed stay.
 describe('an interrupted Claude Code turn', () => {
@@ -1465,11 +1466,14 @@ describe('a real Claude Code 2.1.309 stream', () => {
       added: 3,
       removed: 2,
       lines: [' alpha', '-beta', '-gamma', '+delta', '+zeta', '+eta'],
+      // Each in its own file: a removed line in the one before the edit.
+      numbers: [1, 2, 3, 2, 3, 4],
     })
     expect(items.find((i) => i.toolName === 'Write')?.toolDiff).toEqual({
       added: 5,
       removed: 0,
       lines: ['+alpha', '+beta', '+gamma', '+epsilon', '+omega'],
+      numbers: [1, 2, 3, 4, 5],
     })
   })
 
@@ -1960,6 +1964,61 @@ describe('the mini diff of an edit', () => {
     expect(diff?.removed).toBe(15)
     expect(diff?.lines).toHaveLength(6)
     expect(diff?.lines[0]).toBe(' before')
+  })
+
+  it('reads every line again for the opened call, and numbers none the tool did not place', () => {
+    const items = mapConversationFrames([
+      edit('e1', numbered(20, 'old'), numbered(30, 'new')),
+    ])
+    const call = items.find((i) => i.toolName === 'Edit')!
+    const whole = wholeDiff(call)!
+    expect(whole.lines).toHaveLength(50)
+    expect(whole.lines[20]).toBe('+new 0')
+    expect(whole.numbers).toBeUndefined()
+    // The row's own diff stays the excerpt.
+    expect(call.toolDiff?.lines).toHaveLength(6)
+  })
+
+  it("reads a Codex file change's patch: its counts over every file, its lines numbered", () => {
+    const change = (changes: object[]) =>
+      mapConversationFrames([
+        JSON.stringify({
+          method: 'item/completed',
+          params: {
+            turnId: 't1',
+            item: {
+              type: 'fileChange',
+              id: 'f1',
+              status: 'completed',
+              changes,
+            },
+          },
+        }),
+      ])[0]
+    const patched = change([
+      {
+        path: 'a.go',
+        kind: { type: 'update' },
+        diff: '@@ -4,3 +4,3 @@ func a()\n x\n-return a\n+return a + b\n y\n',
+      },
+      { path: 'b.go', kind: { type: 'add' }, diff: 'one\ntwo\n' },
+    ])!
+    expect(patched.toolDiff).toEqual({
+      added: 3,
+      removed: 1,
+      lines: [' x', '-return a', '+return a + b', ' y'],
+      numbers: [4, 5, 5, 6],
+    })
+    expect(
+      change([{ path: 'b.go', kind: 'add', diff: 'one\ntwo' }])!.toolDiff,
+    ).toEqual({
+      added: 2,
+      removed: 0,
+      lines: ['+one', '+two'],
+      numbers: [1, 2],
+    })
+    // A change whose tool sent no patch has no lines to show, and none is invented.
+    expect(change([{ path: 'c.go', kind: 'update' }])!.toolDiff).toBeUndefined()
   })
 
   it('shows no lines for an edit that changed nothing', () => {

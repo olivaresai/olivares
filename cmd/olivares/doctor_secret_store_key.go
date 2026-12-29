@@ -5,8 +5,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -20,11 +22,43 @@ import (
 // the store without starting an engine and changes nothing; no key material is in
 // what it reports. It is required once there is a key to compare: a key that is not
 // the store's fails, since the engine then does not start. engine and dsn name the
-// store as serve is given it; with no dsn it is the store the data directory records.
+// store as serve is given it. What they and the environment leave out is the service's
+// (its env file, as serviceStore reads it), else what the data directory records. The
+// key and the store are taken from it together: the data directory of a server that
+// moved to PostgreSQL can still hold the SQLite store of its first start, which that
+// key never sealed.
 func doctorSecretStoreKey(ctx context.Context, dataDir, engine, dsn string, getenv func(string) string) doctorCheck {
 	c := doctorCheck{Name: "secret-store-key"}
+	own := getenv
+	config := installConfigFor(dataDir)
+	if config != "" {
+		service, err := readServerEnvFile(config)
+		switch {
+		case err != nil && !errors.Is(err, os.ErrNotExist) && (dsn == "" || own(secretStoreKeyEnv) == ""):
+			c.Status, c.Detail = "unknown", "the service's configuration "+config+", which names its store and its key, was not used: "+err.Error()
+			c.Remediation = "run doctor as root, with that file owned by root and writable only by root"
+			return c
+		case err == nil:
+			flags := serveFlagValues(service["OLIVARES_EXTRA_ARGS"])
+			if serves := cmp.Or(flags["engine"], "sqlite"); engine != "" && engine != serves {
+				break // the flags name another store than the service's, which its key did not seal
+			}
+			getenv = func(name string) string { return cmp.Or(own(name), service[name]) }
+			if dsn == "" && flags["dsn"] != "" {
+				engine = cmp.Or(flags["engine"], "sqlite")
+				if dsn, err = resolveDSNRef(ctx, "--dsn", flags["dsn"], getenv); err != nil {
+					c.Status, c.Detail = "unknown", "the DSN of the service's store, which "+config+" names, cannot be read"
+					c.Remediation = "run doctor as root"
+					return c
+				}
+			}
+		}
+	}
 	key, from, err := dr.SealerKeyInEffect(dataDir, secretStoreKeyFile, secretStoreKeyEnv, getenv)
 	defer clear(key)
+	if from == secretStoreKeyEnv && own(secretStoreKeyEnv) == "" {
+		from += " in " + config
+	}
 	switch {
 	case errors.Is(err, dr.ErrStoreKeyRotationInterrupted):
 		c.Status, c.Required, c.Detail = "fail", true, from+" is left from an interrupted rotation of the store's key"

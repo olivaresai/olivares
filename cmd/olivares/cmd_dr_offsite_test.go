@@ -197,6 +197,29 @@ func TestDROffsitePushPullList(t *testing.T) {
 	}
 }
 
+// A download that breaks off is an error, and the bundle an earlier pull left at --out is still whole.
+func TestDRPullKeepsTheEarlierBundleWhenTheDownloadBreaks(t *testing.T) {
+	srv, _, flags := newMockOffsite(t)
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = fmt.Fprint(w, "the first part")
+	})
+	dir := t.TempDir()
+	out := filepath.Join(dir, "estate.drbundle")
+	if err := os.WriteFile(out, []byte("an earlier bundle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if said, err := runDR(t, append([]string{"pull", "--name", "estate.drbundle", "--out", out}, flags...)...); err == nil {
+		t.Fatalf("a broken download passed for a bundle:\n%s", said)
+	}
+	if got, err := os.ReadFile(out); err != nil || string(got) != "an earlier bundle" {
+		t.Errorf("the earlier bundle is now %q (%v)", got, err)
+	}
+	if left, err := os.ReadDir(dir); err != nil || len(left) != 1 {
+		t.Errorf("files left beside the bundle: %v (%v)", left, err)
+	}
+}
+
 // TestDRBackupOffsiteReplication proves `dr backup --offsite-*` replicates the
 // just-written bundle off-box in one shot.
 func TestDRBackupOffsiteReplication(t *testing.T) {

@@ -131,7 +131,7 @@
     "escalatedTo": "Escalated to {{group}}",
     "escalatedHint": "This request passed its escalation window and was escalated.",
     "filterStatus": "Status",
-    "statusAll": "All statuses",
+    "statusAll": "Any decision",
     "runSweep": "Handle overdue requests",
     "newRequest": "New request",
     "empty": "No approval requests",
@@ -152,7 +152,12 @@
     "approving": "Approving…",
     "deny": "Deny",
     "noMatch": "No request matches the search",
-    "noMatchHint": "Clear the search to see every request in this list."
+    "noMatchHint": "Clear the search to see every request in this list.",
+    "view": "Requests",
+    "waiting": "Waiting",
+    "decided": "Decided",
+    "moreWaiting": "Showing {{shown}}. More are waiting.",
+    "moreDecided": "Showing {{shown}}. More were decided."
   },
   "status": {
     "pending": "Pending",
@@ -194,10 +199,10 @@
     "body": "It will appear in the approval queue and require the configured number of human approvals before the action can proceed. A matching approval policy overrides the values below.",
     "action": "Action",
     "actionHint": "The action that needs approval (required).",
-    "subjectKind": "Subject kind",
-    "subjectKindHint": "What class of thing the action targets (optional).",
-    "subjectRef": "Subject reference",
-    "subjectRefHint": "Which specific subject (optional, opaque reference).",
+    "subjectKind": "What it acts on",
+    "subjectKindHint": "The kind of thing the action changes, for example deployment (optional).",
+    "subjectRef": "Which one",
+    "subjectRefHint": "Its name or ID, so the people who decide know which one (optional).",
     "reason": "Reason",
     "reasonHint": "Context for the reviewers (optional).",
     "requiredApprovals": "Required approvals",
@@ -212,8 +217,8 @@
     "title": "Approval request",
     "overview": "Overview",
     "action": "Action",
-    "subjectKind": "Subject kind",
-    "subjectRef": "Subject",
+    "subjectKind": "What it acts on",
+    "subjectRef": "Which one",
     "requestedBy": "Requested by",
     "status": "Status",
     "threshold": "Threshold",
@@ -264,9 +269,10 @@
       "empty": "The built-in roles show here, each with what it can do.",
       "does": {
         "owner": "All permissions within the tenant",
-        "admin": "The above, plus tenant IAM — users, memberships, tokens, settings",
+        "admin": "The above, plus tenant IAM (users, memberships, tokens, settings), the audit trail, rules, security findings and spend",
         "editor": "The above, plus write operational data",
-        "viewer": "Read operational data and the audit trail"
+        "member": "Start sessions and work with the files of the folders given to them",
+        "viewer": "Read operational data"
       }
     },
     "empty": "No policies",
@@ -279,8 +285,7 @@
     "enabledYes": "Enabled",
     "enabledNo": "Disabled",
     "customPolicies": "Custom policies",
-    "newApproval": "New approval threshold",
-    "foldNote": "Deny rules are written below, as custom policies. The rules already stored here keep applying and stay editable here."
+    "foldNote": "New rules are written below, in one editor: what may, may not or needs approval to happen. The rules already stored here keep applying and stay editable here."
   },
   "policyEditor": {
     "createTitle": "New policy",
@@ -298,7 +303,7 @@
     "rulePermissionPlaceholder": "governance:policy:admin",
     "ruleVerb": "Verb",
     "ruleResource": "Resource",
-    "rulePrincipalKind": "Principal kind",
+    "rulePrincipalKind": "Who it stops",
     "ruleAny": "Any",
     "ruleMinAal": "Minimum sign-in",
     "ruleMinAalNone": "None",
@@ -312,8 +317,8 @@
     "countError": "Enter a whole number from 0 to {{max}}.",
     "matchAction": "Match action",
     "matchActionHint": "Empty = matches any action.",
-    "matchSubjectKind": "Match subject kind",
-    "matchSubjectKindHint": "Empty = matches any subject kind.",
+    "matchSubjectKind": "Only for requests that act on",
+    "matchSubjectKindHint": "The kind of thing, for example deployment. Leave it empty for any.",
     "create": "Create policy",
     "save": "Save changes",
     "confirmCreateBody": "An enabled ABAC policy further-restricts access immediately; an enabled approval policy starts requiring human approvals for matching actions. Takes effect immediately.",
@@ -323,6 +328,10 @@
     "credentialWarning": "That looks like a credential value. Policy rules carry references and selectors only — never a secret.",
     "expiresIn": "Expires in",
     "escalateIn": "Escalates in",
+    "callers": {
+      "user": "People",
+      "token": "API tokens"
+    },
     "fallbackGroup": "Then ask this group",
     "fallbackGroupHint": "Once that time has passed, the people of this group are told and may decide.",
     "fallbackGroupNone": "Nobody else"
@@ -652,7 +661,10 @@
       "unreadable": "A rule you cannot read",
       "unknown": "A rule that could not be read"
     },
-    "securityWarning": "Security warning from the tool"
+    "securityWarning": "Security warning from the tool",
+    "ruleLabel": "Rule",
+    "reachLabel": "Reaches",
+    "approvedBy": "Approved by"
   },
   "list": {
     "loadedOnly": "Search covers only the rows loaded so far; load more to read further."
@@ -675,5 +687,48 @@
     "empty": "Nothing has been decided today.",
     "by": "by {{names}}",
     "more": "Showing the latest {{shown}}. More were decided today."
+  },
+  "rulesThatAsk": {
+    "title": "Rules that ask",
+    "none": "No approval rule is on. A request waits only where the server asks by default.",
+    "actionOn": "{{action}}, on {{target}}",
+    "anythingOn": "Anything on {{target}}",
+    "everything": "Every request",
+    "all": "See and change the rules",
+    "approvals": "{{count}} approvals",
+    "approvals_one": "{{count}} approval",
+    "approvals_other": "{{count}} approvals"
+  },
+  "rulesElsewhere": {
+    "title": "Rules kept on other pages"
+  },
+  "ruleCheck": {
+    "run": "Test this rule",
+    "title": "What this rule would do",
+    "matchesNothing": "Rule {{n}} matches no permission of this server, so it would stop nothing.",
+    "andMore": "and {{more}} more",
+    "locksRules": "It also takes away the permission to change rules, so people could not come back here to undo it.",
+    "requests": "It matches {{matched}} of the {{total}} requests read: the ones that wait and the last ones decided.",
+    "noRequests": "There is no request yet to test it on.",
+    "cannotReadQueue": "You cannot read the requests, so there is nothing to test it on.",
+    "noteDeny": "Read from the permissions this server has. Nothing is saved until you save the rule.",
+    "noteApproval": "Where another approval rule matches the same request, the server decides which one applies. Nothing is saved until you save the rule.",
+    "who": {
+      "everyone": "Rule {{n}} takes {{count}} permissions from everyone, people and API tokens:",
+      "everyone_one": "Rule {{n}} takes {{count}} permission from everyone, people and API tokens:",
+      "everyone_other": "Rule {{n}} takes {{count}} permissions from everyone, people and API tokens:",
+      "people": "Rule {{n}} takes {{count}} permissions from people, not from API tokens:",
+      "people_one": "Rule {{n}} takes {{count}} permission from people, not from API tokens:",
+      "people_other": "Rule {{n}} takes {{count}} permissions from people, not from API tokens:",
+      "tokens": "Rule {{n}} takes {{count}} permissions from API tokens, not from people:",
+      "tokens_one": "Rule {{n}} takes {{count}} permission from API tokens, not from people:",
+      "tokens_other": "Rule {{n}} takes {{count}} permissions from API tokens, not from people:",
+      "below": "Rule {{n}} takes {{count}} permissions from anyone signed in below AAL{{level}}, and from every API token:",
+      "below_one": "Rule {{n}} takes {{count}} permission from anyone signed in below AAL{{level}}, and from every API token:",
+      "below_other": "Rule {{n}} takes {{count}} permissions from anyone signed in below AAL{{level}}, and from every API token:",
+      "peopleBelow": "Rule {{n}} takes {{count}} permissions from people signed in below AAL{{level}}:",
+      "peopleBelow_one": "Rule {{n}} takes {{count}} permission from people signed in below AAL{{level}}:",
+      "peopleBelow_other": "Rule {{n}} takes {{count}} permissions from people signed in below AAL{{level}}:"
+    }
   }
 }

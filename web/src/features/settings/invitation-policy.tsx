@@ -66,7 +66,7 @@ export function InvitationPolicy() {
   const valid = Number.isInteger(days) && days >= MIN_DAYS && days <= MAX_DAYS
   return (
     <form
-      className="flex max-w-xl flex-col gap-4"
+      className="flex max-w-form flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
         if (valid) save.mutate({ ttl_days: days })
@@ -87,6 +87,7 @@ export function InvitationPolicy() {
             name={t('invitations.days')}
             description={t('invitations.hint')}
             descriptionId="invitations-days-hint"
+            error={save.error}
             control={
               <Input
                 aria-label={t('invitations.days')}
@@ -110,7 +111,11 @@ export function InvitationPolicy() {
         disabled={!valid}
         reason={t('invitations.hint')}
       >
-        <Button type="submit" disabled={save.isPending || !valid}>
+        <Button
+          type="submit"
+          className="self-start"
+          disabled={save.isPending || !valid}
+        >
           {t('tracing.apply')}
         </Button>
       </DisabledReason>

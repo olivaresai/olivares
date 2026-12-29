@@ -511,52 +511,15 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 	// precedence; removing a pin reveals the original entry again. Account paths
 	// use their existing home grants: a child-writable discovery path must never
 	// add a grant that could follow a symlink outside that home.
-	if p.ProviderHome != nil && p.ProviderHome.UserHome != "" {
-		original := filepath.Join(p.ProviderHome.UserHome, filepath.FromSlash(facts.SkillsDir))
-		// The driver-owned path has fixed depth. Open each component as a real
-		// directory so neither intermediate nor final links can expose names.
-		var entries []fs.DirEntry
-		var account *os.Root
-		engineHome, err := os.UserHomeDir()
-		if err == nil {
-			engineHome, err = filepath.EvalSymlinks(engineHome)
+	if home := p.ProviderHome; home != nil {
+		if err := m.linkAccountSkills(ctx, tenant, runRef, driver, home.UserHome, facts.SkillsDir, destination); err != nil {
+			return err
 		}
-		if err == nil && engineHome == p.ProviderHome.UserHome && (m.ServerLoginOpen == nil || !m.ServerLoginOpen(ctx, tenant)) {
-			err = errors.New("server home skills are not available to this organization")
-		}
-		if err == nil {
-			account, err = os.OpenRoot(p.ProviderHome.UserHome)
-		}
-		if err == nil {
-			for _, part := range strings.Split(facts.SkillsDir, "/") {
-				next, openErr := openRealDir(account, part)
-				closeErr := account.Close()
-				account, err = next, errors.Join(openErr, closeErr)
-				if err != nil {
-					break
-				}
-			}
-			if account != nil {
-				if err == nil {
-					entries, err = readDirBounded(ctx, account, skillset.MaxFiles)
-				}
-				err = errors.Join(err, account.Close())
-			}
-		}
-		if err != nil {
-			entries = nil
-			if !errors.Is(err, os.ErrNotExist) {
-				m.warnf("sessions: account skills discovery skipped", "run_ref", runRef, "error", redactErr(err))
-			}
-		}
-		for _, entry := range entries {
-			name := filepath.Join(destination, entry.Name())
-			if _, err := os.Lstat(name); err == nil {
-				continue
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			if err := os.Symlink(filepath.Join(original, entry.Name()), name); err != nil {
+		// Claude Code keeps the account's skills in its configuration home, which is not under
+		// HOME on the server's own login. A governed launch leaves that home's settings out
+		// (--setting-sources), and its skills with them.
+		if driver == providerDriverClaude && filepath.Join(home.ConfigHome, "skills") != filepath.Join(home.UserHome, filepath.FromSlash(facts.SkillsDir)) {
+			if err := m.linkAccountSkills(ctx, tenant, runRef, driver, home.ConfigHome, "skills", destination); err != nil {
 				return err
 			}
 		}
@@ -641,6 +604,74 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 		cleanup()
 	})
 	return nil
+}
+
+// linkAccountSkills links the entries of home/dir, a skills folder of the account, into the
+// session's discovery folder, except the names that folder already has. A folder that cannot be read
+// is left out of the session, with a warning.
+func (m *Module) linkAccountSkills(ctx context.Context, tenant model.TenantID, runRef, driver, home, dir, destination string) error {
+	if home == "" {
+		return nil
+	}
+	entries, err := m.accountSkills(ctx, tenant, driver, home, dir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			m.warnf("sessions: account skills discovery skipped", "run_ref", runRef, "error", redactErr(err))
+		}
+		return nil
+	}
+	for _, entry := range entries {
+		name := filepath.Join(destination, entry.Name())
+		if _, err := os.Lstat(name); err == nil {
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := os.Symlink(filepath.Join(home, filepath.FromSlash(dir), entry.Name()), name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// accountSkills lists home/dir. The homes of the server's own user are open only where its login is
+// (ServerLoginOpen).
+func (m *Module) accountSkills(ctx context.Context, tenant model.TenantID, driver, home, dir string) ([]fs.DirEntry, error) {
+	engineHome, err := os.UserHomeDir()
+	if err == nil {
+		engineHome, err = filepath.EvalSymlinks(engineHome)
+	}
+	if err != nil {
+		return nil, err
+	}
+	engineConfig := ""
+	if rel, ok := standardConfigDir(driver); ok {
+		engineConfig = filepath.Join(engineHome, rel)
+		if resolved, err := filepath.EvalSymlinks(engineConfig); err == nil {
+			engineConfig = resolved
+		}
+	}
+	if (home == engineHome || home == engineConfig) && (m.ServerLoginOpen == nil || !m.ServerLoginOpen(ctx, tenant)) {
+		return nil, errors.New("server home skills are not available to this organization")
+	}
+	// The driver-owned path has fixed depth. Open each component as a real
+	// directory so neither intermediate nor final links can expose names.
+	account, err := os.OpenRoot(home)
+	if err != nil {
+		return nil, err
+	}
+	for _, part := range strings.Split(dir, "/") {
+		next, openErr := openRealDir(account, part)
+		if err := errors.Join(openErr, account.Close()); err != nil {
+			if next != nil {
+				_ = next.Close()
+			}
+			return nil, err
+		}
+		account = next
+	}
+	entries, err := readDirBounded(ctx, account, skillset.MaxFiles)
+	return entries, errors.Join(err, account.Close())
 }
 
 // SkillsSelectionResolver resolves what a run's stored targets select: the skills

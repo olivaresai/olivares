@@ -276,7 +276,7 @@ describe('the status bar says how things stand', () => {
   // Settings > About, where they live, and to nobody else. A member sees neither.
   it('says only what is live, at the quiet 12 px step: a member sees no store, product or edition', () => {
     const { rerender } = renderIntel(<StatusBar />)
-    expect(bar()).toHaveClass('text-[12px]', 'text-text-3')
+    expect(bar()).toHaveClass('text-metadata', 'text-text-3')
     for (const edition of ['community', 'enterprise', undefined]) {
       state.edition = edition
       rerender(<StatusBar />)
@@ -434,7 +434,10 @@ describe('the status bar says how things stand', () => {
     state.needsYou = 2
     renderIntel(<StatusBar />)
     expect(within(bar()).getByText('7 sessions open')).toBeVisible()
-    expect(within(bar()).getByText('2 need you')).toHaveClass('text-warn')
+    expect(within(bar()).getByText('2 need you')).toHaveClass(
+      'font-medium',
+      'text-warn',
+    )
   })
 
   it('counts the sessions the list shows, while Stop all still stops an archived one that runs', () => {

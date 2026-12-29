@@ -114,10 +114,12 @@ describe('the page of a view whose module is off', () => {
         'Push commits, open pull requests and merge through approved Git targets',
       ),
     ).toBeInTheDocument()
-    // The view's icon as a state page draws it: large and quiet; the name a real title.
-    expect(
-      document.querySelector('[data-slot="module-not-enabled"] svg'),
-    ).toHaveClass('size-18', 'text-text-3')
+    // The view's icon as a state page draws it: in the quiet tile; the name a real title.
+    const tile = document.querySelector(
+      '[data-slot="module-not-enabled"] [data-slot="state-tile"]',
+    )
+    expect(tile).toHaveClass('size-14', 'bg-tile', 'text-text-2')
+    expect(tile!.querySelector('svg')).not.toBeNull()
     expect(heading).toHaveClass('text-[1.375rem]/7', 'font-extrabold')
     expect(screen.queryByText(/not enabled on this installation/i)).toBeNull()
     expect(screen.queryByText('Git publication screen')).toBeNull()

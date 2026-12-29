@@ -30,6 +30,7 @@ Claude Code 遥测告诉你在开发者机器上运行了什么。**Anthropic ad
     "name": "anthropic-org",
     "kind": "claude-api",
     "tenant": "<tenant-id>",
+    "poll_seconds": 3600,
     "config": {
       "admin_key": "<admin-api-key-reference>",
       "cost_report": "true",
@@ -38,6 +39,8 @@ Claude Code 遥测告诉你在开发者机器上运行了什么。**Anthropic ad
   }]
 }
 ```
+
+本页的两个源只在服务器每次启动时读取一次。`poll_seconds` 会重复读取：此处为每小时一次。
 
 重要的键（来自所发布的描述符；默认值在括号中）：
 
@@ -94,9 +97,9 @@ Gemini Enterprise Agent Platform (formerly Vertex AI) 或 Microsoft Foundry 上�
 
 ## 你将在 console 中看到什么
 
-已计费与估算支出，按遥测所携带的维度切分（team 和 project 标签成为一等的），在 **Budgets** 中；
-组织成员、非人类身份及其范围在 **Identity & NHI** 中；姿态发现（影子认证、表面降级、WIF 隐患）在
-**Security** 中。
+已计费与估算支出，按遥测所携带的维度切分（team 和 project 标签成为一等的），在 **预算** 中；
+组织成员、非人类身份及其范围在 **人员** 中；姿态发现（影子认证、表面降级、WIF 隐患）在
+**安全** 中。
 
 ## 诚实局限
 

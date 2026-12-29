@@ -19,6 +19,9 @@ und ihre Governance): einen Verzeichnis-**Roster**-Reconciler, die
 Engine, das **Human-in-the-loop**-Freigabe-Gate und Policy-/Identitäts-**Authoring-
 Backends**. Dies ist die Wurzel jeder *gouvernierten* Aktion im Produkt.
 
+<img class="light:sl-hidden" src="/overview/07-permissions-dark.webp" alt="Berechtigungen in Olivares AI Business: was jede Rolle darf, wie viele Personen sie haben und welche Regeln eine Genehmigung verlangen.">
+<img class="dark:sl-hidden" src="/overview/07-permissions-light.webp" alt="Berechtigungen in Olivares AI Business: was jede Rolle darf, wie viele Personen sie haben und welche Regeln eine Genehmigung verlangen.">
+
 ## Was es ist
 
 Das Modul sitzt auf dem Management-Layer und ist die **Entscheidungs**-Autorität für

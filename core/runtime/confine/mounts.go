@@ -100,8 +100,11 @@ type OwnCopy struct {
 	// File is the file as the caller judged it (ReadFileOf): when another one is at its path, the
 	// child is not started.
 	File ReadFile
-	// In is a directory the child may write. The copy is made there, and its name is gone before
-	// the child starts: only the file's path leads to it.
+	// In is a directory the child may write. The copy is made on a tmpfs that covers In in
+	// the child's mount namespace until the copy is bound, with the label it would have in In,
+	// so no other writer to In ever sees it. Where the host refuses that tmpfs, the copy has a
+	// name in In itself until it is bound, and only a private directory guarantees that no
+	// other writer to In reaches it meanwhile.
 	In string
 }
 

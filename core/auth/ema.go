@@ -299,6 +299,10 @@ func (g *EMAGrant) Grant(ctx context.Context, assertion, authenticatedClientID, 
 	if p.Superadmin {
 		return EMATokenResponse{}, fmt.Errorf("%w: superadmin must authenticate first-party, not via an EMA assertion", ErrInvalidExchange)
 	}
+	raised, err := g.authr.raisedAwaitsOwner(ctx, p.UserID, federatedLogin)
+	if err != nil {
+		return EMATokenResponse{}, fmt.Errorf("%w: identity standing check failed: %v", ErrInvalidExchange, err)
+	}
 	var admitErr error
 	if err := g.authr.st.AuthView(ctx, func(as store.AuthScope) error {
 		u, err := as.Users().Get(ctx, p.UserID)
@@ -311,6 +315,13 @@ func (g *EMAGrant) Grant(ctx context.Context, assertion, authenticatedClientID, 
 		}
 		if u.Status != model.StatusActive || u.DeletedAt != nil {
 			admitErr = ErrInvalidCredentials
+			return nil
+		}
+		// The subject and the address open no more here than at the sign-in (sso_link.go).
+		if awaits, err := userAwaitsOwner(ctx, as, u.ID, federatedLogin); err != nil {
+			return err
+		} else if awaits || raised {
+			admitErr = signInAwaitsOwnerError{}
 			return nil
 		}
 		admitErr = loginAdmitted(ctx, as, u, u.CustodyScope())
@@ -445,7 +456,8 @@ func emaEmailFallbackAuthoritative(claimedDomains []string, soleTrustedIssuer bo
 
 // PrincipalForExternalID builds the authorization principal for the user
 // matched by their IdP-provisioned external_id (the SCIM externalId or
-// SSO subject). Returns (zero, false, nil) when no active user matches.
+// SSO subject). Returns (zero, false, nil) when no active user matches, and
+// store.ErrConflict when more than one account carries it: it then names nobody.
 func (a *Authenticator) PrincipalForExternalID(ctx context.Context, externalID string, assurance int) (Principal, bool, error) {
 	if strings.TrimSpace(externalID) == "" {
 		return Principal{}, false, nil
@@ -453,12 +465,15 @@ func (a *Authenticator) PrincipalForExternalID(ctx context.Context, externalID s
 	var p Principal
 	var found bool
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
-		us, _, e := as.Users().List(ctx, byEq("external_id", strings.TrimSpace(externalID), 1))
+		us, _, e := as.Users().List(ctx, byEq("external_id", strings.TrimSpace(externalID), 2))
 		if e != nil {
 			return e
 		}
 		if len(us) == 0 {
 			return nil
+		}
+		if len(us) > 1 {
+			return store.ErrConflict
 		}
 		u := us[0]
 		if u.Status != model.StatusActive {

@@ -63,11 +63,18 @@ func (a *Authenticator) SCIMListGroups(ctx context.Context, tenant model.TenantI
 	return out, err
 }
 
-// readOnlyGroupAncestors follows the same tenant, dangling-edge and cycle
-// boundaries as loadGroupClosure and collects origins this writer cannot change.
-// The operator can write NULL/operator ancestry; SCIM can write NULL ancestry.
+// readOnlyGroupAncestors collects the groups at and above parentID whose origin this writer
+// cannot change. The operator can write NULL/operator ancestry; SCIM can write NULL ancestry.
 func readOnlyGroupAncestors(ctx context.Context, as store.AuthScope, tenant model.TenantID, parentID model.ID, writer string) (map[model.ID]bool, error) {
-	claims := map[model.ID]bool{}
+	return groupAncestors(ctx, as, tenant, parentID, func(g model.UserGroup) bool {
+		return !mayWriteGroupOrigin(g.ProvisionedBy, writer)
+	})
+}
+
+// groupAncestors collects the groups at and above parentID that pick names. It follows the
+// same tenant, dangling-edge and cycle boundaries as loadGroupClosure.
+func groupAncestors(ctx context.Context, as store.AuthScope, tenant model.TenantID, parentID model.ID, pick func(model.UserGroup) bool) (map[model.ID]bool, error) {
+	picked := map[model.ID]bool{}
 	seen := map[model.ID]bool{}
 	for !parentID.IsZero() && !seen[parentID] {
 		seen[parentID] = true
@@ -81,12 +88,12 @@ func readOnlyGroupAncestors(ctx context.Context, as store.AuthScope, tenant mode
 		if g.TargetTenantID != tenant {
 			break
 		}
-		if !mayWriteGroupOrigin(g.ProvisionedBy, writer) {
-			claims[g.ID] = true
+		if pick(g) {
+			picked[g.ID] = true
 		}
 		parentID = g.ParentGroupID
 	}
-	return claims, nil
+	return picked, nil
 }
 
 // groupInTenant loads a group and enforces the tenant column filter:

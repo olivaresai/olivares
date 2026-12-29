@@ -326,7 +326,11 @@ func (o *supportBundleOptions) collectLogs(cmd *cobra.Command, assembler *suppor
 		runJournal := o.journalFn
 		if runJournal == nil {
 			runJournal = func(ctx context.Context, args []string) ([]byte, error) {
-				return exec.CommandContext(ctx, "journalctl", args...).CombinedOutput() // #nosec G204 -- fixed journalctl args; o.since is passed as a single argv value
+				journal := exec.CommandContext(ctx, "journalctl", args...) // #nosec G204 -- fixed journalctl args; o.since is passed as a single argv value
+				tail := supportTail{keep: int(limit)}
+				journal.Stdout, journal.Stderr = &tail, &tail
+				err := journal.Run()
+				return tailSupportBytes(tail.last, int(limit), tail.total), err
 			}
 		}
 		b, err := runJournal(cmd.Context(), journalArgs)
@@ -383,8 +387,25 @@ func readSupportTailFile(name string, limit int64) ([]byte, error) {
 	return formatTruncatedTail(buf, totalSize, int(limit)), nil
 }
 
+// supportTail keeps the end of what is written to it, at least keep bytes of it, and counts the
+// rest: a journal can hold more than the memory of the server.
+type supportTail struct {
+	keep  int
+	last  []byte
+	total int64
+}
+
+func (t *supportTail) Write(p []byte) (int, error) {
+	t.total += int64(len(p))
+	t.last = append(t.last, p...)
+	if len(t.last) > 2*t.keep {
+		t.last = append(t.last[:0], t.last[len(t.last)-t.keep:]...)
+	}
+	return len(p), nil
+}
+
 func tailSupportBytes(data []byte, limit int, originalTotal int64) []byte {
-	if len(data) <= limit {
+	if originalTotal <= int64(limit) {
 		return data
 	}
 	const reserveHeader = 128

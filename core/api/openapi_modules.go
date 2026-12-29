@@ -90,7 +90,7 @@ type moduleRoute struct {
 	// deniedReadPermission is the entity route's explicit visibility declaration.
 	// The mount check requires it to be in the module's permission catalog too.
 	deniedReadPermission auth.Permission
-	// governed says the route came through HandlePolicy/HandleSealed. It is RECORDED and not
+	// governed says the route came through HandlePolicy, HandleSealed or HandleSealedEntity. It is RECORDED and not
 	// derived: a governed route may carry zero metadata, so deriving it would make emptying a
 	// route's policy a silent downgrade.
 	governed bool
@@ -186,6 +186,16 @@ func (r recordingRegistrar) HandleSealed(
 	method, pattern string, perm auth.Permission, sealed SealedRoute, h ModuleHandler,
 ) {
 	r.HandlePolicy(method, pattern, perm, sealed.Metadata(), h)
+}
+
+// HandleSealedEntity records what HandleSealed does and the reference's read permission, as
+// HandleEntity does: the row a route is decided about changes neither its request nor its
+// response, and the mount check requires that permission in the module's catalog.
+func (r recordingRegistrar) HandleSealedEntity(
+	method, pattern string, perm auth.Permission, sealed SealedRoute, ref EntityRef, h ModuleHandler,
+) {
+	r.HandleSealed(method, pattern, perm, sealed, h)
+	(*r.out)[len(*r.out)-1].deniedReadPermission = ref.DeniedReadPermission
 }
 
 // WithCollectionScope records nothing new and returns the same recorder, because the

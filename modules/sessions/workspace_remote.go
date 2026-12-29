@@ -275,27 +275,28 @@ func (m *Module) handleDeleteWorkspaceRemote(w http.ResponseWriter, r *http.Requ
 }
 
 // remoteRegistrarOf reads the folder ref and its department, or the refusal of a caller
-// who is not the folder's registrar (folderRegistrar).
-func (m *Module) remoteRegistrarOf(ctx context.Context, mc api.ModuleContext, ref string) (model.Record, model.ID, error) {
+// who is not the folder's registrar (folderRegistrar). The context it answers carries the
+// admitted folder, for the write of its record (withAdmittedFolder).
+func (m *Module) remoteRegistrarOf(ctx context.Context, mc api.ModuleContext, ref string) (context.Context, model.Record, model.ID, error) {
 	if m.Data == nil {
-		return nil, "", &runErr{http.StatusServiceUnavailable, "workspace registry not available"}
+		return nil, nil, "", &runErr{http.StatusServiceUnavailable, "workspace registry not available"}
 	}
 	rec, err := m.loadWorkspaceRec(ctx, mc.Tenant, ref)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
-	owner, department, err := m.folderOwner(ctx, mc.Tenant, model.ID(rec.String(model.ColID)))
+	owner, department, err := m.folderOwner(ctx, mc.Tenant, recordID(rec))
 	if err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
 	if err := m.folderRegistrar(ctx, mc, owner); err != nil {
-		return nil, "", err
+		return nil, nil, "", err
 	}
-	return rec, department, nil
+	return withAdmittedFolder(ctx, mc, recordID(rec), owner, department), rec, department, nil
 }
 
 func (m *Module) setWorkspaceRemote(ctx context.Context, mc api.ModuleContext, ref string, in folderRemoteInput) (folderRemoteDTO, error) {
-	rec, department, err := m.remoteRegistrarOf(ctx, mc, ref)
+	ctx, rec, department, err := m.remoteRegistrarOf(ctx, mc, ref)
 	if err != nil {
 		return folderRemoteDTO{}, err
 	}
@@ -318,12 +319,8 @@ func (m *Module) setWorkspaceRemote(ctx context.Context, mc api.ModuleContext, r
 	// What the folder held before this write, so a write the publication path cannot
 	// follow puts it back whole, its previous credential's locator included.
 	before := map[string]any{}
-	err = m.Data.Mutate(ctx, mc.Tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(workspaceKind)
-		if err != nil {
-			return err
-		}
-		rec, err := lockWorkspaceRec(ctx, repo, ref)
+	err = m.Data.Mutate(folderWriteContext(ctx), mc.Tenant, func(sc store.Scope) error {
+		repo, rec, err := lockAdmittedFolder(ctx, sc, ref)
 		if err != nil {
 			return err
 		}
@@ -350,7 +347,7 @@ func (m *Module) setWorkspaceRemote(ctx context.Context, mc api.ModuleContext, r
 		return folderRemoteDTO{}, err
 	}
 	if m.rt.FolderRemoteHook != nil {
-		if herr := m.rt.FolderRemoteHook(ctx, mc.Tenant, resource, &stored, mc.Principal); herr != nil {
+		if herr := m.rt.FolderRemoteHook(folderWriteContext(ctx), mc.Tenant, resource, &stored, mc.Principal); herr != nil {
 			return folderRemoteDTO{}, errors.Join(m.undoWorkspaceRemote(ctx, mc, ref, resource, department, before, locator), herr)
 		}
 	}
@@ -374,7 +371,7 @@ func (m *Module) undoWorkspaceRemote(ctx context.Context, mc api.ModuleContext, 
 	ctx = context.WithoutCancel(ctx)
 	var restored FolderRemote
 	replaced := false
-	err := m.Data.Mutate(ctx, mc.Tenant, func(sc store.Scope) error {
+	err := m.Data.Mutate(folderWriteContext(ctx), mc.Tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(workspaceKind)
 		if err != nil {
 			return err
@@ -414,7 +411,7 @@ func (m *Module) undoWorkspaceRemote(ctx context.Context, mc api.ModuleContext, 
 	if restored.Remote == "" {
 		return &runErr{http.StatusServiceUnavailable, "the folder's remote could not be set up for publication; nothing was changed"}
 	}
-	if herr := m.rt.FolderRemoteHook(ctx, mc.Tenant, resource, &restored, mc.Principal); herr != nil {
+	if herr := m.rt.FolderRemoteHook(folderWriteContext(ctx), mc.Tenant, resource, &restored, mc.Principal); herr != nil {
 		return errors.Join(&runErr{http.StatusServiceUnavailable, "the folder's new remote could not be set up for publication, so the folder keeps its previous remote and token; publishing to it could not be confirmed, so set it again"}, herr)
 	}
 	return &runErr{http.StatusServiceUnavailable, "the folder's new remote could not be set up for publication; the folder keeps its previous remote and token"}
@@ -441,12 +438,13 @@ func (m *Module) removeWorkspaceRemote(ctx context.Context, mc api.ModuleContext
 			return folderRemoteDTO{}, err
 		}
 	}
+	ctx = withAdmittedFolder(ctx, mc, recordID(rec), owner, department)
 	out, err := m.clearWorkspaceRemote(ctx, mc, ref, department, "remove-remote")
 	if err != nil {
 		return folderRemoteDTO{}, err
 	}
 	if m.rt.FolderRemoteHook != nil {
-		if herr := m.rt.FolderRemoteHook(ctx, mc.Tenant, model.ID(rec.String(model.ColID)), nil, mc.Principal); herr != nil {
+		if herr := m.rt.FolderRemoteHook(folderWriteContext(ctx), mc.Tenant, model.ID(rec.String(model.ColID)), nil, mc.Principal); herr != nil {
 			return folderRemoteDTO{}, errors.Join(&runErr{http.StatusServiceUnavailable, "the folder's remote was removed, and its publication could not be withdrawn yet; remove it again"}, herr)
 		}
 	}
@@ -458,12 +456,8 @@ func (m *Module) removeWorkspaceRemote(ctx context.Context, mc api.ModuleContext
 func (m *Module) clearWorkspaceRemote(ctx context.Context, mc api.ModuleContext, ref string, department model.ID, op string) (folderRemoteDTO, error) {
 	var locator string
 	var out FolderRemote
-	err := m.Data.Mutate(ctx, mc.Tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(workspaceKind)
-		if err != nil {
-			return err
-		}
-		rec, err := lockWorkspaceRec(ctx, repo, ref)
+	err := m.Data.Mutate(folderWriteContext(ctx), mc.Tenant, func(sc store.Scope) error {
+		repo, rec, err := lockAdmittedFolder(ctx, sc, ref)
 		if err != nil {
 			return err
 		}

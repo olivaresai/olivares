@@ -1,5 +1,5 @@
 ---
-title: Scanned documents (OCR)
+title: 扫描文档（OCR）
 description: "文档模块可选的本地引擎 Unlimited-OCR 2：在你自己的服务器上识别扫描文档。"
 ---
 

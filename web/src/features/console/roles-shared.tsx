@@ -9,6 +9,17 @@ import type { RBACCatalogDTO } from './api'
 import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
 
+/** The plain name of a permission kind whose id says too little by itself. The id stays
+ * beside it: policy, the CLI and the audit record write the id. */
+export function permissionKindName(
+  t: (k: string) => string,
+  kind: string,
+): string | undefined {
+  return kind === 'sessions:own-vendor-key'
+    ? t('roles.matrix.ownVendorKey')
+    : undefined
+}
+
 // scopeLabel renders a grant/domain scope (tree + ref) as a human label.
 export function scopeLabel(
   t: (k: string, o?: Record<string, unknown>) => string,
@@ -113,7 +124,7 @@ export function PermissionMatrix({
       accessibleLabel={t('roles.roleForm.permissions')}
     >
       <StaticTable>
-        <thead className="sticky top-0">
+        <thead className="sticky top-0 bg-surface">
           <tr>
             <th>{t('roles.matrix.kind')}</th>
             {catalog.verbs.map((v) => (
@@ -126,7 +137,14 @@ export function PermissionMatrix({
         <tbody>
           {kinds.map((kind) => (
             <tr key={kind}>
-              <td className="font-mono text-caption text-foreground">{kind}</td>
+              <td className="text-caption text-foreground">
+                {permissionKindName(t, kind) ? (
+                  <span className="block font-medium">
+                    {permissionKindName(t, kind)}
+                  </span>
+                ) : null}
+                <span className="font-mono">{kind}</span>
+              </td>
               {catalog.verbs.map((verb) => {
                 const perm = `${kind}:${verb}`
                 return (

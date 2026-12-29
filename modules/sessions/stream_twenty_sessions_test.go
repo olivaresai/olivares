@@ -58,20 +58,29 @@ func (l *arrivalLog) drain(ch <-chan streamArrival) {
 	}
 }
 
-// after is how long after since the first frame of run arrived, or false at the bound.
-func (l *arrivalLog) after(run string, since time.Time, bound time.Duration) (time.Duration, bool) {
+// after is how long after since the first frame of run arrived, or false at the bound
+// (or immediately if the stream ended with an error before delivering the frame).
+func (l *arrivalLog) after(run string, since time.Time, bound time.Duration) (time.Duration, error, bool) {
 	deadline := since.Add(bound)
 	for {
 		l.mu.Lock()
+		var streamErr error
 		for _, a := range l.got {
-			if a.err == nil && a.dto.RunRef == run && !a.at.Before(since) {
+			if a.err != nil {
+				streamErr = a.err
+				continue
+			}
+			if a.dto.RunRef == run && !a.at.Before(since) {
 				l.mu.Unlock()
-				return a.at.Sub(since), true
+				return a.at.Sub(since), nil, true
 			}
 		}
 		l.mu.Unlock()
+		if streamErr != nil {
+			return 0, streamErr, false
+		}
 		if time.Now().After(deadline) {
-			return 0, false
+			return 0, nil, false
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
@@ -182,9 +191,12 @@ func TestApprovalFramesReachTheirPagesWithinBudgetAloneAndWithTwentySessions(t *
 				all.Wait()
 				for i, run := range runs {
 					for page, log := range map[string]*arrivalLog{"its session's page": pages[i], "the home page": home} {
-						d, ok := log.after(run, began[i], maxBudget+time.Second)
+						d, streamErr, ok := log.after(run, began[i], maxBudget+time.Second)
 						if !ok {
-							t.Fatalf("%s: %s never showed session %d of %d", what, page, i+1, sessions)
+							if streamErr != nil {
+								t.Fatalf("%s: %s stream ended before showing session %d of %d: %v", what, page, i+1, sessions, streamErr)
+							}
+							t.Fatalf("%s: %s never showed session %d of %d within %s (elapsed %s)", what, page, i+1, sessions, maxBudget+time.Second, time.Since(began[i]))
 						}
 						took = append(took, d)
 					}

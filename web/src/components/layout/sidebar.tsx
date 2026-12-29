@@ -29,6 +29,7 @@ import { useCommandStore } from '@/stores/command'
 import { useNewSession } from './new-session'
 import { useTranslation } from 'react-i18next'
 import { CountBadge } from '@/components/ui/count-badge'
+import { useDecisionOnPage } from '@/components/ui/page-actions'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import {
   pendingCount,
@@ -36,9 +37,12 @@ import {
   usePendingApprovals,
 } from '@/features/governance/use-pending-approvals'
 import { useViewAccess } from '@/features/navigation/authorization'
-import { useStatusWord } from '@/features/sessions/session-status'
-import { SessionToolMark } from '@/features/sessions/session-tool-mark'
+import {
+  SessionStatusMark,
+  useStatusWord,
+} from '@/features/sessions/session-status'
 import { modelName } from '@/features/agentops/model-name'
+import { ToolMark } from '@/features/agentops/tool-mark'
 import { toolName } from '@/lib/api/sessions/engine-tools'
 import {
   currentPlace,
@@ -50,41 +54,31 @@ import {
 } from '@/features/navigation/places'
 import { cn } from '@/lib/utils'
 import { usePreferencesStore } from '@/stores/preferences'
-import { BrandMark, Wordmark } from './brand'
+import { BrandMark, ConsoleBrand, Wordmark } from './brand'
+import { NAV_FOLDED, NAV_ICON, NAV_ROW, NavGroup } from './nav-row'
 import { ScopeSwitcher } from './scope-switcher'
 import { type RailRow } from './session-rail-model'
 import { useSessionRail, type SessionRailData } from './use-session-rail'
 
-// One state layer: hover, pressed, current; the focus ring is the base outline, drawn inside
-// the row. Nothing scales or moves when pressed.
-const ITEM_CLASS = cn(
-  'relative flex min-h-[34px] min-w-0 items-center gap-[11px] rounded-md px-2.5 py-1.5 text-body font-medium text-text-2',
-  'hover:bg-hover hover:text-text active:bg-[var(--pressed)] focus-ring',
-  // The current place is the neutral tone step, full ink and bold: the fill is light on
-  // purpose, so the weight tells it apart too. Orange marks what needs a person.
-  'aria-[current=page]:bg-active aria-[current=page]:font-bold aria-[current=page]:text-text',
-  '[&_svg]:size-4 [&_svg]:shrink-0',
-  'max-[760px]:min-h-11',
-)
-
 const ICON_BUTTON = cn(
-  'inline-grid size-8 shrink-0 place-items-center rounded-md text-text-2 hover:bg-hover hover:text-text active:bg-[var(--pressed)]',
+  'inline-grid size-8 shrink-0 place-items-center rounded-ctl text-text-2 hover:bg-hover hover:text-text active:bg-[var(--pressed)]',
   'max-[760px]:size-11',
 )
 
 interface PlaceCount {
   count: number | string
-  /** Amber: something here waits for the person. */
-  needsYou: boolean
+  /** What a screen reader hears after the place's name, the number in it. */
+  words: string
 }
 
-/** The counts a place carries, read from current state. Sessions: every session the list
- * shows that has not ended, the status bar's "N sessions open" from the same read, so the two
- * never say two numbers; amber when one of them needs the person. Rules: the requests
- * waiting for this person's decision. Zero draws nothing. */
+/** What waits for the person in each place, in amber; where nothing waits, nothing is drawn.
+ * Sessions: their own sessions that need them, the status bar's "N need you" from the same
+ * read, so the two never say two numbers. Rules: the requests waiting for this person's
+ * decision. */
 function usePlaceCounts(
-  sessionCounts: SessionRailData['sessionCounts'],
+  needsYou: number,
 ): Partial<Record<PlaceId, PlaceCount>> {
+  const { t } = useTranslation('nav')
   const decides = useDecides()
   const pending = usePendingApprovals().query.data
   const mine = pending?.items.filter(decides) ?? []
@@ -92,10 +86,16 @@ function usePlaceCounts(
     mine.length > 0
       ? pendingCount({ items: mine, has_more: pending?.has_more })
       : undefined
-  const { needsYou, open } = sessionCounts
   return {
-    sessions: { count: open, needsYou: needsYou > 0 },
-    ...(rules ? { rules: { count: rules, needsYou: true } } : {}),
+    ...(needsYou
+      ? {
+          sessions: {
+            count: needsYou,
+            words: t('shell.status.needYou', { count: needsYou }),
+          },
+        }
+      : {}),
+    ...(rules ? { rules: { count: rules, words: rules } } : {}),
   }
 }
 
@@ -115,10 +115,6 @@ function PlaceLink({
   const { t } = useTranslation('nav')
   const Icon = place.icon
   const label = t(`places.${place.id}`)
-  const attention =
-    place.id === 'sessions' && count?.needsYou
-      ? `, ${t('shell.rail.state.need')}`
-      : ''
   return (
     <Link
       to={place.path as never}
@@ -131,53 +127,59 @@ function PlaceLink({
       title={folded ? label : undefined}
       onClick={onNavigate}
       data-place={place.id}
-      className={cn(
-        ITEM_CLASS,
-        folded && 'mx-auto size-10 justify-center px-0',
-      )}
+      className={cn(NAV_ROW, NAV_ICON, folded && NAV_FOLDED)}
     >
       <Icon aria-hidden />
       <span className={cn('min-w-0 flex-1 break-words', folded && 'sr-only')}>
         {label}
       </span>
-      {count?.count ? (
+      {count ? (
         <>
-          <span className="sr-only">, </span>
           <CountBadge
+            aria-hidden
             count={count.count}
-            attention={count.needsYou}
+            attention
             compact={folded}
             className={cn(folded && 'absolute top-px -right-[3px]')}
           />
-          {attention ? <span className="sr-only">{attention}</span> : null}
+          <span className="sr-only">, {count.words}</span>
         </>
       ) : null}
     </Link>
   )
 }
 
-/** The person's own sessions: the ones that need them first, then the working ones. They are
- * the rail's rows, so this list, the palette and the status bar agree. An idle session from
- * earlier is the list's; a handoff is Now's, and a snoozed or archived session stays out until
- * the person brings it back. */
-const SIDEBAR_SESSION_GROUPS = new Set(['needsYou', 'working'])
+/** The rows the sidebar draws under Sessions, at most. */
+const SESSION_ROWS = 5
+/** The groups of the rail whose sessions count as open (openSessions). */
+const OPEN_GROUPS = new Set(['needsYou', 'working', 'earlier'])
 
-/** The session open on the work surface keeps its row while its turn ends and the next one
- * starts: otherwise the row left the list at every answer and every place under it jumped. */
+/** The person's open sessions: the ones that need them first, then the working ones, then the
+ * ones whose turn ended, the latest first. They are the rail's rows, so this list, the palette
+ * and the status bar agree. What ended, and what the person marked done, is the list's; a
+ * handoff is Now's, and a snoozed or archived session stays out until the person brings it back.
+ * `more` is how many of the `open` ones have no row here.
+ *
+ * The session open on the work surface keeps its row whatever it is doing: otherwise a row
+ * that ended, or fell past the fifth, left the list and every place under it jumped. */
 function sidebarSessions(
   groups: SessionRailData['groups'],
+  open: number,
   isOpen: (row: RailRow) => boolean,
-): RailRow[] {
-  const live = groups
-    .filter((g) => SIDEBAR_SESSION_GROUPS.has(g.id))
-    .flatMap((g) => g.rows)
-    .filter((row) => row.kind === 'session')
-  const open = live.slice(0, 5).some(isOpen)
-    ? undefined
-    : groups
-        .flatMap((g) => g.rows)
-        .find((row) => row.kind === 'session' && isOpen(row))
-  return open ? [...live.slice(0, 4), open] : live.slice(0, 5)
+): { rows: RailRow[]; more: number } {
+  const sessions = (g: SessionRailData['groups'][number]) =>
+    g.rows.filter((row) => row.kind === 'session')
+  const alive = groups
+    .filter((g) => OPEN_GROUPS.has(g.id))
+    .flatMap(sessions)
+    .filter((row) => row.state !== 'ended')
+  const listed = alive.filter((row) => !row.markedDone)
+  let rows = listed.slice(0, SESSION_ROWS)
+  if (!rows.some(isOpen)) {
+    const current = groups.flatMap(sessions).find(isOpen)
+    if (current) rows = [...rows.slice(0, SESSION_ROWS - 1), current]
+  }
+  return { rows, more: open - rows.filter((row) => alive.includes(row)).length }
 }
 
 /** How long a row has run, in the rail's own words: minutes, then hours, then days. */
@@ -218,14 +220,14 @@ function SessionLink({
       activeOptions={{ exact: true, includeSearch: true }}
       aria-current={current ? 'page' : undefined}
       onClick={onNavigate}
+      // The mark stands under the place's icon and the name under the place's name.
       className={cn(
-        ITEM_CLASS,
-        'min-h-[30px] gap-[9px] py-1 pr-2.5 pl-[9px] font-normal aria-[current=page]:font-semibold',
+        NAV_ROW,
+        'min-h-[30px] gap-[7px] py-1 pl-2 text-caption font-normal',
       )}
     >
-      {/* THE TOOL'S MARK WITH THE STATUS ON ITS CORNER: which tool runs each session, at a
-          glance, where every row drew the same green dot. */}
-      <SessionToolMark driver={row.driver ?? null} status={row.status} />
+      {/* THE TOOL'S MARK, WHOLE: which tool runs each session, at a glance. */}
+      <ToolMark driver={row.driver ?? null} />
       {/* A long name is cut at the rail's edge and whole on hover. */}
       <span
         className="min-w-0 flex-1 truncate"
@@ -236,8 +238,8 @@ function SessionLink({
       <span className="sr-only">
         {identity ? `, ${identity}` : ''}, {word(row.status)}
       </span>
-      {/* V13: a working session says how long it has run, as the capture's rail does;
-          one that needs the person says so by its mark and word alone. */}
+      {/* A session at work says how long it has run; any other, its state by its shape, and
+          the amber hand is the only one that asks for the person. */}
       {row.status === 'working' ? (
         <span
           data-slot="session-age"
@@ -245,7 +247,9 @@ function SessionLink({
         >
           {railAge(row.minutes, t)}
         </span>
-      ) : null}
+      ) : (
+        <SessionStatusMark status={row.status} decorative />
+      )}
     </Link>
   )
 }
@@ -270,7 +274,7 @@ function SidebarBody({
   // The palette's keys as the person has them (Settings › Keyboard), not the table's.
   const paletteKeys = useCommandKeys('palette.open')
   const rail = useSessionRail()
-  const counts = usePlaceCounts(rail.sessionCounts)
+  const counts = usePlaceCounts(rail.sessionCounts.needsYou)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const search = useRouterState({
     select: (s) => s.location.search as Record<string, unknown>,
@@ -281,9 +285,10 @@ function SidebarBody({
   const isOpen = (row: RailRow) =>
     pathname === row.to &&
     Object.entries(row.search).every(([k, v]) => String(search[k] ?? '') === v)
-  const sessions = folded ? [] : sidebarSessions(rail.groups, isOpen)
-  const list = (items: SidebarPlace[], className?: string) => (
-    <ul className={cn('flex flex-col gap-0.5', className)}>
+  const open = rail.sessionCounts.open
+  const sessions = sidebarSessions(rail.groups, open, isOpen)
+  const list = (items: SidebarPlace[]) => (
+    <ul className="flex flex-col gap-0.5">
       {items.map((place) => (
         <li key={place.id}>
           <PlaceLink
@@ -293,9 +298,9 @@ function SidebarBody({
             folded={folded}
             onNavigate={onNavigate}
           />
-          {place.id === 'sessions' && sessions.length > 0 ? (
-            <ul className="mt-0.5 mb-1.5 flex flex-col gap-px pl-[27px]">
-              {sessions.map((row) => (
+          {place.id === 'sessions' && !folded && sessions.rows.length > 0 ? (
+            <ul className="mt-px mb-1.5 flex flex-col">
+              {sessions.rows.map((row) => (
                 <li key={row.key}>
                   <SessionLink
                     row={row}
@@ -304,17 +309,20 @@ function SidebarBody({
                   />
                 </li>
               ))}
-              <li>
-                <Link
-                  to={'/sessions' as never}
-                  onClick={onNavigate}
-                  className="block rounded-md py-1 pr-2.5 pl-[9px] text-caption text-text-3 hover:text-text focus-ring"
-                >
-                  {t('nav:shell.rail.seeAll', {
-                    count: rail.sessionCounts.open,
-                  })}
-                </Link>
-              </li>
+              {sessions.more > 0 ? (
+                <li>
+                  <Link
+                    to={'/sessions' as never}
+                    onClick={onNavigate}
+                    className="flex h-[26px] items-center rounded-ctl pr-[9px] pl-[35px] text-caption text-text-3 hover:text-text max-[760px]:h-11 focus-ring"
+                  >
+                    {t('nav:shell.rail.more', { count: sessions.more })}
+                    <span className="sr-only">
+                      , {t('nav:shell.rail.seeAll', { count: open })}
+                    </span>
+                  </Link>
+                </li>
+              ) : null}
             </ul>
           ) : null}
         </li>
@@ -328,18 +336,22 @@ function SidebarBody({
       <div
         data-slot="sidebar-head"
         className={cn(
-          'mt-2.5 flex h-10 shrink-0 items-center gap-[9px] pr-3 pl-[15px]',
+          'mt-2.5 flex h-9 shrink-0 items-center gap-2 pr-2 pl-4',
           folded && 'justify-center px-0',
         )}
       >
         {folded ? (
-          <BrandMark className="size-[26px] shrink-0 text-text" />
+          <ConsoleBrand place="mark" className="size-[26px] shrink-0">
+            <BrandMark className="size-[26px] shrink-0 text-text" />
+          </ConsoleBrand>
         ) : (
           <>
-            <Wordmark
-              className="min-w-0 flex-1 gap-[9px] text-text"
-              markClassName="size-6 shrink-0"
-            />
+            <ConsoleBrand place="navigation" className="min-w-0 flex-1">
+              <Wordmark
+                className="min-w-0 flex-1 gap-2 text-text"
+                markClassName="size-6 shrink-0"
+              />
+            </ConsoleBrand>
             {control}
           </>
         )}
@@ -354,7 +366,7 @@ function SidebarBody({
       {!folded && !settings && (
         <div
           data-slot="sidebar-scope"
-          className="mx-2 mt-1 mb-2 flex shrink-0 empty:hidden"
+          className="mt-1 mr-2 ml-2.5 flex shrink-0 empty:hidden"
         >
           <ScopeSwitcher />
         </div>
@@ -369,12 +381,12 @@ function SidebarBody({
           // Keep the command name available on hover in either navigation mode.
           title={t('nav:shell.searchCommands')}
           className={cn(
-            '@container/search mx-2 mb-2.5 flex h-[34px] shrink-0 items-center gap-1.5 rounded-ctl border-0 bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1.5 text-body text-text-2',
-            'hover:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] hover:text-text active:bg-[var(--pressed)]',
+            '@container/search mt-0.5 mr-2 mb-2 ml-2.5 flex h-[34px] shrink-0 items-center gap-1.5 rounded-ctl border border-line bg-hover px-1.5 text-body text-text-3',
+            'hover:bg-active hover:text-text active:bg-[var(--pressed)]',
             folded && 'mx-auto size-10 justify-center px-0',
           )}
         >
-          <Search aria-hidden className="size-4 shrink-0" />
+          <Search aria-hidden className="size-3.75 shrink-0" />
           {!folded && (
             <>
               <span className="min-w-0 flex-1 truncate text-left">
@@ -398,9 +410,10 @@ function SidebarBody({
           <Link
             to={'/now' as never}
             className={cn(
-              ITEM_CLASS,
-              'mx-2 h-10 text-body-l font-bold text-text',
-              folded && 'mx-auto size-10 justify-center px-0',
+              NAV_ROW,
+              NAV_ICON,
+              'mt-1 mr-2 ml-2.5 text-text',
+              folded && NAV_FOLDED,
             )}
             onClick={onNavigate}
           >
@@ -422,31 +435,27 @@ function SidebarBody({
         // place reached by keyboard scrolls clear of the fade.
         <div
           data-slot="sidebar-places"
-          className="flex min-h-0 flex-1 scroll-pt-2 scroll-pb-6 flex-col gap-0.5 overflow-y-auto px-2 pt-1 pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]"
+          className="flex min-h-0 flex-1 scroll-pt-2 scroll-pb-6 flex-col gap-0.5 overflow-y-auto pt-1 pr-2 pb-6 pl-2.5 [mask-image:linear-gradient(to_bottom,#000_calc(100%-1.5rem),transparent)]"
         >
-          {sidebarSections(places).map(({ group, places: items }, i) =>
+          {sidebarSections(places).map(({ group, places: items }, i, all) =>
             group ? (
-              <section key={group} className="mt-4">
-                <h2
-                  className={
-                    folded
-                      ? 'mx-auto my-2 w-6 border-t border-line text-[0px]'
-                      : 'px-2.5 pb-[5px] text-overline font-bold text-text-3'
-                  }
-                >
-                  {t(`nav:groups.${group}`)}
-                </h2>
+              <section key={group}>
+                <NavGroup folded={folded}>{t(`nav:groups.${group}`)}</NavGroup>
                 {list(items)}
               </section>
             ) : (
-              <div key={items[0].id} className={i ? 'mt-4' : undefined}>
+              // The places of no group are one run after the last group, not a block each.
+              <div
+                key={items[0].id}
+                className={cn(all[i - 1]?.group && 'mt-3.5')}
+              >
                 {list(items)}
               </div>
             ),
           )}
         </div>
       )}
-      <div className="flex shrink-0 flex-col gap-0.5 p-2 pt-2.5">
+      <div className="mr-2 mb-2 ml-2.5 flex shrink-0 flex-col gap-0.5 border-t border-line pt-1.5">
         {!settings && (
           <PlaceLink
             place={settingsPlace()}
@@ -587,11 +596,15 @@ export function NavigationDrawer({
 /** A place in the phone bar: icon over a 12 px label, a 44 px target, the current place
  * bold and in full ink as well as marked for assistive technology. */
 const PHONE_ITEM =
-  'flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-md text-metadata font-medium text-text-2 hover:text-text active:bg-[var(--pressed)] aria-[current=page]:font-bold aria-[current=page]:text-text [&_svg]:size-5 focus-ring'
+  'flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-ctl text-metadata font-medium text-text-3 hover:text-text active:bg-[var(--pressed)] aria-[current=page]:font-bold aria-[current=page]:text-text [&_svg]:size-5 focus-ring'
 
-/** Below 761 px: five equal columns on the frame. Overview, Sessions, a new session, Tools,
- * and More, which opens the navigation drawer. A place the person may not open keeps its
- * column empty, so the new-session button stays in the middle. */
+/** Its label, on one line in every language: a long one takes the room at its sides. */
+const PHONE_LABEL = '-mx-1.5 max-w-[calc(100%+0.75rem)] truncate'
+
+/** Below 761 px: five columns on the frame. Overview, Sessions, a new session, Tools, and
+ * More, which opens the navigation drawer. Overview and Tools have the longest names in most
+ * languages, so theirs are wider, and the new-session button stays in the middle. A place the
+ * person may not open keeps its column empty. */
 export function PhoneNavigation({
   onMore,
   moreRef,
@@ -603,6 +616,7 @@ export function PhoneNavigation({
   const { listed } = useViewAccess()
   const places = sidebarPlaces(listed)
   const newSession = useNewSession()
+  const decision = useDecisionOnPage()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const here = currentPlace(pathname)
   const link = (id: 'now' | 'sessions' | 'tools', Icon: typeof House) => {
@@ -616,7 +630,7 @@ export function PhoneNavigation({
         className={PHONE_ITEM}
       >
         <Icon aria-hidden />
-        {t(`places.${id}`)}
+        <span className={PHONE_LABEL}>{t(`places.${id}`)}</span>
       </Link>
     ) : (
       <span aria-hidden />
@@ -626,7 +640,7 @@ export function PhoneNavigation({
     <nav
       aria-label={t('common:a11y.mainNavigation')}
       data-slot="phone-navigation"
-      className="fixed inset-x-0 bottom-0 z-20 grid h-14 grid-cols-5 items-center border-t border-line bg-frame min-[761px]:hidden print:hidden"
+      className="fixed inset-x-0 bottom-0 z-20 grid h-14 grid-cols-[1.25fr_1fr_2.75rem_1.25fr_1fr] items-center border-t border-line bg-frame px-1.5 min-[761px]:hidden print:hidden"
     >
       {link('now', House)}
       {link('sessions', MessageSquare)}
@@ -634,11 +648,16 @@ export function PhoneNavigation({
         type="button"
         onClick={newSession}
         aria-label={t('shell.keys.command.session.new')}
-        className="mx-auto grid size-11 place-items-center rounded-full"
+        // The orange button of the phone, unless a request waits on the page for the person's
+        // decision: its Approve is then the orange one (new-session-button.tsx says the same).
+        className={cn(
+          'mx-auto grid size-11 place-items-center rounded-tile',
+          decision
+            ? 'border border-line-strong bg-tile text-text'
+            : 'bg-accent text-on-accent',
+        )}
       >
-        <span className="grid size-10 place-items-center rounded-full bg-accent text-on-accent">
-          <Plus aria-hidden className="size-5" />
-        </span>
+        <Plus aria-hidden className="size-5" />
       </button>
       {link('tools', Wrench)}
       <button
@@ -648,7 +667,7 @@ export function PhoneNavigation({
         className={PHONE_ITEM}
       >
         <MoreHorizontal aria-hidden />
-        {t('shell.more')}
+        <span className={PHONE_LABEL}>{t('shell.more')}</span>
       </button>
     </nav>
   )

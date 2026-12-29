@@ -63,11 +63,15 @@ al [conector de descubrimiento cloud `aws`](/es/reference/connectors/), no a est
 | `path` | sí | un fichero de CloudTrail, o un directorio de ficheros `*.json` / `*.json.gz` |
 | `shared_accounts` | no | ARNs de roles separados por comas que muchos llamantes comparten — sus aristas son honestamente `approximate` |
 
+La fuente lee todos los ficheros cada vez que arranca el servidor y, con `poll_seconds`, otra vez
+en cada intervalo. Cada lectura vuelve a contar todas las entradas, también la que sigue a un
+reinicio.
+
 (`s3-cloudtrail` se acepta como alias del `kind`.)
 
 ## 3. Qué verás en la consola
 
-Los buckets y objetos de S3 se incorporan al **Access map** (Olivares AI Engineer) con insignias de
+Los buckets y objetos de S3 se incorporan al **Mapa de acceso** (Olivares AI Engineer) con insignias de
 nivel limpio; las lecturas y escrituras se colorean a partir del flag `readOnly`.
 El panel de drift las cruza contra los grants declarados exactamente igual que
 con cualquier otra fuente.

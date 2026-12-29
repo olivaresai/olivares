@@ -66,6 +66,18 @@ export function agentOfPanel(panel: string | undefined): string | undefined {
     ? panel.slice(AGENT_PANEL_PREFIX.length)
     : undefined
 }
+/** The agent whose page is open while another tab of the side pane is in front (`agent`, the
+ * same id): the Agents tab names it itself, so either says which page the thread shows. */
+export const AGENT_PARAM = 'agent'
+
+/** The agent whose page the address opens, by either of its two names. */
+export function agentInAddress(address: {
+  panel?: string
+  agent?: string
+}): string | undefined {
+  return agentOfPanel(address.panel) ?? address.agent
+}
+
 /** Which Sessions view is in front; an absent tab means the session list. */
 export const TAB_PARAM = 'tab'
 /** The section the list is narrowed to by the strip at its top; absent, the whole list. */
@@ -94,6 +106,7 @@ export const SESSION_ADDRESS_KEYS = [
   PANE_PARAM,
   EVIDENCE_PARAM,
   PANEL_PARAM,
+  AGENT_PARAM,
 ] as const
 
 /**
@@ -191,6 +204,8 @@ export interface SessionAddress {
   evidence?: EvidenceBlock
   /** The side pane's tab, when the address names one. Absent means Context. */
   panel?: string
+  /** The agent whose page is open, when the side pane shows another tab (`AGENT_PARAM`). */
+  agent?: string
 }
 
 /**
@@ -262,6 +277,13 @@ export function decodeSessionAddress(raw: {
     else issues.push(PANEL_PARAM)
   }
 
+  const rawAgent = raw[AGENT_PARAM]
+  let agent: string | undefined
+  if (rawAgent !== undefined) {
+    if (AGENT_PANEL_SHAPE.test(agentPanel(rawAgent))) agent = rawAgent
+    else issues.push(AGENT_PARAM)
+  }
+
   return {
     value: {
       address,
@@ -269,6 +291,7 @@ export function decodeSessionAddress(raw: {
       ...(evidence ? { evidence } : {}),
       ...(beside ? { beside } : {}),
       ...(panel ? { panel } : {}),
+      ...(agent ? { agent } : {}),
     },
     issues,
   }

@@ -137,7 +137,7 @@ describe('Settings → Permissions', () => {
       'Codex',
       'OpenCode',
       'Grok Build',
-      'Gemini CLI',
+      'Antigravity',
     ])
   })
 

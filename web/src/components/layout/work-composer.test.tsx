@@ -59,6 +59,15 @@ vi.mock('@/features/governance/api', async (importOriginal) => ({
   governanceApi: approvals,
 }))
 
+// This engine has no route that changes a running session: what the panel does with one that
+// has it is held by work-composer-switch.test.tsx.
+vi.mock('@/features/sessions/live-switch-api', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/features/sessions/live-switch-api')
+  >()),
+  switchRun: () => Promise.reject(new Error('404 page not found')),
+}))
+
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/components/ui/toaster', () => ({ toast: toasts }))
 
@@ -3272,19 +3281,17 @@ describe('WorkComposer: the composer spec', () => {
     await waitFor(() => expect(api.input).toHaveBeenCalledOnce())
   })
 
-  it('names the keys the person chose in the field while the tool works', async () => {
+  it('names the keys the person chose under the field while the tool works', async () => {
     api.queue.mockResolvedValue({ items: [], hold: 'turn', can_steer: true })
     useClientSettings.setState({ sendKey: 'modEnter' })
     renderIntel(composer())
+    // Enter breaks the line then: only Ctrl+Enter sends, and it waits for the turn.
     await waitFor(() =>
-      expect(field()).toHaveAttribute(
-        'placeholder',
-        'Ctrl+Enter queues a message for after this turn',
-      ),
+      expect(field()).toHaveAccessibleDescription('Ctrl+Enter after this turn'),
     )
   })
 
-  it("names the chosen keys in the reader's language in the field while the tool works", async () => {
+  it("names the chosen keys in the reader's language under the field while the tool works", async () => {
     // language-data: the German names of the Enter and Ctrl keys
     const keys = 'Strg+Eingabe'
     api.queue.mockResolvedValue({ items: [], hold: 'turn', can_steer: true })
@@ -3292,9 +3299,8 @@ describe('WorkComposer: the composer spec', () => {
     await act(() => i18n.changeLanguage('de'))
     try {
       renderIntel(composer())
-      const german = await screen.findByTestId('launcher-input')
       await waitFor(() =>
-        expect(german.getAttribute('placeholder') ?? '').toMatch(
+        expect(screen.getByTestId('composer-keys').textContent).toMatch(
           new RegExp(`^${keys.replace('+', '\\+')} `),
         ),
       )

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// SIX STATES, ONE GLYPH AND ONE WORD EACH: Working, Needs you, Done, Failed, Paused,
-// Idle. The classifier answers which one a session is in; the mark draws it; every list
+// SEVEN STATES, ONE GLYPH AND ONE WORD EACH: Working, Needs you, Done, Failed, Paused,
+// Asleep, Idle. The classifier answers which one a session is in; the mark draws it; every list
 // that shows a session's state (the Sessions list, Now, the palette) asks the same two.
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -14,7 +14,7 @@ import {
   sessionDisplayState,
   type SessionStatus,
 } from './session-display-state'
-import { SessionStatusMark } from './session-status'
+import { SessionStatusChip, SessionStatusMark } from './session-status'
 import type { LiveDTO } from './types'
 
 function run(over: Partial<RunDTO>): RunDTO {
@@ -50,6 +50,11 @@ function observed(over: Partial<LiveDTO>): LiveDTO {
     duration_seconds: 0,
     ...over,
   } as LiveDTO
+}
+
+/** A run the engine says sleeps: it calls it stopped, and hibernated in a field of its own. */
+function asleep(over: Partial<RunDTO>): RunDTO {
+  return { ...run({ state: 'stopped', ...over }), hibernated: true } as RunDTO
 }
 
 // An hour ahead: a limit holds a run at rest only until its reset.
@@ -88,6 +93,35 @@ const CASES: [string, RunDTO | LiveDTO, SessionStatus][] = [
     run({ state: 'idle', limit: { kind: 'usage', resets_at: RESET } }),
     'paused',
   ],
+  [
+    'a run whose process was let go to free memory',
+    asleep({ reason: 'idle_policy' }),
+    'asleep',
+  ],
+  [
+    'a run a restart left sleeping, its last turn cut',
+    asleep({
+      reason: 'hibernated_on_boot; cut_turn',
+      last_turn: {
+        ordinal: 1,
+        command_id: null,
+        state: 'cut',
+        source: 'claude',
+        started_at: '2026-12-26T10:00:00Z',
+      },
+    }),
+    'asleep',
+  ],
+  [
+    'a sleeping run whose wake waits for an approval',
+    asleep({ resume_approval_ref: 'apr_1' }),
+    'needs-you',
+  ],
+  [
+    'a sleeping run with a resume scheduled',
+    asleep({ resume_at: RESET }),
+    'paused',
+  ],
   ['an observed session at rest', observed({ cc_state: 'idle' }), 'idle'],
 ]
 
@@ -100,7 +134,7 @@ function sessionOf(source: RunDTO | LiveDTO) {
     : mergeSessions([source], [])[0]
 }
 
-describe('the classifier names each session by one of six statuses', () => {
+describe('the classifier names each session by one of seven statuses', () => {
   it.each(CASES)('%s is %s', (_what, source, status) => {
     expect(sessionDisplayState(sessionOf(source)).status).toBe(status)
   })
@@ -122,6 +156,7 @@ const WORDS: [SessionStatus, string][] = [
   ['done', 'Done'],
   ['failed', 'Failed'],
   ['paused', 'Paused'],
+  ['asleep', 'Asleep'],
   ['idle', 'Idle'],
 ]
 
@@ -134,7 +169,7 @@ describe('SessionStatusMark', () => {
     )
   })
 
-  it('draws six different shapes, so colour never carries a state alone', () => {
+  it('draws seven different shapes, so colour never carries a state alone', () => {
     const shapes = WORDS.map(([status, word]) => {
       const { unmount } = render(<SessionStatusMark status={status} />)
       const shape = screen
@@ -144,61 +179,69 @@ describe('SessionStatusMark', () => {
       return shape
     })
     expect(shapes.every(Boolean)).toBe(true)
-    expect(new Set(shapes).size).toBe(6)
+    expect(new Set(shapes).size).toBe(7)
   })
 
-  // A colour per status: green Working (with its static ring), amber Needs you, green Done,
-  // red Failed; Paused and Idle are at rest, in grey. Working is a disc and Done a check, so
-  // the two greens are told apart by their shape and their word.
-  it('paints each status its own colour, Paused and Idle grey', () => {
+  // A colour per status: green Working, amber Needs you, green Done, red Failed; Paused, Asleep
+  // and Idle are at rest, in grey. Working is an open ring and Done a check, so the two greens are told
+  // apart by their shape and their word.
+  it('paints each status its own colour, Paused, Asleep and Idle grey', () => {
     const colours = WORDS.map(([status, word]) => {
       const { unmount } = render(<SessionStatusMark status={status} />)
-      const painted = /(text|bg)-(ok|warning|success|danger)\b/.exec(
+      const painted = /text-(ok|warn|bad|text-3)(?![\w-])/.exec(
         screen.getByRole('img', { name: word }).getAttribute('class') ?? '',
       )
       unmount()
-      return painted?.[2] ?? null
+      return painted?.[1]
     })
-    expect(colours).toEqual(['ok', 'warning', 'success', 'danger', null, null])
+    expect(colours).toEqual([
+      'ok',
+      'warn',
+      'ok',
+      'bad',
+      'text-3',
+      'text-3',
+      'text-3',
+    ])
   })
 
-  it('stays out of the accessibility tree beside a word that already names it', () => {
-    render(<SessionStatusMark status="working" decorative />)
-    expect(screen.queryByRole('img')).toBeNull()
-  })
+  it.each(['working', 'asleep'] as const)(
+    '%s stays out of the accessibility tree beside a word that already names it',
+    (status) => {
+      render(<SessionStatusMark status={status} decorative />)
+      expect(screen.queryByRole('img')).toBeNull()
+    },
+  )
 })
 
-// V10: live work is a green dot with a STATIC ring, amber says it needs you, and
-// nothing moves all the time. This is the mark every list draws (Sessions, the sidebar, the
-// rail and Now), so the assertions live here, for all six statuses.
-describe('SessionStatusMark draws live work as a green dot with a static ring', () => {
-  it('a working session is a green disc with a fixed ring, drawn with a box shadow', () => {
-    render(<SessionStatusMark status="working" />)
-    const mark = screen.getByRole('img', { name: 'Working' })
-    expect(mark).toHaveAttribute('data-shape', 'disc')
-    expect(mark).toHaveAttribute('data-ring', 'static')
-    expect(mark).toHaveClass('bg-ok')
-    expect(mark).not.toHaveClass('bg-info')
-    expect(mark.className).toMatch(
-      /shadow-\[0_0_0_3px_color-mix\(in_srgb,var\(--ok\)/,
+// Live work is a green ring that stands still, amber says it needs you, and nothing moves all the
+// time. This is the mark every list draws (Sessions, the sidebar, the rail and Now), so
+// the assertions live here, for every status.
+describe('SessionStatusMark draws each status by its one shape', () => {
+  it.each([
+    ['working', 'Working', 'ring'],
+    ['needs-you', 'Needs you', 'hand'],
+    ['done', 'Done', 'check'],
+    ['failed', 'Failed', 'cross'],
+    ['paused', 'Paused', 'circled-pause'],
+    ['asleep', 'Asleep', 'moon'],
+    ['idle', 'Idle', 'pause'],
+  ] as const)('%s is «%s», a %s', (status, word, shape) => {
+    render(<SessionStatusMark status={status} />)
+    expect(screen.getByRole('img', { name: word })).toHaveAttribute(
+      'data-shape',
+      shape,
     )
   })
 
-  it.each(WORDS.filter(([status]) => status !== 'working'))(
-    '%s has no ring',
-    (status, word) => {
-      render(<SessionStatusMark status={status} />)
-      const mark = screen.getByRole('img', { name: word })
-      expect(mark).not.toHaveAttribute('data-ring')
-      expect(mark.getAttribute('class') ?? '').not.toMatch(/shadow-/)
-    },
-  )
-
-  it('needs-you stays the amber diamond', () => {
-    render(<SessionStatusMark status="needs-you" />)
-    const mark = screen.getByRole('img', { name: 'Needs you' })
-    expect(mark).toHaveAttribute('data-shape', 'diamond')
-    expect(mark).toHaveClass('bg-warning')
+  it.each(WORDS)('the chip of %s is its shape and its word', (status, word) => {
+    render(<SessionStatusChip status={status} data-testid="chip" />)
+    const chip = screen.getByTestId('chip')
+    expect(chip).toHaveTextContent(new RegExp(`^${word}$`))
+    expect(chip).toHaveAttribute('data-slot', 'status-chip')
+    expect(chip.querySelectorAll('[data-slot="status-shape"]')).toHaveLength(1)
+    // The word is there, so the shape is not said a second time.
+    expect(screen.queryByRole('img')).toBeNull()
   })
 
   it.each(WORDS)('%s never animates', (status, word) => {

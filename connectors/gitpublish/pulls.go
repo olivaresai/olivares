@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -22,9 +23,9 @@ const maxPullTitle = 512
 // maxPullRef bounds a listed branch name the same way.
 const maxPullRef = 255
 
-// PullRequest is one open pull request (GitHub) or merge request (GitLab) as the
-// host lists it. URL is its page, built from the binding and never taken from the
-// host's answer.
+// PullRequest is one open pull request (GitHub, Forgejo or Gitea) or merge request
+// (GitLab) as the host lists it. URL is its page, built from the binding and never
+// taken from the host's answer.
 type PullRequest struct {
 	Number           int
 	Title            string
@@ -178,6 +179,109 @@ func (g *GitLab) ListOpenPullRequests(ctx context.Context, t Token) ([]PullReque
 		page = c.header.Get("X-Next-Page")
 		if _, err := strconv.Atoi(page); page != "" && err != nil {
 			return nil, false, ErrHostUnavailable
+		}
+	}
+	return out, false, nil
+}
+
+type giteaOpenPull struct {
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	Draft     bool      `json:"draft"`
+	WIP       bool      `json:"wip"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Head      struct {
+		Ref string `json:"ref"`
+	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
+}
+
+func giteaPullDraft(draft, wip bool, title string) bool {
+	if draft || wip {
+		return true
+	}
+	upper := strings.ToUpper(strings.TrimSpace(title))
+	return strings.HasPrefix(upper, "WIP:") || strings.HasPrefix(upper, "[WIP]")
+}
+
+func giteaHasMore(h http.Header, got int) (known, more bool) {
+	if hm := strings.TrimSpace(h.Get("X-HasMore")); hm != "" {
+		if b, err := strconv.ParseBool(hm); err == nil {
+			return true, b
+		}
+	}
+	if tc := strings.TrimSpace(h.Get("X-Total-Count")); tc != "" {
+		if total, err := strconv.Atoi(tc); err == nil && total >= 0 {
+			return true, got < total
+		}
+	}
+	if strings.TrimSpace(h.Get("Link")) != "" {
+		return true, nextLink(h) != ""
+	}
+	return false, false
+}
+
+// ListOpenPullRequests lists every open pull request of the repository on a Gitea
+// or Forgejo server, newest update first, up to openListPages pages.
+func (g *Gitea) ListOpenPullRequests(ctx context.Context, t Token) ([]PullRequest, bool, error) {
+	web := strings.TrimRight(g.cfg.APIBase, "/") + "/" + url.PathEscape(g.cfg.Owner) + "/" + url.PathEscape(g.cfg.Repo) + "/pulls/"
+	var out []PullRequest
+	seen := map[int]bool{}
+	for page := 1; page <= openListPages; page++ {
+		q := url.Values{
+			"state": {"open"},
+			"sort":  {"recentupdate"},
+			"limit": {strconv.Itoa(giteaPageSize)},
+			"page":  {strconv.Itoa(page)},
+		}
+		c, err := do(ctx, g.d, http.MethodGet, g.repoURL("/pulls?"+q.Encode()), g.headers(t), nil)
+		if err != nil {
+			he := hostError(c.status, c.header, ErrHostUnavailable)
+			return nil, false, &he
+		}
+		if c.status != http.StatusOK {
+			return nil, false, listFailure(c.status, c.header)
+		}
+		var pulls []giteaOpenPull
+		if json.Unmarshal(c.body, &pulls) != nil {
+			return nil, false, ErrHostUnavailable
+		}
+		fresh := 0
+		for _, p := range pulls {
+			if p.Number < 1 {
+				return nil, false, ErrHostUnavailable
+			}
+			if seen[p.Number] {
+				continue
+			}
+			seen[p.Number] = true
+			fresh++
+			out = append(out, PullRequest{
+				Number:    p.Number,
+				Title:     cutOnRune(p.Title, maxPullTitle),
+				Draft:     giteaPullDraft(p.Draft, p.WIP, p.Title),
+				URL:       web + strconv.Itoa(p.Number),
+				HeadRef:   cutOnRune(p.Head.Ref, maxPullRef),
+				BaseRef:   cutOnRune(p.Base.Ref, maxPullRef),
+				UpdatedAt: p.UpdatedAt,
+			})
+		}
+		if fresh == 0 {
+			return out, false, nil
+		}
+		if known, more := giteaHasMore(c.header, len(out)); known {
+			if !more {
+				return out, false, nil
+			}
+			if page == openListPages {
+				return out, true, nil
+			}
+			continue
+		}
+		if page == openListPages {
+			return out, true, nil
 		}
 	}
 	return out, false, nil

@@ -9,16 +9,16 @@
  * ./styles/tokens.css — edit the .tokens.json sources and run `pnpm tokens`; never edit
  * ./styles/tokens.css by hand. The self-hosted faces are declared in ./styles/fonts.css.
  * Themes switch by the `.dark` class on <html> (applied before first paint by the
- * bootstrap in index.html); density, font size, more contrast and reduced motion switch
- * by `data-density`, `data-font-size`, `data-contrast` and `data-motion` on <html> (set by
- * the preferences store). This file keeps only the
+ * bootstrap in index.html); density, font, font size, more contrast and reduced motion
+ * switch by `data-density`, `data-font`, `data-font-size`, `data-contrast` and
+ * `data-motion` on <html> (set by the preferences store). This file keeps only the
  * hand-authored base layer, keyframes and print rules.
  */
 @import 'tailwindcss';
 /* Generated design tokens (DTCG → Style Dictionary). DO NOT edit the output;
  * edit web/tokens/*.tokens.json and run `pnpm tokens` (CI: `pnpm tokens:check`). */
 @import './styles/tokens.css';
-/* Adwaita Sans (variable) and Adwaita Mono 400/700, self-hosted (SIL OFL 1.1). */
+/* Inter, Space Grotesk and JetBrains Mono, variable and self-hosted (SIL OFL 1.1). */
 @import './styles/fonts.css';
 
 /* ⛔ THE DTCG SOURCES ARE NOT A TEMPLATE, AND TAILWIND WAS READING THEM AS ONE.
@@ -62,7 +62,7 @@
      * font scale, 16px by default, for rem math. */
     font-size: var(--text-body);
     line-height: var(--text-body--line-height);
-    /* Adwaita Sans as drawn: no feature switched on, and bold only from the variable
+    /* Inter as drawn: no feature switched on, and bold only from the variable
      * face's real weights, while emphasis keeps the browser's slant (no italic face ships). */
     font-feature-settings: normal;
     font-synthesis-weight: none;
@@ -71,7 +71,7 @@
     text-rendering: optimizeLegibility;
   }
 
-  /* Ids, hashes and tokens are set in Adwaita Mono, with the zero it draws. */
+  /* Ids, hashes and tokens are set in JetBrains Mono, with the zero it draws. */
   code,
   kbd,
   samp,
@@ -79,13 +79,18 @@
     font-family: var(--font-mono);
   }
 
-  /* Machine text shows the characters it holds: no ligature draws >= as ≥, in a
-   * code element or in a command line set with the font-mono utility. */
+  /* Machine text shows the characters it holds. JetBrains Mono joins >= and -> into one sign,
+   * so its ligatures are off in a code element, in a command line set with the font-mono
+   * utility, in the code editor, in the terminal's own text renderer and in the whole console
+   * when Monospace is its font. */
   code,
   kbd,
   samp,
   pre,
-  .font-mono {
+  .font-mono,
+  .cm-scroller,
+  .xterm,
+  [data-font='mono'] {
     font-variant-ligatures: none;
   }
 
@@ -104,8 +109,9 @@
     background-color: color-mix(in oklab, var(--text) 18%, transparent);
   }
 
-  /* Tertiary text is for resting surfaces (A2). Where a hover, selection, soft or status-tint fill
-   * is painted it takes the secondary ink, which holds 4.5:1 on every stack of those fills. The rule
+  /* Tertiary text is for resting surfaces (A2). Where a hover, selection, tile, soft or status-tint
+   * fill is painted it takes the secondary ink, which holds 4.5:1 on every stack of those fills (a
+   * tile is a button's fill too, and deepens under the pointer and when held down). The rule
    * matches the class that paints the fill, in three parts: a fill behind a variant (`hover:bg-muted`)
    * in the state it is painted in, and a fill painted at rest as the first class or as a later one
    * (`bg-muted/30`, never `hover:bg-muted`, which paints nothing at rest). !important because a
@@ -116,6 +122,7 @@
     [class*=':bg-hover'],
     [class*=':bg-muted'],
     [class*=':bg-active'],
+    [class*=':bg-tile'],
     [class*=':bg-accent-soft'],
     [class*=':bg-bad-soft'],
     [class*=':bg-danger-soft'],
@@ -139,6 +146,7 @@
     [class^='bg-hover'],
     [class^='bg-muted'],
     [class^='bg-active'],
+    [class^='bg-tile'],
     [class^='bg-accent-soft'],
     [class^='bg-ok-soft'],
     [class^='bg-warn-soft'],
@@ -159,6 +167,7 @@
     [class*=' bg-hover'],
     [class*=' bg-muted'],
     [class*=' bg-active'],
+    [class*=' bg-tile'],
     [class*=' bg-accent-soft'],
     [class*=' bg-ok-soft'],
     [class*=' bg-warn-soft'],
@@ -178,6 +187,25 @@
     --text-3: var(--text-2) !important;
   }
 
+  /* A SENTENCE OF A PAGE STOPS NEAR 72 CHARACTERS, however wide the window is: lists and figures
+   * take the whole sheet (components/layout/page-frames.tsx), text does not. A paragraph that is a
+   * row, a box of its own or centered keeps its width; the max-w-* of an element wins, because a
+   * utility beats this layer; and a printed page keeps the width of the paper. */
+  @media screen {
+    [data-slot='console-page-body']
+      p:not(
+        [class*='flex'],
+        [class*='border'],
+        [class*='bg-'],
+        [class*='w-full'],
+        [class*='truncate'],
+        [class*='text-center'],
+        [class*='text-center'] *
+      ) {
+      max-width: 72ch;
+    }
+  }
+
   /*selection/active state under Windows High Contrast (forced-colors).
    * The UA forces background-color, forces box-shadow to none — and Tailwind's
    * `ring-*` IS a box-shadow — and flattens every border-color to one system
@@ -189,14 +217,55 @@
    * The ARIA state we set at those sites doubles as the hook: `outline` is the one
    * property forced-colors keeps under our control. Inset (-2px) so it stays
    * distinguishable from the focus outline above, which is outset (+2px).
-   * `aria-current="page"` (sidebar/breadcrumb nav) is deliberately NOT matched —
-   * only the ="true"/pressed selection states. */
+   * `!important`, because these parts hide the browser's outline with `outline-none`,
+   * a utility, which wins over this layer. Under the keyboard the focus ring keeps its
+   * place and takes the color of the choice.
+   * The page a person is on is marked among the links beside it, in the left navigation and in
+   * the bar, whose fill is gone there too; the last name of a trail is text, and it is not. */
   @media (forced-colors: active) {
-    [aria-current='true'],
-    [aria-pressed='true'],
-    [role='tab'][aria-selected='true'] {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
+    :is(
+      [aria-current='true'],
+      a[aria-current='page'],
+      [data-current],
+      [aria-pressed='true'],
+      [data-slot='segmented'] [aria-checked='true'],
+      [role='tab'][aria-selected='true']
+    ) {
+      --focus-tone: Highlight;
+    }
+    :is(
+      [aria-current='true'],
+      a[aria-current='page'],
+      [data-current],
+      [aria-pressed='true'],
+      [data-slot='segmented'] [aria-checked='true'],
+      [role='tab'][aria-selected='true']
+    ):not(:focus-visible) {
+      outline: 2px solid Highlight !important;
+      outline-offset: -2px !important;
+    }
+  }
+
+  /* The line of a panel, a recess and whatever floats is a shadow, and forced colors remove
+   * shadows: there it is an outline on the part's own edge. On a panel and a recess `:where`
+   * keeps it under every other outline, so a chosen or a focused one keeps its own (a switch's
+   * knob wears the panel's line, so its place shows too). A dialog, a menu or a popover hides
+   * the outline it would have as the focused box, so there it has to win.
+   * An icon keeps a color of its own there, as every svg does: it takes the ink of its words. */
+  @media (forced-colors: active) {
+    :where(
+      [class~='shadow-[var(--shadow-card)]'],
+      [class~='shadow-[var(--shadow-well)]']
+    ) {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+    :is(.shadow-pop, [class*='shadow-[var(--shadow-pop)']) {
+      outline: 1px solid CanvasText !important;
+      outline-offset: -1px !important;
+    }
+    svg {
+      color: inherit !important;
     }
   }
 
@@ -243,6 +312,27 @@
   }
 }
 
+/* Titles and figures, 17 px and larger, wear the title face. The step brings it, so no title
+ * can forget it; a figure a machine prints keeps `font-mono`, a utility, which wins over this
+ * layer. Space Grotesk draws no Cyrillic, so a Russian or Ukrainian title stays in Inter whole
+ * instead of mixing two faces in one line. */
+@layer components {
+  :is(
+    .text-hero,
+    .text-display-lg,
+    .text-display,
+    .text-title,
+    .text-heading
+  ):not(:lang(ru), :lang(uk)) {
+    font-family: var(--font-display);
+  }
+}
+@layer utilities {
+  .font-display:is(:lang(ru), :lang(uk)) {
+    font-family: var(--font-sans);
+  }
+}
+
 /* The one focus ring, as utilities for the components that hide the browser's
  * outline: `focus-ring` on the focusable element itself, `focus-within-ring` on the frame of a
  * field whose input sits inside it (the ring follows the keyboard, `:focus-visible`, never a
@@ -250,6 +340,15 @@
  * tone (an inverse toast, an invalid field) sets `--focus-tone`; the width and offset never change. */
 @utility focus-ring {
   &:focus-visible {
+    outline: 2px solid var(--focus-tone, var(--focus));
+    outline-offset: 2px;
+  }
+}
+/* The same ring under a pointer's focus as well, for the one case where the focus is the answer to
+ * a press: a button sends the person to a heading, and where the page has no room to scroll the
+ * ring on it is all that shows where they went. */
+@utility focus-ring-any {
+  &:focus {
     outline: 2px solid var(--focus-tone, var(--focus));
     outline-offset: 2px;
   }

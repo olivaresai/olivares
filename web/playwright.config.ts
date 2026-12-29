@@ -18,6 +18,12 @@ export default defineConfig({
   // A flake is reported and fixed at its cause, never retried into a green
   // (scripts/check-playwright-configs.py, `task lint:playwright-configs`).
   retries: 0,
+  // An expectation ends as soon as it holds. Playwright's 5 seconds is a speed limit that a loaded host misses; this
+  // is how long a screen may take before it counts as broken.
+  expect: { timeout: 15_000 },
+  // A test ends as soon as it is done. Playwright's 30 seconds is a speed limit that a loaded host misses; this is how
+  // long a journey may take before it counts as hung. A longer one sets its own time.
+  timeout: 120_000,
   reporter: [['list']],
   use: {
     baseURL,

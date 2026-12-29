@@ -20,6 +20,10 @@ if ! found="$(GOWORK=off go run "$scanner" "$root")"; then
   echo "no-enterprise-imports: COULD NOT CHECK: the Go import declarations of $root could not be read" >&2
   exit 2
 fi
+# The private repository itself, when it is imported under ee/, is that module: no export carries the folder.
+found="$(while IFS= read -r path; do
+  [[ "${path#"$root"/}" == ee/* ]] || printf '%s\n' "$path"
+done <<<"$found")"
 if [ -n "$found" ]; then
   while IFS= read -r path; do
     printf 'LEAK  %s imports %s: commercial code belongs in the private repository\n' "${path#"$root"/}" "$module" >&2

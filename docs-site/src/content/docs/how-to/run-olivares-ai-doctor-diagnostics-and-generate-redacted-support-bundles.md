@@ -75,6 +75,22 @@ sudo olivares doctor \
 | `1` | Measured defect - one or more required checks failed | Follow the `remediation` string printed for each failing check |
 | `2` | Indeterminate - a required check could not be measured (for example, unreadable `/var/lib/olivares` as a non-root user) | Rerun as `sudo olivares doctor` or supply missing `--engine`/`--dsn` flags |
 
+### See whether this server takes releases by itself
+
+The check `automatic-updates`, and `automatic_updates` in the JSON output, say whether this server installs
+Olivares AI releases by itself:
+
+| `answer` | Meaning |
+|---|---|
+| `yes` | Every condition was read and holds. `tool` says what installs the releases and `next_run` when it runs next. The service restarts when it installs one |
+| `no` | `reason` says what leaves the releases out, and `command` changes it on this system |
+| `unknown` | `reason` says what could not be read |
+
+`doctor` reads local files and timers for this. It asks nothing over the network and changes nothing. A no is a
+valid choice, so no answer changes the exit code. `GET /v1/console/health-summary` carries the same field. Where
+SELinux confines the engine, the engine may not ask rpm and answers `unknown` there: run `sudo olivares doctor`
+on that server. To turn the updates on, see [Automatic updates](/how-to/install-from-packages/#automatic-updates).
+
 ## Step 2: Verify live health, readiness, and status probes
 
 Before collecting a bundle, confirm whether the engine process is alive, ready to accept writes, and serving status:

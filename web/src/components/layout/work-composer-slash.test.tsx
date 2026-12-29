@@ -43,10 +43,26 @@ vi.mock('@/lib/api/sessions/api', async (importOriginal) => ({
   agentOpsApi: api,
 }))
 
+// The prompts people save, their own and a folder's: this engine has none unless a test
+// gives them.
+const quick = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+}))
+vi.mock('@/features/sessions/quick-commands-api', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/features/sessions/quick-commands-api')
+  >()),
+  quickCommandsApi: quick,
+}))
+
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('@/components/ui/toaster', () => ({ toast: toasts }))
 
 import { WorkComposer } from './work-composer'
+import { ApiError } from '@/lib/api/errors'
 import type { RunCommandsDTO, RunDTO } from '@/lib/api/sessions/types'
 
 const RUNNING: RunDTO = {
@@ -111,6 +127,7 @@ beforeEach(() => {
   api.input.mockResolvedValue({ accepted: true })
   api.inputText.mockResolvedValue({ accepted: true })
   api.commands.mockResolvedValue(CATALOG)
+  quick.list.mockRejectedValue(new ApiError(404, 'not_found', 'Not found'))
   api.activity.mockResolvedValue({
     transcript: 'read',
     compactions: [],
@@ -141,7 +158,8 @@ describe('the "/" menu', () => {
     expect(box).toHaveFocus()
     expect(box).toHaveAttribute('aria-controls', list.id)
     await user.keyboard('{Enter}')
-    expect(box).toHaveValue('/review-notes the notes from Friday')
+    // Nothing typed yet: the project's commands come before the person's own.
+    expect(box).toHaveValue('/deploy-check the notes from Friday')
     expect(api.input).not.toHaveBeenCalled()
   })
 
@@ -158,7 +176,7 @@ describe('the "/" menu', () => {
     expect(box).toHaveValue('the notes from Friday')
   })
 
-  it('lists what the tool reports as soon as "/" is typed, with each source', async () => {
+  it('lists what the tool reports as soon as "/" is typed, under where each comes from', async () => {
     const user = userEvent.setup()
     const box = renderComposer()
     expect(api.commands).not.toHaveBeenCalled()
@@ -171,19 +189,28 @@ describe('the "/" menu', () => {
     expect(api.commands).toHaveBeenCalledWith('run_live', expect.anything())
     const options = within(list).getAllByRole('option')
     expect(options.map((o) => o.textContent)).toEqual([
-      expect.stringContaining('/review-notes'),
       expect.stringContaining('/deploy-check'),
+      expect.stringContaining('/review-notes'),
       expect.stringContaining('/compact'),
       expect.stringContaining('@agent-Explore'),
     ])
-    expect(within(options[0]).getByText('User')).toBeInTheDocument()
-    expect(within(options[1]).getByText('Project')).toBeInTheDocument()
-    expect(within(options[1]).getByText('<env>')).toBeInTheDocument()
+    expect(within(options[0]).getByText('<env>')).toBeInTheDocument()
     expect(
-      within(options[1]).getByText(/Check the project/),
+      within(options[0]).getByText(/Check the project/),
     ).toBeInTheDocument()
-    expect(within(options[2]).getByText('Built-in')).toBeInTheDocument()
-    expect(within(options[3]).getByText('Agent')).toBeInTheDocument()
+    // Each group says once where its entries come from.
+    const groups = within(list).getAllByRole('group')
+    expect(
+      groups.map((g) => [
+        g.getAttribute('aria-label'),
+        within(g).getAllByRole('option').length,
+      ]),
+    ).toEqual([
+      ['Skills of the project', 1],
+      ['Your skills', 1],
+      ['Commands of Claude Code', 1],
+      ['Agents', 1],
+    ])
     // The field is still a text box the person types in; the menu only annotates it.
     expect(box).toHaveAttribute('aria-controls', list.id)
     expect(box).toHaveAttribute('aria-autocomplete', 'list')
@@ -214,9 +241,9 @@ describe('the "/" menu', () => {
     await screen.findByRole('listbox')
     // The same element, now saying the first option, then the one the arrows reach.
     expect(screen.getByTestId('slash-status')).toBe(status)
-    expect(status).toHaveTextContent('/review-notes, 1 of 4')
+    expect(status).toHaveTextContent('/deploy-check, 1 of 4')
     await user.keyboard('{ArrowDown}')
-    expect(status).toHaveTextContent('/deploy-check, 2 of 4')
+    expect(status).toHaveTextContent('/review-notes, 2 of 4')
     await user.keyboard('{Escape}')
     expect(status).toHaveTextContent('')
   })
@@ -801,6 +828,199 @@ describe('the "/" menu', () => {
       within(menu).queryByText(/may be out of date/),
     ).not.toBeInTheDocument()
     expect(screen.getByTestId('slash-notice-status')).toHaveTextContent('')
+  })
+})
+
+// What a person saved to say again is in the same list, and choosing it only writes it.
+describe('the saved prompts in the "/" menu', () => {
+  const saved = (id: string, name: string, prompt: string) => ({
+    id,
+    name,
+    prompt,
+    version: 1,
+    created_at: '2026-12-20T09:00:00Z',
+    updated_at: '2026-12-20T09:00:00Z',
+  })
+  const FOLDER_RUN: RunDTO = { ...RUNNING, workspace_ref: 'ws_1' }
+
+  beforeEach(() => {
+    api.listWorkspaces.mockResolvedValue({
+      items: [{ workspace_ref: 'ws_1', name: 'accounting', state: 'active' }],
+      has_more: false,
+    })
+    quick.list.mockImplementation(async (folder?: string) => ({
+      items:
+        folder === undefined
+          ? [saved('qc_1', 'Weekly notes', 'Write the notes\nof this week.')]
+          : [
+              saved(
+                'qc_2',
+                'Check the books',
+                'Check the books of this month.',
+              ),
+            ],
+    }))
+  })
+
+  function renderInFolder(run = FOLDER_RUN) {
+    renderIntel(<WorkComposer attached={{ run, group: 'active' }} />)
+    return screen.getByRole('textbox', { name: 'Session turn' })
+  }
+
+  it("lists the person's own first, then the folder's, then the tool's", async () => {
+    const user = userEvent.setup()
+    const box = renderInFolder()
+    await user.type(box, '/')
+    await screen.findByRole('option', { name: /Check the books/ })
+    await screen.findByRole('option', { name: /compact/ })
+    const list = screen.getByRole('listbox')
+    expect(
+      within(list)
+        .getAllByRole('group')
+        .map((g) => g.getAttribute('aria-label')),
+    ).toEqual([
+      'Your quick commands',
+      'Quick commands of accounting',
+      'Skills of the project',
+      'Your skills',
+      'Commands of Claude Code',
+      'Agents',
+      null,
+    ])
+    expect(quick.list).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ tenant: 'tnt-demo' }),
+    )
+    expect(quick.list).toHaveBeenCalledWith(
+      'ws_1',
+      expect.objectContaining({ tenant: 'tnt-demo' }),
+    )
+  })
+
+  it('writes the saved prompt in the message and sends nothing', async () => {
+    const user = userEvent.setup()
+    const box = renderInFolder()
+    await user.type(box, '/week')
+    await screen.findByRole('option', { name: /Weekly notes/ })
+    await user.keyboard('{Enter}')
+    expect(box).toHaveValue('Write the notes\nof this week.')
+    expect(box).toHaveFocus()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(api.input).not.toHaveBeenCalled()
+  })
+
+  it('keeps the words the list was opened over, after the saved prompt', async () => {
+    const user = userEvent.setup()
+    const box = renderInFolder()
+    await user.type(box, 'Only the invoices.')
+    await user.click(
+      screen.getByRole('button', { name: 'Commands and skills' }),
+    )
+    const option = await screen.findByRole('option', {
+      name: /Check the books/,
+    })
+    fireEvent.mouseDown(option, { button: 0 })
+    expect(box).toHaveValue(
+      'Check the books of this month.\n\nOnly the invoices.',
+    )
+  })
+
+  it("sends the tool's command typed in full, never a saved prompt of that name", async () => {
+    quick.list.mockResolvedValue({
+      items: [saved('qc_3', 'compact', 'Make it shorter.')],
+    })
+    const user = userEvent.setup()
+    const box = renderInFolder()
+    await user.type(box, '/compact')
+    await waitFor(() =>
+      expect(screen.getAllByRole('option').length).toBeGreaterThan(1),
+    )
+    await user.keyboard('{Enter}')
+    await waitFor(() =>
+      expect(api.input).toHaveBeenCalledWith(
+        'run_live',
+        userFrame('/compact'),
+        undefined,
+        { tenant: 'tnt-demo' },
+      ),
+    )
+  })
+
+  it('saves the words being written under a name, for the person or the folder', async () => {
+    quick.create.mockResolvedValue(saved('qc_9', 'Friday', 'Close the week.'))
+    const user = userEvent.setup()
+    const box = renderInFolder()
+    await user.type(box, 'Close the week.')
+    await user.click(
+      screen.getByRole('button', { name: 'Commands and skills' }),
+    )
+    fireEvent.mouseDown(
+      await screen.findByRole('option', { name: /Save as a quick command/ }),
+      { button: 0 },
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'New quick command',
+    })
+    expect(within(dialog).getByRole('textbox', { name: 'Prompt' })).toHaveValue(
+      'Close the week.',
+    )
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Name' }),
+      'Friday',
+    )
+    await user.click(
+      within(dialog).getByRole('radio', { name: 'Everyone in accounting' }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(quick.create).toHaveBeenCalledWith(
+        'ws_1',
+        { name: 'Friday', prompt: 'Close the week.' },
+        { tenant: 'tnt-demo' },
+      ),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+    )
+    // The message being written is still there.
+    expect(box).toHaveValue('Close the week.')
+  })
+
+  it('keeps what is typed for a quick command when the session asks for an approval meanwhile', async () => {
+    const user = userEvent.setup()
+    const composer = (run: RunDTO) => (
+      <WorkComposer attached={{ run, group: 'active' }} />
+    )
+    const view = renderIntel(composer(RUNNING))
+    await user.type(await screen.findByTestId('launcher-input'), 'Close it.')
+    await user.click(
+      screen.getByRole('button', { name: 'Commands and skills' }),
+    )
+    fireEvent.mouseDown(
+      await screen.findByRole('option', { name: /Save as a quick command/ }),
+      { button: 0 },
+    )
+    const prompt = await screen.findByRole('textbox', { name: 'Prompt' })
+    await user.type(prompt, ' Then write the report.')
+    view.rerender(composer({ ...RUNNING, pending_approval_ref: 'apr_1' }))
+    expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveValue(
+      'Close it. Then write the report.',
+    )
+  })
+
+  it("still lists them when the tool's own commands cannot be read, and says why those are not", async () => {
+    api.commands.mockRejectedValue(new Error('504'))
+    const user = userEvent.setup()
+    const box = renderInFolder()
+    await user.type(box, '/')
+    expect(
+      await screen.findByRole('option', { name: /Weekly notes/ }),
+    ).toBeInTheDocument()
+    expect(
+      await within(screen.getByTestId('slash-menu')).findByText(
+        "The tool's commands could not be read.",
+      ),
+    ).toBeInTheDocument()
   })
 })
 

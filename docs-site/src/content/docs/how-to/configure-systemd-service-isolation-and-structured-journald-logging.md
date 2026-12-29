@@ -230,4 +230,4 @@ No. Package upgrades overwrite files in `/usr/lib/systemd/system/`. Place all si
 
 ### How do I reload TLS certificates without dropping active sessions?
 
-`olivares.service` defines `ExecReload=/bin/kill -HUP $MAINPID`. Run `sudo systemctl reload olivares` after updating the certificate files referenced by `--tls-cert` and `--tls-key`. Changes to environment variables in `/etc/olivares/olivares.env` (such as `OLIVARES_PUBLIC_URL`, `OLIVARES_LOGIN_TRUSTED_PROXIES`, or `OLIVARES_LOG_LEVEL`) require a full `sudo systemctl restart olivares`.
+`olivares.service` defines `ExecReload=/usr/bin/env sh -c 'kill -HUP "$MAINPID"'`. Run `sudo systemctl reload olivares` after updating the certificate files referenced by `--tls-cert` and `--tls-key`. Changes to environment variables in `/etc/olivares/olivares.env` (such as `OLIVARES_PUBLIC_URL`, `OLIVARES_LOGIN_TRUSTED_PROXIES`, or `OLIVARES_LOG_LEVEL`) require a full `sudo systemctl restart olivares`.

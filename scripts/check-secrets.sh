@@ -255,10 +255,13 @@ fi
 # called. Old ones keep the default list of file names: nobody can correct them, and what is published is read whole at export.
 keep_paths=(--keep-paths)
 [ -z "$scan_range" ] || keep_paths=()
+# A tree imported under ee/ keeps its own exceptions in its own file, and its imported history needs them. They are joined
+# here, for this scan of history only, and never copied into $CFG, which is published.
+[ ! -d "$ROOT/ee" ] || say "check-secrets: plus the exceptions that the tree under ee/ keeps for its own files."
 # gitleaks always obeys an ignore file in the directory it runs in: a later commit could hide what an earlier one leaks.
 [ ! -e .gitleaksignore ] || cannot_look "the checkout holds a .gitleaksignore, which hides findings: remove it"
 EFFECTIVE="$(mktemp -d -t gitleaks-config.XXXXXX)" || cannot_look "cannot create a temporary configuration"
-python3 -IB "${SELFDIR:-.}/scan-secrets.py" --write-config "$EFFECTIVE/config.toml" --config "$CFG" ${keep_paths[@]+"${keep_paths[@]}"} ||
+python3 -IB "${SELFDIR:-.}/scan-secrets.py" --write-config "$EFFECTIVE/config.toml" --config "$CFG" ${keep_paths[@]+"${keep_paths[@]}"} --subtree "$ROOT/ee" ||
 	cannot_look "the effective gitleaks configuration could not be written"
 scan_args=(--no-banner --redact --verbose --no-color -c "$EFFECTIVE/config.toml" --report-format json --report-path "$REPORT")
 
@@ -439,7 +442,7 @@ elif [ -n "$SNAP" ]; then
 	# captured config bytes from inside the snapshot, never the checkout's file again.
 	all_opts="--full-history --all --diff-filter=tuxdb${snap_tips:+ $snap_tips}"
 	[ -z "$narrow_touch" ] || all_opts="$all_opts -- . :(exclude,glob)${NARROW_GLOB}"
-	python3 -IB "${SELFDIR:-.}/scan-secrets.py" --write-config "$EFFECTIVE/config.toml" --config "$SNAP/gitleaks.toml" --keep-paths ||
+	python3 -IB "${SELFDIR:-.}/scan-secrets.py" --write-config "$EFFECTIVE/config.toml" --config "$SNAP/gitleaks.toml" --keep-paths --subtree "$ROOT/ee" ||
 		cannot_look "the effective configuration of the captured subject could not be written"
 	scan_args=(--source "$SNAP" --no-banner --redact --verbose --no-color -c "$EFFECTIVE/config.toml"
 		--report-format json --report-path "$REPORT" --log-opts="$all_opts")

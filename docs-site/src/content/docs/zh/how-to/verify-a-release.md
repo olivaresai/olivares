@@ -121,13 +121,13 @@ slsa-verifier verify-image "$REF" \
 
 ## 验证 Server 镜像
 
-从 [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/) 下载**同一版本**的 ISO 和 `SHA256SUMS-server`，并保存在同一目录中。GitHub 发布中的文件不能超过 2 GiB，因此镜像从这里提供。[Olivares AI Server 发布页](https://github.com/olivaresai/olivares-server/releases)上该版本的页面包含相同的校验和文件、发布说明以及指向每个镜像的链接。使用 `SHA256SUMS-server` 校验已下载的镜像：
+从 [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/) 下载**同一版本**的 ISO 和 `SHA256SUMS-server`，并保存在同一目录中。GitHub 发布中的文件不能超过 2 GiB，因此镜像从这里提供。[Olivares AI Server 发布页](https://github.com/olivaresai/olivares-server/releases)上该版本的页面包含发布说明以及指向每个镜像的链接。请使用 downloads.olivares.ai 上的 `SHA256SUMS-server`：从 Server 1.0.5<!-- release-fixed --> 起，GitHub 发布中的同名文件只列出两个 Server 软件包（`.rpm`），不包含镜像。使用 `SHA256SUMS-server` 校验已下载的镜像：
 
 ```bash
 set -euo pipefail
 # 校验所下载的具体 ISO，并要求它必须存在于校验和表中。
 ISO=olivares-appliance-server-amd64.iso
-awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) exit 1 }' \
+awk -v iso="$ISO" '$2 == iso { print; found = 1 } END { if (!found) { print iso " is not in this SHA256SUMS-server: use the one at https://downloads.olivares.ai/server/" > "/dev/stderr"; exit 1 } }' \
   SHA256SUMS-server > selected-image.sha256
 sha256sum --check --strict selected-image.sha256
 ```

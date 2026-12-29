@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -56,12 +57,12 @@ func refsOf(attention map[string]string) []string {
 // The cockpit shows a person's own sessions in work and nobody else's, whatever their role
 // (every journey carries its refusal). Ana, an editor, sees
 // her working, idle and waiting runs with their attention and counts, never her ended run,
-// her colleague's runs or a run nobody launched. Marta, the administrator, sees only her
-// own: in Community, and under Business oversight too, because the view of everyone's
-// sessions is the Business cockpit's, not this read.
+// her colleague's runs or a run nobody launched. Leo, a member, reads his own the same way.
+// Marta, the administrator, sees only her own: in Community, and under Business oversight
+// too, because the view of everyone's sessions is the Business cockpit's, not this read.
 func TestTheCockpitListsOnlyThePersonsOwnSessionsInWork(t *testing.T) {
 	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(&fakeRunner{}), WithCredentialSource(staticCred()))
-	h := newHarness(t, m)
+	h := newHarness(t, m, func(o *api.Options) { o.Authenticator.SetMemberRoleGate(func() error { return nil }) })
 	root := h.adminLogin()
 	tenant := h.createOrg(root, "acme")
 	person := func(email, role string) (id, token string) {
@@ -80,6 +81,7 @@ func TestTheCockpitListsOnlyThePersonsOwnSessionsInWork(t *testing.T) {
 	}
 	anaID, ana := person("ana-cockpit@test.io", auth.RoleEditor)
 	martaID, marta := person("marta-cockpit@test.io", auth.RoleAdmin)
+	leoID, leo := person("leo-cockpit@test.io", auth.RoleMember)
 
 	now := model.NewTimestamp(time.Now().UTC()).String()
 	quiet := model.NewTimestamp(time.Now().UTC().Add(-6 * time.Hour)).String()
@@ -92,6 +94,7 @@ func TestTheCockpitListsOnlyThePersonsOwnSessionsInWork(t *testing.T) {
 		{colRunLauncherUserID: martaID, colState: stateRunning, colLastActivityAt: now},                 // 0004 Marta, working
 		{colRunLauncherUserID: martaID, colState: stateWaitingApproval, colApprovalRef: "apr-marta"},    // 0005 Marta, needs her
 		{colState: stateRunning, colLastActivityAt: now},                                                // 0006 nobody's
+		{colRunLauncherUserID: leoID, colState: stateRunning, colLastActivityAt: now},                   // 0007 Leo, working
 	})
 
 	got := readCockpit(t, h, ana, tenant)
@@ -107,7 +110,7 @@ func TestTheCockpitListsOnlyThePersonsOwnSessionsInWork(t *testing.T) {
 			t.Errorf("Ana's %s attention = %q, want %q (listed: %v)", ref, got.attention[ref], attention, refsOf(got.attention))
 		}
 	}
-	for _, ref := range []string{"run-usage-0003", "run-usage-0004", "run-usage-0005", "run-usage-0006"} {
+	for _, ref := range []string{"run-usage-0003", "run-usage-0004", "run-usage-0005", "run-usage-0006", "run-usage-0007"} {
 		if _, shown := got.attention[ref]; shown {
 			t.Errorf("Ana's cockpit lists %s, which is not her own run in work", ref)
 		}
@@ -116,6 +119,17 @@ func TestTheCockpitListsOnlyThePersonsOwnSessionsInWork(t *testing.T) {
 		if got.counts[key] != n {
 			t.Errorf("Ana's counts[%s] = %v, want %v (counts %v)", key, got.counts[key], n, got.counts)
 		}
+	}
+
+	got = readCockpit(t, h, leo, tenant)
+	if got.code != http.StatusOK {
+		t.Fatalf("Leo, a member, GET /cockpit = %d %s, want 200", got.code, got.raw)
+	}
+	if refs := refsOf(got.attention); len(refs) != 1 || refs[0] != "run-usage-0007" {
+		t.Errorf("Leo's cockpit = %v, want only his own run run-usage-0007", refs)
+	}
+	if got.counts["sessions"] != float64(1) || got.counts["working"] != float64(1) || got.counts["needs_you"] != float64(0) {
+		t.Errorf("Leo's counts = %v, want 1 session, working", got.counts)
 	}
 
 	for _, oversight := range []bool{false, true} {

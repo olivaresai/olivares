@@ -92,7 +92,7 @@
       "aal2": "Single sign-on con secondo fattore",
       "aal3": "Passkey o chiave di sicurezza"
     },
-    "unenrolled": "Nessuna passkey è ancora registrata per il tuo account. Registra una passkey sul tuo dispositivo o una chiave di sicurezza nella scheda Accesso privilegiato, poi autenticati.",
+    "unenrolled": "Nessuna passkey è ancora registrata per il tuo account. Registra una passkey sul tuo dispositivo o una chiave di sicurezza in Impostazioni › Accesso, poi autenticati.",
     "unenrolledInline": "Nessuna passkey è ancora registrata per il tuo account. Registrane una qui sotto.",
     "enrollHint": "Registra la tua prima passkey su questo dispositivo o su una chiave di sicurezza. La sola registrazione non autentica la sessione né completa l'azione in sospeso.",
     "passkeyName": "Nome della passkey",
@@ -203,7 +203,13 @@
     "baseUrl": "URL di base SCIM",
     "issue": "Emetti un token per il tuo provider di identità",
     "issueHint": "Un token legato a questa organizzazione con il ruolo Amministratore, necessario per le scritture di utenti e gruppi di SCIM. Viene mostrato una sola volta: incollalo, con l'URL di base, nelle impostazioni SCIM del tuo provider di identità.",
-    "issueFailed": "Non è stato possibile emettere il token."
+    "issueFailed": "Non è stato possibile emettere il token.",
+    "copyUrl": "Copia l’URL di base SCIM",
+    "tokensTitle": "Token con cui si collega il tuo provider di identità",
+    "noTokens": "Nessun token SCIM attivo: il tuo provider di identità non può ancora collegarsi.",
+    "neverUsed": "Mai usato",
+    "revokeTitle": "Revocare questo token SCIM?",
+    "revokeBody": "Il provider di identità che usa {{name}} smette subito di aggiungere, modificare e rimuovere persone e gruppi. Quelli già presenti restano."
   },
   "roster": {
     "label": "Identità non umane e umane",
@@ -414,7 +420,7 @@
     "loadFailed": "Non è stato possibile leggere questa impostazione. Aggiorna la pagina per riprovare.",
     "note": "Per richiedere una passkey, accedi prima qui con la tua passkey. Per richiedere un codice dell'autenticatore, accedi prima con il tuo codice. Per disattivarlo o abbassarlo, supera prima il controllo attuale. Una modifica ha effetto entro pochi secondi su ogni server.",
     "refused": {
-      "passkey_not_enrolled": "Aggiungi prima una passkey al tuo account (Identità > Passkey), poi attiva questa opzione.",
+      "passkey_not_enrolled": "Aggiungi prima una passkey al tuo account (Impostazioni › Accesso), poi attiva questa opzione.",
       "totp_sign_in_required": "Configura prima un'app di autenticazione e accedi con il suo codice, poi attiva questa opzione."
     }
   },

@@ -20,6 +20,8 @@
 name: patch-velocity
 
 on:
+  push:
+    branches: ["main"]
   schedule:
     - cron: "0 6 * * 2" # weekly, Tuesday 06:00 UTC: the image (rescan)
     - cron: "30 3 * * *" # nightly: the dependency census
@@ -42,7 +44,7 @@ jobs:
   # release only for what ships; the rest lands here, in one issue with the day to fix each by, closed when nothing is left.
   # Never on the public repository: an open vulnerability is private until its fix is released (SECURITY.md).
   dependency-census:
-    if: github.event.repository.private && (github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true')
+    if: github.event.repository.private && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.CI_NIGHTLIES == 'true'))
     runs-on: ${{ vars.CI_RUNNER }}
     timeout-minutes: 30
     permissions:
@@ -74,9 +76,10 @@ jobs:
 
   rescan:
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true. The public
-    # repository changes only at a release, so a schedule there re-tests unchanged code
-    # (manual `gh workflow run <file>` always works).
-    if: github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event.schedule != '30 3 * * *')
+    # repository changes only at a release, so a schedule there re-tests unchanged code;
+    # pushes to public main refresh the default-branch Grype and Trivy SARIF analyses
+    # automatically without running on forks or private pushes (manual dispatch always works).
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.repository == 'olivaresai/olivares') || (github.event_name == 'schedule' && vars.CI_NIGHTLIES == 'true' && github.event.schedule != '30 3 * * *')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: read

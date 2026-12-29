@@ -160,6 +160,73 @@ func TestRefresherRenewsWritesFilesAndTouchesLicenseChanged(t *testing.T) {
 	}
 }
 
+func TestRefresherReReadsClockAfterRefreshCrossesSecondBoundary(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Start 5ms before an integer-second boundary; the Refresh RPC crosses into 12:00:01Z,
+	// where the service mints NotBefore=12:00:01Z. Without re-sampling Now() after Refresh,
+	// Accept compares NotBefore=12:00:01Z against 12:00:00.995Z and holds the license as clock_behind.
+	clock := time.Date(2026, 12, 7, 12, 0, 0, 995_000_000, time.UTC)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "public"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	instID := "inst_0123456789abcdef01234567"
+	rt := "ort_" + strings.Repeat("e", 64)
+	if err := WriteRefreshState(dir, &RefreshState{
+		InstanceID:   instID,
+		RefreshToken: rt,
+		RefreshAfter: clock.Add(-time.Minute),
+		Edition:      "business",
+		State:        StateActive,
+		ActivatedAt:  clock.Add(-24 * time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var mintedLic string
+	reloaded := false
+	r := &Refresher{
+		DataDir: dir,
+		Client: func() (RefreshClient, error) {
+			return fakeRefreshClient{fn: func(context.Context, RefreshRequest) (Refreshed, error) {
+				clock = clock.Add(15 * time.Millisecond)
+				mintedLic = signTestCred(t, priv, instID, clock, 72*time.Hour)
+				return Refreshed{
+					License:           mintedLic,
+					RefreshAfter:      clock.Add(12 * time.Hour),
+					PackageCredential: &PackageCredential{Username: "license", Password: signTestOch2(t, priv, instID, clock)},
+				}, nil
+			}}, nil
+		},
+		Fingerprint: func() (string, error) { return strings.Repeat("f", 64), nil },
+		TrustedKeys: func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+		Now:         func() time.Time { return clock },
+		OnReload:    func(context.Context) { reloaded = true },
+	}
+
+	res, err := r.RefreshOnce(context.Background(), false, 0)
+	if err != nil {
+		t.Fatalf("RefreshOnce failed: %v", err)
+	}
+	if res.Outcome != RefreshOutcomeRenewed || res.Reason != "" {
+		t.Fatalf("result = %+v, want outcome=renewed with empty reason (not clock_behind)", res)
+	}
+	if !reloaded {
+		t.Fatal("OnReload was not called for renewal crossing a second boundary")
+	}
+	st, ok, err := ReadRefreshState(dir)
+	if err != nil || !ok || len(st.Held) != 0 {
+		t.Fatalf("refresh state = %+v (ok=%v err=%v), want 0 held renewals", st, ok, err)
+	}
+	gotLic, err := os.ReadFile(filepath.Join(dir, LicenseFile))
+	if err != nil || strings.TrimSpace(string(gotLic)) != mintedLic {
+		t.Fatalf("installed license mismatch (err=%v)", err)
+	}
+}
+
 func TestRefresher403RefusalRemovesLicenseAndChannelToken(t *testing.T) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -381,6 +448,50 @@ func TestRefresherKeepsTheLicenseOnEveryAnswerButAFinalRefusal(t *testing.T) {
 				t.Fatalf("state = %+v, res = %+v, want active with last_error %s and a detail", st, res, want)
 			}
 		})
+	}
+}
+
+// A renewal whose payment failed is not a final refusal: the server keeps its activation and the license it
+// holds, which ends on its date, asks again after that date too, and a late payment renews it with no command.
+func TestALatePaymentRenewsTheLicenseWithoutACommand(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	dir, held, _ := activatedServer(t, priv, now) // it ends in 72 hours
+	client := serve(t, 402, "application/json", `{"error":"renewal_unpaid","message":"the renewal payment did not go through: update the payment method"}`, nil)
+	r := &Refresher{
+		DataDir:     dir,
+		Client:      func() (RefreshClient, error) { return client, nil },
+		Fingerprint: func() (string, error) { return strings.Repeat("f", 64), nil },
+		TrustedKeys: func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+		Now:         func() time.Time { return now },
+	}
+	start := now
+	for i, after := range []time.Duration{0, 48 * time.Hour, 80 * time.Hour, 20 * 24 * time.Hour} {
+		now = start.Add(after)
+		if res, err := r.RefreshOnce(context.Background(), false, i); err == nil || res.Outcome != RefreshOutcomeUnreachable || res.NextWait <= 0 || res.NextWait > time.Hour {
+			t.Fatalf("after %v: %+v, %v; want a retry within the hour", after, res, err)
+		}
+		st, ok, err := ReadRefreshState(dir)
+		if err != nil || !ok || st.State != StateActive || !strings.Contains(st.LastErrorDetail, "update the payment method") {
+			t.Fatalf("after %v: state = %+v, %v; want active, with what to do", after, st, err)
+		}
+		if raw, err := os.ReadFile(filepath.Join(dir, "license.key")); err != nil || strings.TrimSpace(string(raw)) != held {
+			t.Fatalf("after %v: the license changed (%v)", after, err)
+		}
+	}
+	paid := signTestCred(t, priv, "inst_0123456789abcdef01234567", now, 72*time.Hour)
+	client = serve(t, 200, "application/json", `{"license":"`+paid+`"}`, nil)
+	if res, err := r.RefreshOnce(context.Background(), false, 0); err != nil || res.Outcome != RefreshOutcomeRenewed {
+		t.Fatalf("after the payment: %+v, %v", res, err)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dir, "license.key")); strings.TrimSpace(string(raw)) != paid {
+		t.Fatal("the paid license was not installed")
+	}
+	if st, _, _ := ReadRefreshState(dir); st.State != StateActive || st.LastError != "" {
+		t.Fatalf("state = %+v, want active with no error", st)
 	}
 }
 

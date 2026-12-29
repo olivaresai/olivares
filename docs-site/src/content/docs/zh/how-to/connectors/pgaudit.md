@@ -43,8 +43,10 @@ log_timezone = 'UTC'               # REQUIRED — see below
 - **服务器必须以 UTC 记录日志。** PostgreSQL 写入时间戳时带的是时区*缩写*，而非 UTC
   的缩写无法可靠地解析为偏移量 —— 因此 connector 会**跳过**这类记录，而不是臆测出一个
   错误的时间戳。`log_timezone = 'UTC'` 是受支持的配置。
-- **`csvlog` 为批处理；`jsonlog` 可跟随。** csvlog 记录可能跨越换行，因此该格式在每一遍
-  都按批读取；`jsonlog` 以行分隔，支持持续 tail（`follow`，默认值）。
+- **`csvlog` 为批处理；`jsonlog` 可跟随。** csvlog 记录可能跨越换行，因此服务器每次启动时，
+  该源都会读取整个文件；设置 `poll_seconds` 后，它还会在每个间隔重新读取。`jsonlog` 以行
+  分隔，支持持续 tail（`follow`，默认值），也从文件开头读起。每次读取都会再次计入所有条目，
+  重启后的那次读取也是如此。
 
 要让归属更精准，让各应用按 agent 设置 `application_name` —— 这正是把一条边从共享角色
 升级为已归属发起方的关键
@@ -83,8 +85,8 @@ log_timezone = 'UTC'               # REQUIRED — see below
 
 ## 3. 你将在控制台看到什么
 
-打开 **Access map**（Olivares AI Engineer）。每一次被审计的访问都会渲染为一条从角色或应用指向表的边，按读或写
-着色，并在 Postgres 资源上带有 `CLEAN` 覆盖徽标。**Permitted vs observed** 面板会浮现
+打开 **访问映射**（Olivares AI Engineer）。每一次被审计的访问都会渲染为一条从角色或应用指向表的边，按读或写
+着色，并在 Postgres 资源上带有 `CLEAN` 覆盖徽标。**已许可 vs 已观测** 面板会浮现
 任何没有匹配 grant 的访问 —— 当 pgAudit 已接入且尚未声明任何 grant 时，*每一次*被观测到
 的访问都是诚实的漂移（drift），这正是符合预期的初始状态。
 

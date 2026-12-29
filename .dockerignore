@@ -6,6 +6,7 @@
 # no accidental secret/material leak into an image layer).
 .git
 .github
+ee
 scripts/githooks
 **/node_modules
 bin/

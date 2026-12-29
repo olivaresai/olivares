@@ -22,7 +22,7 @@ d'audit continu dans le respect de vos objectifs RPO et RTO.
 
 ## Planifier les sauvegardes et vérifications automatisées
 
-Configurez les sauvegardes automatisées depuis l'écran **Backups** de la
+Configurez les sauvegardes automatisées depuis l'écran **Sauvegardes** de la
 console (`/backups`) ou via `PUT /v1/console/dr/schedule` avec un jeton
 d'administrateur système (`system:admin`). Le moteur exécute une tâche
 périodique soumise à élection du leader (`dr-backup-schedule`, pilotée par
@@ -45,6 +45,23 @@ Consultez `GET /v1/console/dr/schedule` pour suivre `last_run`, `next_run`,
 `last_verify`, `last_verify_status`, `last_verify_rto_ms`, `rpo_exceeded`,
 `rto_exceeded` et `offsite_lock` (`compliance`, `governance`, `no_default`,
 `none` ou `unknown`).
+
+Une sauvegarde ou un test de restauration planifié qu'un arrêt ou un redémarrage
+du serveur interrompt se termine en `failed` avec la raison `interrupted`
+(`last_run_failure_reason`, `last_verify_failure_reason`) et s'exécute une
+nouvelle fois, quelques minutes après le démarrage suivant. Un serveur qui s'est
+terminé sans prévenir (plantage, coupure de courant) l'enregistre à son
+redémarrage. Si le second essai est interrompu lui aussi, le suivant s'exécute à
+l'heure planifiée. Avec plusieurs nœuds sur une même base PostgreSQL, seul le nœud
+actif l'exécute. Un serveur restauré depuis une sauvegarde planifiée démarre lui
+aussi avec cette sauvegarde marquée `interrupted`, car la copie a été faite
+pendant son exécution, et en crée une nouvelle.
+
+Un test de restauration prévu avant la première sauvegarde planifiée n'a encore
+rien à tester. Il n'enregistre aucun résultat, `olivares dr status` et la page des
+sauvegardes l'indiquent, et il s'exécute après cette sauvegarde. Si une sauvegarde
+était prévue et qu'il n'y en a aucune, ou si les sauvegardes planifiées sont
+désactivées, le test se termine en `failed`.
 
 ## Exécuter des exercices de restauration non destructifs
 

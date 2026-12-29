@@ -585,15 +585,7 @@ func TestSessionMCPSchedulesRealAPIEndToEndWithoutOverrides(t *testing.T) {
 		t.Fatalf("deleted-run schedule fired = %d, want 0", firedDel)
 	}
 	// Verify delSched is now disabled with pause_reason="run_deleted".
-	status, listDel, rpcErr := callTool(scheduleListTool, map[string]any{"scheduled_task_id": delSchedID})
-	if rpcErr != nil || status != http.StatusOK {
-		t.Fatalf("list delSched = %d %v %v", status, listDel, rpcErr)
-	}
-	delItems, _ := listDel["items"].([]any)
-	if len(delItems) != 1 {
-		t.Fatalf("delSched items = %v", listDel)
-	}
-	dm, _ := delItems[0].(map[string]any)
+	dm := storedSchedule(t, eng, tenant, delSchedID)
 	if dm["enabled"] != false || dm["pause_reason"] != "run_deleted" {
 		t.Fatalf("deleted-run schedule = %v, want enabled=false pause_reason=run_deleted", dm)
 	}

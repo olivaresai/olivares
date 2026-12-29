@@ -150,7 +150,7 @@ func (c *hookPEPClientConfig) do(req *http.Request) (int, []byte, error) {
 		return 0, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	response, err := readCLIHTTPResponse(resp, req, 8<<20, resp.StatusCode >= 200 && resp.StatusCode < 300, httpErr)
+	response, err := readCLIAnswer(resp, req, 8<<20, resp.StatusCode >= 200 && resp.StatusCode < 300, httpErr)
 	return resp.StatusCode, response, err
 }
 
@@ -443,7 +443,7 @@ func readHookPEPValue(stdin io.Reader, inline, path, label string) (string, erro
 		err   error
 	)
 	if path == "-" {
-		value, err = io.ReadAll(io.LimitReader(stdin, 1<<20))
+		value, err = readTextInput(stdin, 1<<20)
 	} else {
 		value, err = os.ReadFile(path)
 	}

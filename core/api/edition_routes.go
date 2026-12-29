@@ -297,6 +297,8 @@ func isComputedRead(method, pattern string) bool {
 //     binary has no reader or writer of them.
 //   - Single sign-on (I4) is not carried by the Community build: reading and removing a stored
 //     configuration answer 403 edition_required naming Business there (ssoRefusal).
+//   - Nor is how an administrator makes the console look (V16, V17): each of its routes answers
+//     403 edition_required naming Engineer or Business there (console_appearance.go).
 //   - The inbound SCIM 2.0 server (I7) and the CAEP receiver (I6) are Business protocol
 //     surfaces outside /v1/m that no gate row places: the Community build mounts every route
 //     behind the same admission and answers 501 naming Business (handlers_scim_noenterprise.go,
@@ -350,6 +352,10 @@ var communityUndescribed = []struct{ prefix, methods string }{
 	// A Community binary has no work-item session attachment reader or writer (K2).
 	{"/v1/m/sessions/work-items/{id}/session-attachments", "GET HEAD DELETE"},
 	{"/v1/console/sso", "GET HEAD DELETE"},
+	// How the console looks (V16, V17) is the licensed build's to read, change and remove.
+	{"/v1/console/styling", "GET PUT DELETE"},
+	{"/v1/console/branding", "GET PUT DELETE"},
+	{"/v1/branding/assets", "GET"},
 	// The inbound SCIM server and the CAEP receiver (I7, I6).
 	{"/v1/scim/v2", "GET HEAD POST PUT PATCH DELETE"},
 	{"/v1/ssf/events", "POST"},

@@ -1141,3 +1141,44 @@ regexes = [
     '''^e31a8b644f76dbd059aa4d1f3c82b0798532978a4c954ffd603a7e5c5590177c$''',
     '''^a3255d45b7af97f4dc14fb8364d7573b434425e5c58cacf00d16901ce081c78d$''',
   ]
+
+# ── generic-api-key · modules/sessions/member_vendor_keys_test.go
+# The name of a made-up workspace rule on personal keys, and the made-up provider key of a test user, which the test adds
+# to its own in-process server. Neither opens anything. Bound to this file, this rule and these two values.
+[[allowlists]]
+  description = "member vendor keys test: the name of a rule and a made-up provider key of a test user"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^modules/sessions/member_vendor_keys_test\.go$''']
+  regexTarget = "secret"
+  regexes = [
+    '''^[F]IN\-BYOK\-POLICY\-07$''',
+    '''^[A]Iza\-bob\-unaffected\-by\-root60\-5555$''',
+  ]
+
+# ── generic-api-key · connectors/internal/redact/privatekey_test.go
+# Three lines of 64 characters with the look of the inside of a private key, for the test that no line of one is left.
+# They are no key: OpenSSL reads none in them, between the markers or not. Bound to this file, this rule and each line's
+# first letters and length.
+[[allowlists]]
+  description = "redactor test: three made-up lines in the form of a private key's body"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^connectors/internal/redact/privatekey_test\.go$''']
+  regexTarget = "secret"
+  regexes = [
+    '''^[M]IIEvQIB[0-9A-Za-z+/]{56}$''',
+    '''^[M]zEfYyji[0-9A-Za-z+/]{56}$''',
+    '''^[N]MoSfm76[0-9A-Za-z+/]{54}==$''',
+  ]
+
+# ── generic-api-key · core/api/log_redact_basic_test.go and core/sensitivity/issued_tokens_test.go
+# The base64 form of a made-up user and password after "Basic", for the tests that such a credential is redacted. The
+# decoded text says itself that it is not a real one. Bound to these two files, this rule and this value.
+[[allowlists]]
+  description = "Basic credential redaction tests: a made-up user and password in base64"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^core/api/log_redact_basic_test\.go$''', '''^core/sensitivity/issued_tokens_test\.go$''']
+  regexTarget = "secret"
+  regexes = ['''^[b]WFyeTpub3QtYS1yZWFsLW9uZQ==$''']

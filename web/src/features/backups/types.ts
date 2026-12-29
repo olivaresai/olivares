@@ -156,7 +156,7 @@ export interface DRSchedule {
   last_run?: string
   last_run_status?: string
   last_run_error?: string
-  /** Machine-readable reason when `last_run_status` is `failed` (e.g. `unknown_content`). */
+  /** Machine-readable reason when `last_run_status` is `failed`: `unknown_content` or `interrupted`. */
   last_run_failure_reason?: string
   /** The paths of the data directory the last scheduled backup's bundle does not carry. */
   last_run_unknown_content?: string[]
@@ -166,7 +166,7 @@ export interface DRSchedule {
   last_verify?: string
   last_verify_status?: string
   last_verify_error?: string
-  /** Machine-readable reason when `last_verify_status` is `failed` (e.g. `unknown_content`). */
+  /** Machine-readable reason when `last_verify_status` is `failed`: `unknown_content` or `interrupted`. */
   last_verify_failure_reason?: string
   /** The paths of the data directory the bundle the last restore test checked does not carry. */
   last_verify_unknown_content?: string[]

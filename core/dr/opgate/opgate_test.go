@@ -968,6 +968,39 @@ func TestARestoreTakesTheLockOnNFS(t *testing.T) {
 	}
 }
 
+// Only an exclusive lock needs a descriptor open for writing on NFS. When a shared
+// lock receives EBADF, acquireOne must not open the lock file a second time for writing.
+func TestASharedLockDoesNotReopenForWriting(t *testing.T) {
+	var calls int
+	flock = func(_, _ int) error {
+		calls++
+		return syscall.EBADF
+	}
+	t.Cleanup(func() { flock = syscall.Flock })
+	dir := t.TempDir()
+	a, present, err := AnchorForDataDir(dir)
+	if err != nil || !present {
+		t.Fatalf("anchor: %v (present=%t)", err, present)
+	}
+	if err := ProvisionLock(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(a.LockPath(), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(a.LockPath(), 0o600) })
+	lease, ok, err := TryAcquire(ModeShared, a)
+	if lease != nil || ok || !errors.Is(err, syscall.EBADF) {
+		if lease != nil {
+			_ = lease.Release()
+		}
+		t.Fatalf("TryAcquire(ModeShared) = (%v, %t, %v), want EBADF without reopening for writing", lease, ok, err)
+	}
+	if calls != 1 {
+		t.Fatalf("flock calls = %d, want 1 (no second open for writing)", calls)
+	}
+}
+
 // A MISSING lock in a directory that cannot be written is a NAMED refusal carrying
 // the exact path and the offline action. It is never a skipped fence, and permission
 // denied is never reported as absence.

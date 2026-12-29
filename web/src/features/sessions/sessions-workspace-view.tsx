@@ -8,8 +8,8 @@ import {
   type QueryClient,
   type QueryKey,
 } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { Activity, Eye, HelpCircle, Plus, Terminal } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { Activity, Eye, HelpCircle, Terminal } from 'lucide-react'
 import {
   Suspense,
   lazy,
@@ -43,6 +43,7 @@ import {
 import { ViewLoading } from '@/features/lazy-view'
 import { BrandMark } from '@/components/layout/brand'
 import { useNewSession } from '@/components/layout/new-session'
+import { NewSessionButton } from '@/features/first-hour/new-session-button'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
 import { profileName, type RunState } from '@/lib/api/sessions/types'
 import { RelTimeLabel, useLiveStream } from '@/features/shared'
@@ -50,6 +51,7 @@ import { ApiError } from '@/lib/api/errors'
 import { useAuth } from '@/lib/auth/context'
 import { formatInt, formatMicroUsd, formatTokens } from '@/lib/format'
 import { useIsPhone } from '@/lib/hooks/use-is-phone'
+import { useMaxWidth } from '@/lib/hooks/use-min-width'
 import { useUrlState, useValidatedUrlState } from '@/lib/hooks/use-url-state'
 import { useClock } from '@/features/shared/clock'
 import { dayCost, dayIsFloorOf } from '@/features/home/now-sessions'
@@ -61,6 +63,7 @@ import { useConditionNotice } from '@/lib/use-condition-notice'
 import { cn } from '@/lib/utils'
 import { sessionsApi, sessionsKeys } from './api'
 import {
+  AGENT_PARAM,
   EVIDENCE_PARAM,
   PANE_PARAM,
   PANEL_PARAM,
@@ -70,6 +73,9 @@ import {
   SESSION_PARAM,
   addressFromTarget,
   addressOf,
+  agentInAddress,
+  agentOfPanel,
+  agentPanel,
   BESIDE_PARAM,
   decodeSessionAddress,
   decodeShow,
@@ -79,12 +85,15 @@ import {
 } from './session-address'
 import { AttributionChip } from './attribution-chip'
 import { useListedFolderNames } from './folder-names'
+import { namedByTheirPerson } from './overseen-name'
 import { SessionStateBadge } from './session-state-badge'
 import {
+  isAsleepRun,
   mergeSessions,
   primaryRun,
   sessionSearchKey,
   sessionTitle,
+  type Capability,
   type Provenance,
   type UnifiedSession,
 } from './provenance'
@@ -100,10 +109,12 @@ import {
   workingCount,
 } from './session-groups'
 import { useRunModelName } from '@/features/agentops/model-choices'
+import { launchedByAnother } from '@/features/agentops/run-state-word'
 import { sessionModelRef } from './session-usage'
 import { useUsagePath } from './session-meter'
 import { useSessionPins } from './use-session-pins'
 import { useSessionResolution } from './use-session-resolution'
+import { useThreadInBar } from './use-thread-in-bar'
 import {
   SessionsListHeader,
   SessionsViewHeader,
@@ -122,6 +133,9 @@ const LazySessionsDataTable = lazy(() =>
   import('@/components/data/data-table').then((m) => ({
     default: m.DataTable as ComponentType<DataTableProps<UnifiedSession>>,
   })),
+)
+const ResumeButton = lazy(() =>
+  import('./run-actions').then((m) => ({ default: m.ResumeButton })),
 )
 const SessionCard = lazy(() =>
   import('./session-card').then((m) => ({ default: m.SessionCard })),
@@ -156,11 +170,16 @@ const ImportConversations = lazy(() =>
   })),
 )
 
+/** The table's columns that wait for a wide screen: a session's Details say both. */
+const LAPTOP_HIDDEN = ['instance', 'action']
+
 /** Each half reads one page of this size; Load more asks for one more page of each. */
 const PAGE_LIMIT = WORKING_SET_PAGE_LIMIT
 /** The longest page the engine's store returns (sqlstore generic.go `maxLimit`). */
 const LIST_CEILING = 1000
 const ALL = '__all__'
+/** What the table's Wake needs to be offered; the row has already asked whose session it is. */
+const MAY_RESUME: readonly Capability[] = [{ id: 'resume', available: true }]
 
 /**
  * WAS THIS HALF REFUSED, or did it merely BREAK? The two are not the same answer and
@@ -469,6 +488,9 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
   // The three column widths below are declared only where the region can hold them;
   // the shell's own breakpoint decides, so the table and the chrome collapse together.
   const phone = useIsPhone()
+  // The table's eight columns fill a laptop's region; Instance and Current action, which the
+  // session's Details say too, take their place from this width up.
+  const laptop = useMaxWidth(1759)
 
   const decodeView = useCallback(
     (raw: Record<string, string | undefined>) => {
@@ -992,8 +1014,18 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
    * filters, search and the open target read the same list.
    */
   const sessions = useMemo(
-    () => mergeSessions(live, runAdmitted ? (runsQuery.data?.items ?? []) : []),
-    [live, runAdmitted, runsQuery.data],
+    () =>
+      mergeSessions(
+        live,
+        runAdmitted
+          ? namedByTheirPerson(
+              runsQuery.data?.items ?? [],
+              principal?.user_id,
+              workspaceNames,
+            )
+          : [],
+      ),
+    [live, runAdmitted, runsQuery.data, principal?.user_id, workspaceNames],
   )
 
   /**
@@ -1244,21 +1276,16 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
     () => [
       {
         id: 'session',
-        /* ⛔ THE WIDTH IS DECLARED BECAUSE THE TABLE IS FIXED. Under `table-fixed` a
-           column that claims nothing is handed an equal share of the table, so the
-           name — the fact an operator reads the row by — was given exactly what a
-           two-badge state cell gets. Three columns claim their own: this one the
-           widest, because it carries the label and, on `title`, the reference. The
-           other seven share what is left, which is the behaviour the fixed layout
-           was chosen for. (150 is TanStack's default and means "unset", so it is
-           not a value any column here declares.)
+        /* THE WIDTH IS DECLARED BECAUSE THE TABLE IS FIXED. Under `table-fixed` a column that
+           claims nothing is handed an equal share of what is left, and a cell that does not fit
+           its share is painted over the next one: at 1440 px «Managed by Olivares» covered the
+           state and the model ran into the tokens. So every column claims what its longest
+           usual value takes, and this one, the name an operator reads the row by, the most. A
+           region narrower than the sum scrolls sideways inside the table. (150 is TanStack's
+           default and means "unset", so it is not a value any column here declares.)
 
-           ⛔ AND A CLAIM ONLY FITS WHERE THERE IS ROOM. 320 + 140 + 128 is more than a
-           390 px screen has to give, and a fixed table whose claims exceed its region
-           leaves the other seven columns nothing and grows past the region into its
-           horizontal scroll. Below the shell's breakpoint the three claim nothing and
-           the ten share the region, which is what this table did before any width was
-           declared. What either layout looks like is a browser measurement. */
+           A phone has no room for the claims: there none is made and the columns share the
+           region. */
         size: phone ? undefined : 320,
         // Searched by label AND by every reference: naming a row after the run an
         // operator typed must not make it unfindable by the session id the ledger,
@@ -1298,6 +1325,8 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       },
       {
         id: 'provenance',
+        size: phone ? undefined : 104,
+        meta: { className: 'px-2' },
         accessorFn: (s) =>
           originUnknown && s.provenance === 'discovered'
             ? 'unknown'
@@ -1311,15 +1340,18 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
         ),
       },
       {
-        // Which provider INSTANCE the row belongs to — the profile it is attributed
-        // to and the channel it was folded from. Legacy rows honestly show nothing.
+        // Which provider INSTANCE the row belongs to: the profile it is attributed to, after
+        // the channel it was folded from when Olivares did not launch it (Origin says that it
+        // did). Legacy rows honestly show nothing.
         id: 'instance',
+        size: phone ? undefined : 140,
+        meta: { className: 'px-2' },
         accessorFn: (s) => s.profileRef ?? s.attribution ?? '',
         header: t('cols.instance'),
         cell: ({ row }) => {
           const s = row.original
           const a = s.live?.attribution
-          const scoped = !!a && a !== 'legacy'
+          const scoped = !!a && a !== 'legacy' && a !== 'managed'
           if (!scoped && !s.profileRef)
             return <span className="text-muted-foreground">—</span>
           /* ⛔ A FIELD LABEL IS NOT A VALUE, AND THIS RUNG USED TO BE ONE. The last
@@ -1368,9 +1400,8 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       },
       {
         id: 'state',
-        // Two badges on one line, and they never wrap: the width is what the pair
-        // needs, not a share of the table — above the breakpoint, where it fits.
-        size: phone ? undefined : 140,
+        size: phone ? undefined : 112,
+        meta: { className: 'px-2' },
         accessorFn: (s) => {
           const display = sessionDisplayState(s)
           return display.runState ?? display.observedState ?? ''
@@ -1395,16 +1426,35 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       },
       {
         id: 'control',
+        size: phone ? undefined : 112,
+        meta: { className: 'px-2' },
         accessorFn: (s) => s.control,
         header: t('cols.control'),
-        cell: ({ row }) => (
-          <span className="text-caption text-muted-foreground">
-            {t(`card.control.${row.original.control}`)}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const run = primaryRun(row.original.runs)
+          const level = (
+            <span className="block truncate text-caption text-muted-foreground">
+              {t(`card.control.${row.original.control}`)}
+            </span>
+          )
+          // A session that sleeps has one next step, and whoever it is theirs to take has it
+          // here, in place of the words for what could be done with it.
+          return run &&
+            isAsleepRun(run) &&
+            canRunWrite &&
+            !launchedByAnother(run, principal?.user_id) ? (
+            <Suspense fallback={level}>
+              <ResumeButton run={run} caps={MAY_RESUME} />
+            </Suspense>
+          ) : (
+            level
+          )
+        },
       },
       {
         id: 'action',
+        size: phone ? undefined : 160,
+        meta: { className: 'px-2' },
         accessorFn: (s) => s.live?.current_action ?? '',
         header: t('cols.action'),
         enableSorting: false,
@@ -1419,13 +1469,18 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       },
       {
         id: 'model',
+        size: phone ? undefined : 140,
+        meta: { className: 'px-2' },
         accessorFn: (s) => sessionModelRef(primaryRun(s.runs), s.live) ?? '',
         header: t('cols.model'),
         cell: ({ getValue, row }) => {
           const v = getValue<string>()
           // The model by its name; the id it sorts and filters by is the hover.
           return v ? (
-            <span className="text-caption text-muted-foreground" title={v}>
+            <span
+              className="block truncate text-caption text-muted-foreground"
+              title={v}
+            >
               <CatalogModelName
                 id={v}
                 run={primaryRun(row.original.runs)}
@@ -1439,6 +1494,8 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       },
       {
         id: 'tokens',
+        size: phone ? undefined : 136,
+        meta: { className: 'px-2' },
         accessorFn: (s) =>
           s.live ? s.live.input_tokens + s.live.output_tokens : -1,
         header: t('cols.tokens'),
@@ -1456,6 +1513,8 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       },
       {
         id: 'cost',
+        size: phone ? undefined : 80,
+        meta: { className: 'px-2' },
         accessorFn: (s) => s.live?.cost_micro_usd ?? -1,
         header: t('cols.cost'),
         cell: ({ row }) => {
@@ -1472,13 +1531,11 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       {
         id: 'lastSeen',
         // The phrase is a relative time, and 8 rem is what it takes in the longest
-        // of the console languages. It used to be written as a `max-width` on the
-        // cell, which fixed layout never consults — the column's own size is the
-        // declaration that reaches the layout, above the breakpoint.
+        // of the console languages.
         size: phone ? undefined : 128,
         accessorFn: (s) => s.lastActivityMs,
         header: t('cols.lastSeen'),
-        meta: { className: 'min-w-0' },
+        meta: { className: 'min-w-0 pl-2' },
         cell: ({ row }) =>
           row.original.lastActivityMs > 0 ? (
             <RelTimeLabel
@@ -1492,7 +1549,15 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
           ),
       },
     ],
-    [t, lang, originUnknown, phone, profileNameByRef],
+    [
+      t,
+      lang,
+      originUnknown,
+      phone,
+      profileNameByRef,
+      canRunWrite,
+      principal?.user_id,
+    ],
   )
 
   /**
@@ -1587,6 +1652,7 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
         [SESSION_PARAM]: undefined,
         [BESIDE_PARAM]: undefined,
         [PANE_PARAM]: undefined,
+        [AGENT_PARAM]: undefined,
       },
       { history: 'replace' },
     )
@@ -1632,6 +1698,7 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
    */
   const resolution = useSessionResolution(shownTarget)
   const besideResolution = useSessionResolution(besideTarget)
+  const threadInBar = useThreadInBar(address, resolution, besideResolution)
 
   /** Opening the session that is beside takes it out of the beside slot, and the pane
    * that named that slot goes with it: `pane=beside` without a `beside` is refused. */
@@ -1646,6 +1713,14 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
           }
         : {},
     [urlAddress.beside, urlAddress.pane],
+  )
+  /** An agent's page is its session's: another session opens on its own conversation. */
+  const leaveAgent = useMemo(
+    () => ({
+      [AGENT_PARAM]: undefined,
+      ...(agentOfPanel(urlAddress.panel) ? { [PANEL_PARAM]: 'agents' } : {}),
+    }),
+    [urlAddress.panel],
   )
   const openBeside = useCallback(
     (s: UnifiedSession) => {
@@ -1684,12 +1759,13 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       patchAddress({
         [SESSION_PARAM]: addressOf(s),
         ...leaveBesideFor(addressOf(s)),
+        ...leaveAgent,
         ...(narrow || urlAddress.pane === 'rail'
           ? { [PANE_PARAM]: 'narrative' }
           : {}),
       })
     },
-    [patchAddress, leaveBesideFor, urlAddress.pane],
+    [patchAddress, leaveBesideFor, leaveAgent, urlAddress.pane],
   )
 
   /**
@@ -1702,11 +1778,12 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       patchAddress({
         [SESSION_PARAM]: addressOf(s),
         ...leaveBesideFor(addressOf(s)),
+        ...leaveAgent,
       })
       setDetailBeside(false)
       setDetailOpen(true)
     },
-    [patchAddress, leaveBesideFor],
+    [patchAddress, leaveBesideFor, leaveAgent],
   )
 
   /** Which pane is in front below `xl`, and which evidence block is open. Both are
@@ -1721,9 +1798,35 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
 
   const elegirPanelTab = useCallback(
     (panel: string) => {
-      patchAddress({ [PANEL_PARAM]: panel }, { history: 'replace' })
+      // The Agents tab names the agent whose page is open; any other tab leaves the page.
+      const open =
+        panel === 'agents' || agentOfPanel(panel)
+          ? undefined
+          : agentInAddress(urlAddress)
+      patchAddress(
+        { [PANEL_PARAM]: panel, [AGENT_PARAM]: open },
+        { history: 'replace' },
+      )
     },
-    [patchAddress],
+    [patchAddress, urlAddress],
+  )
+
+  /** An agent's page takes the conversation's place, so Back returns to what was there. The
+   * side pane keeps the tab the person chose beside an agent's page; otherwise its Agents tab
+   * says what the agent holds. */
+  const openAgent = useCallback(
+    (toolUseId: string | undefined) => {
+      patchAddress(
+        urlAddress.agent && !agentOfPanel(urlAddress.panel)
+          ? { [AGENT_PARAM]: toolUseId }
+          : {
+              [PANEL_PARAM]: toolUseId ? agentPanel(toolUseId) : 'agents',
+              [AGENT_PARAM]: undefined,
+            },
+        { history: 'push' },
+      )
+    },
+    [patchAddress, urlAddress.agent, urlAddress.panel],
   )
 
   const elegirEvidencia = useCallback(
@@ -1745,10 +1848,10 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
         patchAddress(
           detailBeside
             ? { [BESIDE_PARAM]: to }
-            : { [SESSION_PARAM]: to, ...leaveBesideFor(to) },
+            : { [SESSION_PARAM]: to, ...leaveBesideFor(to), ...leaveAgent },
         )
     },
-    [patchAddress, detailBeside, leaveBesideFor],
+    [patchAddress, detailBeside, leaveBesideFor, leaveAgent],
   )
 
   /** Closing the SHEET leaves the session on screen: the panes are still reading it,
@@ -1757,12 +1860,6 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
 
   const pins = useSessionPins(sessions, runAdmitted && runsQuery.isSuccess)
 
-  // THE COCKPIT, where the edition holds it: the Sessions place lists its page only there,
-  // and the header then draws the List / Cockpit switch (V9).
-  const navigate = useNavigate()
-  const cockpitPage = placePages('sessions', listed).find(
-    (page) => page.id === 'sessionsInWork',
-  )
   const showWorkspaces = canRunRead
   // Managing provider profiles belongs to administrators and developers; members hold
   // sessions:profile:read only so their sessions can resolve assigned profiles.
@@ -1775,17 +1872,12 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
    * header has none there. The Table's empty state and the tabs that list no sessions keep
    * it in their own place.
    */
-  const newSession = canRunWrite ? (
-    <Button variant="primary" size="sm" onClick={openNewSession}>
-      <Plus className="size-3.5" />
-      {t('launch')}
-    </Button>
-  ) : undefined
+  const newSession = canRunWrite ? <NewSessionButton size="sm" /> : undefined
   const canImport =
     canRunWrite && can('sessions:output:read') && can('sessions:account:read')
   // THE EMPTY LIST IS A STATE ( V14): the Olivares AI mark, its name, one sentence and
-  // one New session pill, and the screen's only New session (capture X-state-empty-sessions). The pill asks for the start composer, which
-  // takes the work region as soon as it is asked for; the composer offers the
+  // the screen's only New session (capture X-state-empty-sessions). It asks for the start
+  // composer, which takes the work region as soon as it is asked for; the composer offers the
   // conversations the tools already had through the list's own import.
   const emptyStart = canRunWrite ? (
     composing ? (
@@ -1805,16 +1897,7 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
           heading={2}
           title={t('empty.title')}
           description={t('empty.start')}
-          action={
-            <Button
-              variant="primary"
-              className="rounded-full px-5"
-              onClick={openNewSession}
-            >
-              <Plus aria-hidden />
-              {t('launch')}
-            </Button>
-          }
+          action={<NewSessionButton />}
         />
         {/* On a new server, what is missing before that session can run. */}
         <Suspense fallback={null}>
@@ -2034,11 +2117,6 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
     <SessionsListHeader
       count={counts.total}
       countLabel={countText}
-      onCockpit={
-        cockpitPage
-          ? () => void navigate({ to: cockpitPage.path as never })
-          : undefined
-      }
       onNew={
         canRunWrite && (!emptyActionVisible || starting)
           ? openNewSession
@@ -2050,6 +2128,7 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
       streamFailed={canLiveRead && streamStatus === 'error'}
       focusMenu={returned}
       pages={placePages('sessions', listed)}
+      threadOpen={threadInBar && !starting}
     />
   )
   const cardResolution = detailBeside ? besideResolution : resolution
@@ -2132,6 +2211,7 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
                       onOpen={openFromRail}
                       onPane={elegirPanel}
                       onPanel={elegirPanelTab}
+                      onAgent={openAgent}
                       onEvidence={elegirEvidencia}
                       onOpenDetail={() => {
                         setDetailBeside(false)
@@ -2250,6 +2330,7 @@ function Inner({ boundary }: { boundary: AuthBoundary }) {
                       className="min-w-0"
                       tableClassName="table-fixed"
                       columns={columns}
+                      hiddenColumns={laptop ? LAPTOP_HIDDEN : undefined}
                       data={rows}
                       isLoading={liveQuery.isLoading || runsQuery.isLoading}
                       /* THE REPLACEMENT IS FOR WHEN NOTHING IS LEFT TO SHOW, and its condition is

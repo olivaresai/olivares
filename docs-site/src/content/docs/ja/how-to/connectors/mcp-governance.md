@@ -41,6 +41,9 @@ permitted でもない — 突き合わせるための表面を供給する。�
 }
 ```
 
+ソースは、Olivares AI サーバーの起動ごとに 1 回、各サーバーに問い合わせる。一定の間隔で
+問い合わせを繰り返すには、エントリに `poll_seconds` を追加する。
+
 どちらの方法でもサーバーを指定できる：
 
 | キー | 意味 |
@@ -92,13 +95,13 @@ finding は層ごとに着地する：姿勢の採点、来歴のギャップ、
 
 ## コンソールで見えるもの
 
-**MCP & skills** はライブのケイパビリティカタログである — サーバー、そのツールと宣言された
+**ツール > 拡張機能** はライブのケイパビリティカタログである — サーバー、そのツールと宣言された
 ヒント、スキル、そしてそれぞれがどうエージェントに配線されているか：
 
-<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="MCP & skills ビュー：サーバー、ツール、配線、managed config を備えたライブのケイパビリティカタログ。" />
-<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="MCP & skills ビュー：サーバー、ツール、配線、managed config を備えたライブのケイパビリティカタログ。" />
+<img class="light:sl-hidden" src="/console/capabilities-dark.png" alt="Olivares AI Engineer の「拡張機能」：セッションが使用する MCP サーバーと、承認なしで実行されるツール、事前に確認するツール。" />
+<img class="dark:sl-hidden" src="/console/capabilities-light.png" alt="Olivares AI Engineer の「拡張機能」：セッションが使用する MCP サーバーと、承認なしで実行されるツール、事前に確認するツール。" />
 
-ヒントは *宣言された* 表面を **Access map** (Olivares AI Engineer) に提供する。ドリフトパネルは、宣言上 read-only の
+ヒントは *宣言された* 表面を **アクセスマップ** (Olivares AI Engineer) に提供する。ドリフトパネルは、宣言上 read-only の
 ツールが書き込みを observed されたとき、それがヒントの問題であることをやめて finding になる場所である。
 
 ## 正直な限界

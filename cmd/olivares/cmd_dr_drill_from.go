@@ -69,6 +69,15 @@ func drillFromBundle(cmd *cobra.Command, o drDrillFromOpts) error {
 	if o.scratchDSN != "" {
 		return fmt.Errorf("--from restores a SQLite bundle into a throwaway directory; --scratch-dsn drills the synthetic ledger on PostgreSQL, so use one or the other")
 	}
+	if !o.noRecord {
+		dataDir, err := resolveDataDir(o.sf.dataDir)
+		if err != nil {
+			return err
+		}
+		if err := dr.CheckRestoreInProgress(dataDir); err != nil {
+			return err
+		}
+	}
 	scr, err := drScratch(cmd.Context(), "olivares-dr-drill-from-", drFileBytes(o.from), o.sf.dataDir)
 	if err != nil {
 		return err
@@ -156,6 +165,9 @@ func drillFromBundle(cmd *cobra.Command, o drDrillFromOpts) error {
 func recordDrill(ctx context.Context, sf drFlags, r drDrillReport) (int64, error) {
 	dataDir, err := resolveDataDir(sf.dataDir)
 	if err != nil {
+		return 0, err
+	}
+	if err := dr.CheckRestoreInProgress(dataDir); err != nil {
 		return 0, err
 	}
 	sf.dataDir = dataDir

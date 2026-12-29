@@ -54,12 +54,20 @@ vi.mock('@/features/agentops/workspace-file-viewer', async (orig) => ({
 vi.mock('./workspace-dashboard-view', () => ({
   WorkspaceDashboardView: () => <h1>The overview</h1>,
 }))
+vi.mock('@/features/files/folder-backups-api', async (orig) => ({
+  ...(await orig<typeof import('@/features/files/folder-backups-api')>()),
+  folderBackupsApi: {
+    list: vi.fn(),
+    restore: vi.fn(),
+  },
+}))
 
 // The edition seam: granting a folder to a person is Engineer's (T8). The Community console
 // fills nothing.
 const slots = vi.hoisted(() => ({}) as Record<string, unknown>)
 vi.mock('@/features/edition-slots', () => ({ EDITION_SLOTS: slots }))
 
+import { folderBackupsApi } from '@/features/files/folder-backups-api'
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import type { FileEntry, WorkspaceDTO } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
@@ -118,6 +126,10 @@ const row = (name: string) => screen.findByRole('treeitem', { name })
 beforeEach(() => {
   granted.denied.clear()
   vi.clearAllMocks()
+  vi.mocked(folderBackupsApi.list).mockResolvedValue({
+    items: [],
+    can_restore: false,
+  })
   vi.mocked(agentOpsApi.listWorkspaces).mockResolvedValue({
     items: [REPO, WORKTREE, LAB],
     has_more: false,
@@ -937,6 +949,25 @@ describe('the /workspace states', () => {
     await tree()
     expect(agentOpsApi.listRuns).not.toHaveBeenCalled()
     expect(screen.queryByText('review/calc')).toBeNull()
+  })
+
+  it('draws Restore from backup beside the folder actions when the server allows restoring it', async () => {
+    vi.mocked(folderBackupsApi.list).mockResolvedValue({
+      items: [
+        {
+          backup: 'olivares-backup-20261225T120000Z.tar.zst',
+          created_at: '2026-12-25T12:00:00Z',
+          files: 12,
+          size_bytes: 4096,
+        },
+      ],
+      can_restore: true,
+    })
+    show()
+    await tree()
+    expect(
+      await screen.findByRole('button', { name: 'Restore from backup' }),
+    ).toBeVisible()
   })
 })
 

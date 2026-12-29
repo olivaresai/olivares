@@ -483,6 +483,23 @@ type guardActualVariantMatcher struct {
 	maxLen    int
 	empty     [32]byte
 	memo      map[int64][]guardBootstrapReceiptVariant
+	// foreign: actual holds a receipt no edition of boot's graph could have written, so no
+	// compiled history equals it and forEpoch builds none.
+	foreign bool
+}
+
+// guardUnknownBootstrapReceipts reports whether actual holds a receipt whose code digest no
+// compiled edition of graph carries. Every receipt of every compiled history, the edge seals
+// included, carries the digest of a node of the graph, so such a store matches none of them.
+func guardUnknownBootstrapReceipts(graph guardEditionGraph, actual []guardReceipt) bool {
+	known := guardGraphDigests(graph)
+	return slices.ContainsFunc(actual, func(r guardReceipt) bool { return !known[r.CodeSHA256] })
+}
+
+// guardBootstrapReceiptsMismatch is the refusal of a ledger that equals no compiled history.
+func guardBootstrapReceiptsMismatch(differences []string) error {
+	return fmt.Errorf("%w: bootstrap history is not an exact compiled current, predecessor, or transitioned variant (%s)",
+		ErrGuardBootstrapReceiptsInvalid, strings.Join(differences, "; "))
 }
 
 func (b *guardBootVariants) newActualMatcher(actual []guardReceipt) *guardActualVariantMatcher {
@@ -495,6 +512,7 @@ func (b *guardBootVariants) newActualMatcher(actual []guardReceipt) *guardActual
 		actualIDs: actualIDs,
 		maxLen:    len(actual),
 		memo:      make(map[int64][]guardBootstrapReceiptVariant),
+		foreign:   guardUnknownBootstrapReceipts(b.graph, actual),
 	}
 }
 
@@ -511,6 +529,9 @@ func (m *guardActualVariantMatcher) allPresent(receipts []guardReceipt) bool {
 }
 
 func (m *guardActualVariantMatcher) forEpoch(epoch int64) ([]guardBootstrapReceiptVariant, error) {
+	if m.foreign {
+		return nil, nil
+	}
 	m.boot.mu.Lock()
 	if cached, ok := m.boot.variantsByEpoch[epoch]; ok {
 		m.boot.mu.Unlock()

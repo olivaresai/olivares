@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Tag (a short state or label word on a soft fill) and MonoMark (the letters of a tool,
-// workspace or account in a rounded square).
+// Tag (a short state or label word on a soft fill) and MonoMark (the mark of a tool or a
+// provider, bare in a line of text and in a tile in a row or a card; else its letters).
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { MonoMark } from './mono-mark'
 import { Tag } from './tag'
+import { VENDOR_MARKS } from './vendor-marks'
 
 describe('Tag', () => {
   it('shows its word on the soft fill of its tone', () => {
@@ -106,6 +107,26 @@ describe('MonoMark', () => {
     expect(letters.querySelector('svg')).toBeNull()
   })
 
+  // One ink of ours made Gemini and Antigravity two marks in the same blue, and Mistral's bands
+  // one orange. DeepSeek and vLLM have no color in the engine's tool table to be drawn in.
+  it.each(['gemini', 'antigravity', 'mistral', 'deepseek', 'vllm'])(
+    'draws %s in its own colors, as its owner does',
+    (vendor) => {
+      render(
+        <MonoMark name={vendor} vendor={vendor} color="#5087E8" labelled />,
+      )
+      const mark = screen.getByRole('img', { name: vendor })
+      expect(mark).toHaveAttribute('data-vendor', vendor)
+      const drawing = mark.querySelector('img')!
+      expect(VENDOR_MARKS[vendor]?.art).toBeTruthy()
+      expect(drawing).toHaveAttribute('src', VENDOR_MARKS[vendor]?.art)
+      // The mark has the name; the picture inside says nothing of its own.
+      expect(drawing).toHaveAttribute('alt', '')
+      expect(mark.querySelector('svg')).toBeNull()
+      expect(mark).toHaveTextContent('')
+    },
+  )
+
   it("draws OpenCode's frame with the block inside its window, never a hollow square", () => {
     render(<MonoMark name="OpenCode" vendor="opencode" labelled />)
     const mark = screen.getByRole('img', { name: 'OpenCode' })
@@ -121,6 +142,62 @@ describe('MonoMark', () => {
     expect(
       screen.getByRole('img', { name: 'Codex' }).querySelectorAll('svg path'),
     ).toHaveLength(1)
+  })
+
+  // Both were shapes of our own under the icon set's credit.
+  it("draws LM Studio's own bars, and llama.cpp, which the set does not draw, by its letters", () => {
+    render(
+      <>
+        <MonoMark name="LM Studio" vendor="lmstudio" labelled />
+        <MonoMark name="llama.cpp" vendor="llamacpp" labelled />
+      </>,
+    )
+    const [bars, rest] = screen
+      .getByRole('img', { name: 'LM Studio' })
+      .querySelectorAll('svg path')
+    expect(bars!.getAttribute('d')).toMatch(/^M2\.84 2a1\.273.{12,20}h10\.287/)
+    expect(rest!.getAttribute('d')).toMatch(/^M2\.84 2a1\.273.{12,20}h14\.107/)
+    const llama = screen.getByRole('img', { name: 'llama.cpp' })
+    expect(llama).not.toHaveAttribute('data-vendor')
+    expect(llama).toHaveTextContent('LC')
+  })
+
+  it('is bare in a line of text, and stands in a tile in a row and at the head of a card', () => {
+    const { container } = render(
+      <>
+        <MonoMark name="Codex" vendor="openai" size="sm" />
+        <MonoMark name="Codex" vendor="openai" />
+        <MonoMark name="Codex" vendor="openai" size="lg" />
+      </>,
+    )
+    const [line, row, card] = container.querySelectorAll(
+      '[data-slot="mono-mark"]',
+    )
+    expect(line).toHaveClass('size-6')
+    expect(line!.className).not.toMatch(/\b(?:bg|border)-/)
+    for (const tile of [row, card])
+      expect(tile).toHaveClass('border', 'border-line', 'bg-tile', 'text-text')
+    expect(row).toHaveClass('size-7', 'rounded-[8px]')
+    expect(row!.querySelector('svg')).toHaveClass('size-[17px]')
+    expect(card).toHaveClass('size-9.5', 'rounded-tile')
+    expect(card!.querySelector('svg')).toHaveClass('size-[23px]')
+  })
+
+  it('gives letters a square in every size, on their color when the catalog has one', () => {
+    const { container } = render(
+      <>
+        <MonoMark name="Telescope" size="sm" />
+        <MonoMark name="Telescope" />
+        <MonoMark name="Telescope" color="#329797" />
+      </>,
+    )
+    const [small, row, colored] = container.querySelectorAll(
+      '[data-slot="mono-mark"]',
+    )
+    for (const square of [small, row])
+      expect(square).toHaveClass('border-line', 'bg-tile', 'text-text')
+    expect(colored).toHaveClass('border-transparent', 'text-white')
+    expect(colored).toHaveStyle({ backgroundColor: '#329797' })
   })
 
   it('carries the account hue as a dot that never stands alone', () => {

@@ -28,6 +28,7 @@ import { EditionRefusalNote } from '@/components/layout/query-error-state'
 import { Spinner } from '@/components/ui/spinner'
 import { EDITION_SLOTS } from '@/features/edition-slots'
 import { useAuth } from '@/lib/auth/context'
+import { useOpensAtEdition } from './commercial-edition'
 import { ADMINISTRATION_TABS } from './administration-tabs'
 import { AgentSecretsSection } from './agent-secrets-section'
 import { AgentsTab } from './agents-tab'
@@ -258,6 +259,7 @@ export default function ConsoleView() {
       replace: true,
     } as never)
   }, [moved, navigate])
+  const opensAt = useOpensAtEdition()
   if (moved) return null
 
   if (!tenantAdmin && authority.access !== null && !authority.workspace) {
@@ -268,6 +270,18 @@ export default function ConsoleView() {
       </>
     )
   }
+
+  // The strip offers what opens on this server. A tab that would only name another edition, or
+  // another administrator, is left out of it; its address still answers, and then it shows.
+  const offered: Partial<Record<string, boolean>> = {
+    connections:
+      systemAdmin &&
+      !!EDITION_SLOTS.Connections &&
+      opensAt({ minEdition: 'business' }),
+    wsConnectors: !!EDITION_SLOTS.SourceScopeTabs?.WorkspaceConnectors,
+    bindings: !!EDITION_SLOTS.SourceScopeTabs?.Bindings,
+  }
+  const shows = (id: string) => offered[id] === true || tab === id
 
   return (
     <Tabs value={tab} onValueChange={setTab}>
@@ -303,32 +317,34 @@ export default function ConsoleView() {
                 <Plug aria-hidden className={TAB_ICON} />
                 {t('console:tabs.connectors')}
               </TabsTrigger>
-              <TabsTrigger value="connections">
-                <Network aria-hidden className={TAB_ICON} />
-                {t('console:tabs.connections')}
-              </TabsTrigger>
             </>
+          )}
+          {tenantAdmin && shows('connections') && (
+            <TabsTrigger value="connections">
+              <Network aria-hidden className={TAB_ICON} />
+              {t('console:tabs.connections')}
+            </TabsTrigger>
+          )}
+          {tenantAdmin && shows('wsConnectors') && (
+            <TabsTrigger value="wsConnectors">
+              <Cable aria-hidden className={TAB_ICON} />
+              {t('console:tabs.wsConnectors')}
+            </TabsTrigger>
           )}
           <TabsTrigger value="scopes">
             <FolderTree aria-hidden className={TAB_ICON} />
             {t('console:tabs.scopes')}
           </TabsTrigger>
-          {!tenantAdmin && (
-            <TabsTrigger value="roles">
-              <UserCog aria-hidden className={TAB_ICON} />
-              {t('console:tabs.roles')}
-            </TabsTrigger>
-          )}
-          {(tenantAdmin || postureReview.current) && (
+          {(tenantAdmin || postureReview.current) && shows('bindings') && (
             <TabsTrigger value="bindings">
               <Link2 aria-hidden className={TAB_ICON} />
               {t('console:tabs.bindings')}
             </TabsTrigger>
           )}
-          {tenantAdmin && (
-            <TabsTrigger value="wsConnectors">
-              <Cable aria-hidden className={TAB_ICON} />
-              {t('console:tabs.wsConnectors', 'Workspace Connectors')}
+          {!tenantAdmin && (
+            <TabsTrigger value="roles">
+              <UserCog aria-hidden className={TAB_ICON} />
+              {t('console:tabs.roles')}
             </TabsTrigger>
           )}
         </TabsList>
@@ -363,7 +379,7 @@ export default function ConsoleView() {
       <TabsContent value="wsConnectors" className="pt-0">
         <SourceScopeTab
           tab="WorkspaceConnectors"
-          title={t('console:tabs.wsConnectors', 'Workspace Connectors')}
+          title={t('console:tabs.wsConnectors')}
         />
       </TabsContent>
     </Tabs>

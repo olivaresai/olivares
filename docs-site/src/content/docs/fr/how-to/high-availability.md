@@ -462,8 +462,10 @@ serveurs travailleraient alors sur les mêmes fichiers.
 
 Si `olivares status` indique que ce serveur ne peut pas verrouiller le répertoire de données, le stockage renvoie une
 erreur, ou le fichier de verrou appartient à un autre utilisateur que celui du serveur. Le journal du serveur en donne la
-raison. Aucune session ne démarre tant que le serveur ne peut pas le verrouiller. Si le stockage NFS ne répond pas du tout,
-le serveur l'attend : aucune session ne démarre, et `olivares status` n'en donne pas la raison.
+raison. Aucune session ne démarre tant que le serveur ne peut pas le verrouiller.
+
+S'il indique que le stockage du répertoire de données ne répond pas, assurez-vous que le serveur de stockage est allumé et
+que le nouveau leader peut le joindre. Il n'y a alors aucun verrou à supprimer.
 
 Si vos serveurs ont une licence et pas d'identité commune, le serveur sur lequel vous l'avez activée la renouvelle pour
 tous. Si ce serveur est définitivement perdu, exécutez `sudo olivares activate --transfer` sur un autre dans les deux

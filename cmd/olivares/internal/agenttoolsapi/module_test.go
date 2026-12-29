@@ -83,8 +83,8 @@ func TestTheProviderSnapshotsAreThePolledSystemRead(t *testing.T) {
 	defer m.Close()
 	r := &pollRegistrar{}
 	m.APIRoutes(r)
-	if fmt.Sprint(r.polled) != "[/providers]" || len(r.routes) != 24 {
-		t.Fatalf("polled %v of %d routes, want [/providers] of 24", r.polled, len(r.routes))
+	if fmt.Sprint(r.polled) != "[/providers]" || len(r.routes) != 26 {
+		t.Fatalf("polled %v of %d routes, want [/providers] of 26", r.polled, len(r.routes))
 	}
 }
 
@@ -97,9 +97,10 @@ func TestEveryRouteRequiresSystemAdministrator(t *testing.T) {
 	r := &registrar{}
 	m.APIRoutes(r)
 	// The existing host routes plus release removal, stored version selection and the three
-	// model-server routes (list, start, stop), and the download cancel and model removal.
+	// model-server routes (list, start, stop), the download cancel and model removal, and the
+	// owner read and update of a tool.
 	// Each is run below as a non-administrator.
-	if len(r.routes) != 24 {
+	if len(r.routes) != 26 {
 		t.Fatalf("routes = %d", len(r.routes))
 	}
 	for _, rt := range r.routes {

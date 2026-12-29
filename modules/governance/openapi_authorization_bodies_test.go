@@ -37,7 +37,7 @@ func TestTheAuthorizationOperationsPublishTheirBodies(t *testing.T) {
 		{Method: http.MethodPost, Pattern: "/pdp/explain", Bodies: one(reflect.TypeFor[pdpDecision]())},
 		{Method: http.MethodPost, Pattern: "/pdp/dry-run", Bodies: one(reflect.TypeFor[pdpDecision]())},
 		{Method: http.MethodGet, Pattern: "/pdp/versions", Bodies: one(reflect.TypeFor[listResponse[revisionDTO]]())},
-		{Method: http.MethodGet, Pattern: "/pdp/versions/{revision}", Bodies: one(reflect.TypeFor[revisionDTO]())},
+		{Method: http.MethodGet, Pattern: "/pdp/versions/{revision}", Bodies: one(reflect.TypeFor[pdpRevision]())},
 		{Method: http.MethodGet, Pattern: "/pdp/active", Bodies: one(reflect.TypeFor[pdpActivePolicy]())},
 		{Method: http.MethodDelete, Pattern: "/pdp/active", Bodies: one(reflect.TypeFor[pdpPublishResult]())},
 		{Method: http.MethodGet, Pattern: "/pdp/tests", Bodies: one(reflect.TypeFor[pdpTestStatus]())},

@@ -141,6 +141,9 @@ anterior, de modo que cualquier alteración silenciosa rompe la cadena y es dete
 Por encima de la cadena, el motor produce checkpoints **firmados con Ed25519**, de modo
 que la cola no puede reescribirse sin la clave de firma.
 
+<img class="light:sl-hidden" src="/overview/10-audit-dark.webp" alt="El libro mayor, filtrado por las sesiones de Codex: cada registro con su hora, su autor y su acción.">
+<img class="dark:sl-hidden" src="/overview/10-audit-light.webp" alt="El libro mayor, filtrado por las sesiones de Codex: cada registro con su hora, su autor y su acción.">
+
 El producto es honesto sobre el límite de un ledger en la caja: un atacante con control
 total del directorio de datos y de la clave en la caja podría, en principio, refirmar
 una cadena falsificada. La firma por evento defiende contra el compromiso

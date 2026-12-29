@@ -124,6 +124,47 @@ it.each([
   },
 )
 
+// What a cold load of a page waits for is one round of code, not one after another: the shell,
+// the permission gate and the page itself are asked for at once.
+it("asks for a page's code while the gate around it is still on the wire", async () => {
+  transport.unavailable = false
+  let arrive = () => {}
+  const onTheWire = new Promise<void>((resolve) => {
+    arrive = resolve
+  })
+  const pageAsked = vi.fn()
+  vi.doMock('@/components/layout/require-permission', async () => {
+    await onTheWire
+    return {
+      RequirePermission: ({ children }: { children: ReactNode }) => (
+        <>{children}</>
+      ),
+    }
+  })
+  vi.doMock('@/features/sessions/session-race-route', () => {
+    pageAsked()
+    return { RaceAwareSessionsView: () => <p>Sessions page</p> }
+  })
+  try {
+    const { routeTree } = await import('./routes')
+    const router = createRouter({
+      routeTree,
+      history: createMemoryHistory({ initialEntries: ['/sessions'] }),
+    })
+    const loaded = router.load()
+    await vi.waitFor(() => {
+      expect(pageAsked).toHaveBeenCalledTimes(1)
+      expect(transport.attempts).toBe(1)
+    })
+    arrive()
+    await loaded
+  } finally {
+    arrive()
+    vi.doUnmock('@/components/layout/require-permission')
+    vi.doUnmock('@/features/sessions/session-race-route')
+  }
+})
+
 // The public pages a person meets once are their own chunks (routes.tsx): they have no shell
 // around them, so the page itself shows that it is loading and, when its chunk cannot load,
 // the translated recovery instead of a blank screen.

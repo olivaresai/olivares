@@ -125,6 +125,7 @@ func TestOpenCodeStatusTimeoutIsAnError(t *testing.T) {
 }
 
 func TestOpenCodeStatusBoundsInheritedOutputPipes(t *testing.T) {
+	outputWait(t, 200*time.Millisecond)
 	call, _ := newSignInServer(t)
 	previous := toolCommand
 	toolCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {

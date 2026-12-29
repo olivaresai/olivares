@@ -61,19 +61,27 @@ test('Changes review is usable at desktop and phone sizes', async ({
       await page.goto(
         `/sessions?session=run:${runRef}&pane=context&panel=changes`,
       )
-      const row = page
-        .getByTestId('changes-list')
-        .getByRole('button', { name: /README\.md/ })
+      const list = page.getByTestId('changes-list')
+      const row = list.getByRole('button', { name: /README\.md/ })
+      const maximize = list.getByRole('button', { name: 'Maximize' })
       await expect(row).toBeVisible({ timeout: 30_000 })
       await page.screenshot({
         path: testInfo.outputPath(`list-${width}-${theme}.png`),
       })
       await expect.soft(row).toContainText('+1')
       await expect.soft(row).toContainText('−1')
+      // The file unfolds under its row, and opens large from there.
       await row.click()
+      await expect(row).toHaveAttribute('aria-expanded', 'true')
+      await expect(list.getByTestId('changes-file')).toContainText('after')
+      await page.screenshot({
+        path: testInfo.outputPath(`in-place-${width}-${theme}.png`),
+      })
       const dialog = page.getByRole('dialog').filter({
         has: page.getByRole('heading', { name: 'README.md', exact: true }),
       })
+      await expect(dialog).not.toBeVisible()
+      await maximize.click()
       await expect(dialog).toBeVisible()
       await expect(dialog.locator('[data-slot="code-diff"]')).toContainText(
         'after',
@@ -89,14 +97,20 @@ test('Changes review is usable at desktop and phone sizes', async ({
       await page.keyboard.press('Escape')
       await expect(dialog).not.toBeVisible()
       await expect(row).toBeFocused()
+      await expect(row).toHaveAttribute('aria-expanded', 'true')
+      await expect(
+        list.getByRole('checkbox', { name: 'Reviewed' }),
+      ).toBeChecked()
       for (const [name, message] of [
         ['image.bin', 'Binary file'],
         ['large.txt', 'Showing the first 256 KB.'],
       ]) {
-        await page
-          .getByTestId('changes-list')
+        await list
           .getByRole('button', { name: new RegExp(name.replace('.', '\\.')) })
           .click()
+        await expect(row).toHaveAttribute('aria-expanded', 'false')
+        await expect(list).toContainText(message)
+        await maximize.click()
         const fileDialog = page
           .getByRole('dialog')
           .filter({ has: page.getByRole('heading', { name, exact: true }) })
@@ -109,6 +123,7 @@ test('Changes review is usable at desktop and phone sizes', async ({
       // A file removed after the list was read produces a real file-read error.
       unlinkSync(join(folder, 'README.md'))
       await row.click()
+      await maximize.click()
       await expect(dialog).toContainText('The changes could not be read.', {
         timeout: 15_000,
       })

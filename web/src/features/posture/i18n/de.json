@@ -11,7 +11,9 @@
     "container": "Sitzungen laufen standardmäßig als Prozesse dieses Hosts und in einem eigenen Container, wenn eine Sitzung danach fragt.",
     "mountsRefused": "Dieser Host verweigert die schreibgeschützten Mounts einer Sitzung ({{reason}}), daher hält allein Landlock sie von dem fern, was sie nicht schreiben darf. Ab zwei Personen auf diesem Server startet keine Sitzung.",
     "mountsUnanswered": "Die Engine konnte die schreibgeschützten Mounts einer Sitzung nicht prüfen ({{reason}}): Bis dahin startet keine Sitzung.",
-    "processViewRefused": "Dieser Host gibt einer Sitzung keine Sicht nur auf ihre eigenen Prozesse ({{reason}}): Mit zwei oder mehr Personen auf diesem Server startet keine Sitzung, kein Terminal und keine SFTP-Sitzung."
+    "processViewRefused": "Dieser Host gibt einer Sitzung keine Sicht nur auf ihre eigenen Prozesse ({{reason}}): Mit zwei oder mehr Personen auf diesem Server startet keine Sitzung, kein Terminal und keine SFTP-Sitzung.",
+    "mountsGiven": "Was eine Sitzung nicht schreiben darf, ist für sie schreibgeschützt eingehängt.",
+    "processViewGiven": "Bei zwei oder mehr Personen auf diesem Server sieht eine Sitzung nur ihre eigenen Prozesse."
   },
   "ceilings": {
     "name": "Sitzungsgrenzen",
@@ -36,13 +38,15 @@
     }
   },
   "audit": {
-    "name": "Audit-Protokoll",
+    "name": "Signiertes Protokoll",
     "unknown": "Dieser Knoten hat nicht mitgeteilt, ob sein Audit-Protokoll intakt ist.",
     "pending_one": "Die Kette hält über ihr {{count}} Ereignis; noch kein signierter Prüfpunkt, der kommt mit der Zeit.",
     "pending_other": "Die Kette hält über ihre {{count}} Ereignisse; noch kein signierter Prüfpunkt, der kommt mit der Zeit.",
     "attested_one": "Die Kette hält über ihr {{count}} Ereignis, signiert bis Ereignis {{seq}}.",
     "attested_other": "Die Kette hält über ihre {{count}} Ereignisse, signiert bis Ereignis {{seq}}.",
-    "broken": "Die Kette oder ein signierter Prüfpunkt lässt sich nicht verifizieren. Öffnen Sie die Audit-Seite, um die Stelle zu sehen."
+    "broken": "Die Kette oder ein signierter Prüfpunkt lässt sich nicht verifizieren. Öffnen Sie die Audit-Seite, um die Stelle zu sehen.",
+    "description": "Jeder Eintrag trägt den Hash des vorherigen.",
+    "open": "Audit-Seite öffnen"
   },
   "state": {
     "unknown": "Unbekannt",
@@ -62,7 +66,10 @@
       "shared": "Geteilt",
       "off": "Aus",
       "unknown": "Unbekannt"
-    }
+    },
+    "refusedByHost": "Vom Host verweigert",
+    "onRequest": "Auf Anforderung",
+    "notAvailable": "Hier nicht verfügbar"
   },
   "pageDescription": "Wie diese Installation Sitzungen abschottet, Personen anmeldet und ihre Nachweise aufbewahrt.",
   "figures": {
@@ -107,5 +114,28 @@
     "secondPersonTitle": "Mit zwei oder mehr Personen startet auf diesem Server keine Sitzung",
     "secondPerson": "Sein Host verweigert, was die Programme einer Person von denen einer anderen trennt ({{reason}}), daher startet keine Sitzung, kein Terminal und keine SFTP-Sitzung.",
     "remedy": "So lässt es sich erlauben: {{remedy}}."
+  },
+  "walls": {
+    "title": "Was jede Sitzung hält",
+    "description": "Was dieser Server um eine Sitzung legt, bevor ihr Werkzeug startet, so wie seine Engine es vorgefunden hat.",
+    "folder": "Eigener Ordner",
+    "readOnly": "Dateien, die sie nicht ändern darf",
+    "processes": "Eigene Prozesse",
+    "container": "Eigener Container"
+  },
+  "checks": {
+    "title": "Prüfungen, während Agenten arbeiten"
+  },
+  "installed": {
+    "title": "Was installiert ist",
+    "description": "Das Urteil der Engine über den signierten Nachweis jedes Teils.",
+    "open": "Nachweise ansehen",
+    "verified": "{{n}} von {{total}} geprüft",
+    "tool_one": "{{count}} KI-Werkzeug",
+    "tool_other": "{{count}} KI-Werkzeuge",
+    "connector_one": "{{count}} Konnektor",
+    "connector_other": "{{count}} Konnektoren",
+    "mcp_server_one": "{{count}} MCP-Server",
+    "mcp_server_other": "{{count}} MCP-Server"
   }
 }

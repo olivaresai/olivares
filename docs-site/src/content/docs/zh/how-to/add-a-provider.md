@@ -148,7 +148,7 @@ olivares provider bind prv_01J8ABCDEF --profile ppf_01J8ZZZZZZ
 | `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
 | `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
 | `xai` | `opencode` |  |
-| `gemini` | `gemini-cli`, `antigravity` |  |
+| `gemini` | `antigravity` |  |
 | `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
 | `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
 
@@ -180,7 +180,7 @@ olivares agent session attach run-123
 `sessions:profile:write` 权限；没有该权限时，请显式选择配置档案。配置档案解析和
 启动时的拒绝仍然有效。
 
-在控制台中，同一条路径是**新手引导 → 智能体与第一次会话**，或**会话 → 新建会话**。
+在控制台中，请使用**会话 → 新建会话**。
 
 ## 更换与吊销
 
@@ -230,7 +230,7 @@ sudo semanage port -l | awk -v p=11435 -v t=tcp '$2==t && $1 !~ /(reserved|ephem
 
 ## 相关
 
-- [提供商与工具](/reference/providers-and-tools/)
+- [提供商与工具](/zh/reference/providers-and-tools/)
 - [运行提供商会话](/zh/how-to/operate-provider-sessions/)
 - [你的第一个小时](/zh/how-to/first-hour/)
 - [CLI 参考](/zh/reference/cli/)

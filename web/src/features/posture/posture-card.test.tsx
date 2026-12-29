@@ -8,10 +8,12 @@
 /// <reference types="node" />
 import { existsSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/test/intel'
 import i18n from 'i18next'
 import { formatDateTime } from '@/lib/format'
+import { componentEvidenceFixture } from '@/features/attestation/fixtures'
 import type { SecurityPosture } from './api'
 
 const get = vi.fn()
@@ -24,6 +26,21 @@ vi.mock('./api', async (importOriginal) => {
       ...actual.postureApi,
       get: (...a: unknown[]) => get(...a),
     },
+  }
+})
+const kill = vi.hoisted(() => ({ state: vi.fn(), engage: vi.fn() }))
+vi.mock('@/features/killswitch/api', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/killswitch/api')>()
+  return { ...actual, killswitchApi: { ...actual.killswitchApi, ...kill } }
+})
+const evidence = vi.hoisted(() => vi.fn())
+vi.mock('@/features/attestation/api', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/attestation/api')>()
+  return {
+    ...actual,
+    attestationApi: { ...actual.attestationApi, components: evidence },
   }
 })
 const held = vi.hoisted(() => ({
@@ -141,20 +158,31 @@ const fresh = (): SecurityPosture => ({
   },
 })
 
-function mount() {
+const auditor = (permission: string) =>
+  permission === 'audit:read' || permission === 'security:finding:read'
+
+function mount(can: (permission: string) => boolean = auditor) {
   return renderWithProviders(<PostureCard />, {
-    auth: {
-      activeTenant: 't1',
-      can: (permission) =>
-        permission === 'audit:read' || permission === 'security:finding:read',
-    },
+    auth: { activeTenant: 't1', can },
   })
 }
+
+/** The page once the engine answered. */
+async function loaded(): Promise<HTMLElement> {
+  await screen.findByText('What holds every session')
+  return screen.getByRole('region', { name: 'Posture' })
+}
+
+/** One thing that holds a session, found by its name. */
+const wall = (name: string) => screen.getByText(name).closest('li')!
 
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   get.mockReset().mockResolvedValue(fresh())
   guardrails.mockReset()
+  kill.state.mockReset()
+  kill.engage.mockReset()
+  evidence.mockReset()
   held.engineer = false
   held.resolved = true
   held.slot = 'fixture'
@@ -163,9 +191,9 @@ beforeEach(async () => {
 describe('the security posture', () => {
   it('shows a fresh install: folder confinement, password sign-in, an intact ledger', async () => {
     mount()
-    const posture = await screen.findByRole('region', { name: 'Posture' })
-    expect(within(posture).getByText('Confinement')).toBeVisible()
-    expect(within(posture).getByText('Folder')).toBeVisible()
+    const posture = await loaded()
+    const walls = within(wall('Its own folder'))
+    expect(walls.getByText('On')).toBeVisible()
     expect(
       within(posture).getByText(/confined to their own folder \(Landlock\)/),
     ).toBeVisible()
@@ -178,7 +206,7 @@ describe('the security posture', () => {
         'People sign in with a password. Administrative changes ask for nothing more.',
       ),
     ).toBeVisible()
-    expect(within(posture).getByText('Audit ledger')).toBeVisible()
+    expect(within(posture).getByText('Signed record')).toBeVisible()
     expect(within(posture).getByText('Intact')).toBeVisible()
     expect(
       within(posture).getByText(/its 7 events; no signed checkpoint/),
@@ -203,7 +231,10 @@ describe('the security posture', () => {
     }
     get.mockResolvedValue(p)
     mount()
-    expect(await screen.findByText('Containers')).toBeVisible()
+    await loaded()
+    expect(
+      within(wall('A container of its own')).getByText('When a session asks'),
+    ).toBeVisible()
     expect(
       screen.getByText(
         'People your identity provider serves must sign in through it. Administrative changes ask for a passkey again.',
@@ -251,9 +282,8 @@ describe('the security posture', () => {
     }
     get.mockResolvedValue(p)
     mount()
-    expect(await screen.findByText(sentence)).toHaveTextContent(
-      'To allow it: load the profile.',
-    )
+    expect(await screen.findByText(sentence)).toBeVisible()
+    expect(screen.getByText('To allow it: load the profile.')).toBeVisible()
   })
 
   it('says that a second person stops sessions here, and one setting once', async () => {
@@ -270,16 +300,22 @@ describe('the security posture', () => {
     }
     get.mockResolvedValue(p)
     mount()
-    const sentence = await screen.findByText(
-      /no view of only its own processes \(permission denied\): with two or more people on this server/,
+    expect(
+      await screen.findByText(
+        /no view of only its own processes \(permission denied\): with two or more people on this server/,
+      ),
+    ).toBeVisible()
+    expect(screen.getAllByText('To allow it: load the profile.')).toHaveLength(
+      1,
     )
-    expect(sentence.textContent?.split('To allow it:')).toHaveLength(2)
-    expect(screen.getByText('Folder')).toHaveClass('text-warning')
+    expect(
+      within(wall('Its own processes')).getByText('Refused by this host'),
+    ).toBeVisible()
   })
 
   it('says sessions run under their memory and task ceilings', async () => {
     mount()
-    const posture = await screen.findByRole('region', { name: 'Posture' })
+    const posture = await loaded()
     expect(within(posture).getByText('Session ceilings')).toBeVisible()
     expect(within(posture).getByText('Applied')).toBeVisible()
     expect(
@@ -342,7 +378,27 @@ describe('the security posture', () => {
   it('says it does not know a confinement the engine was not told', async () => {
     get.mockResolvedValue({ ...fresh(), confinement: null })
     mount()
-    expect(await screen.findByText('Not known')).toBeVisible()
+    expect(await screen.findByText(/confine a session in/)).toBeVisible()
+    expect(screen.queryByText('Its own folder')).toBeNull()
+  })
+
+  // The engine reports these five and no more: the card names nothing else, and a check the
+  // engine has not made is left out rather than guessed.
+  it('names only what the engine reported about this server', async () => {
+    const p = fresh()
+    const unasked = { state: 'unknown' as const, reason: '', remedy: '' }
+    p.confinement = {
+      ...p.confinement!,
+      mounts: unasked,
+      process_view: unasked,
+    }
+    get.mockResolvedValue(p)
+    mount()
+    const posture = await loaded()
+    expect(wall('Its own folder')).toBeVisible()
+    expect(within(posture).queryByText('Files it may not change')).toBeNull()
+    expect(within(posture).queryByText('Its own processes')).toBeNull()
+    expect(posture).not.toHaveTextContent(/seccomp|SELinux|system call/i)
   })
 
   it('says a ledger that does not verify is broken', async () => {
@@ -368,7 +424,7 @@ describe('the security posture', () => {
     // The list envelope a mocked read answers by default: no section of a posture.
     get.mockResolvedValue({ items: [], has_more: false })
     mount()
-    const posture = await screen.findByRole('region', { name: 'Posture' })
+    const posture = await loaded()
     expect(
       within(posture).getByText('This node has not said how people sign in.'),
     ).toBeVisible()
@@ -389,7 +445,100 @@ describe('the security posture', () => {
       await screen.findByText('This node has not said how people sign in.'),
     ).toBeVisible()
     expect(screen.getByText(/whether its audit ledger holds/)).toBeVisible()
-    expect(screen.getByText('Folder')).toBeVisible()
+    expect(wall('Its own folder')).toBeVisible()
+  })
+})
+
+// The kill switch stands beside what holds a session, for the person whose page it is.
+describe('the kill switch in the overview', () => {
+  const admin = (permission: string) =>
+    permission === 'audit:read' || permission === 'governance:killswitch:admin'
+
+  it('shows its state and stops nothing before the one confirmation', async () => {
+    const user = userEvent.setup()
+    kill.state.mockResolvedValue({ estate_stopped: false, active: [] })
+    kill.engage.mockResolvedValue({ id: 'ks-1', revoked_approvals: 0 })
+    mount(admin)
+    expect(
+      await screen.findByRole('region', { name: 'Nothing is stopped' }),
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Stop all agents' }))
+    expect(kill.engage).not.toHaveBeenCalled()
+    const dialog = await screen.findByRole('dialog')
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Stop all agents' }),
+    )
+    await waitFor(() => expect(kill.engage).toHaveBeenCalledTimes(1))
+    expect(kill.engage.mock.calls[0]).toEqual([
+      expect.objectContaining({ scope_kind: 'estate' }),
+      { tenant: 't1' },
+    ])
+  })
+
+  it('offers the stop while the posture cannot be read', async () => {
+    get.mockRejectedValue(new Error('offline'))
+    kill.state.mockRejectedValue(new Error('offline'))
+    mount(admin)
+    expect(
+      await screen.findByRole('button', { name: 'Stop all agents' }),
+    ).toBeEnabled()
+  })
+
+  it('leads to starting again once all is stopped', async () => {
+    kill.state.mockResolvedValue({
+      estate_stopped: true,
+      active: [
+        {
+          id: 'ks-1',
+          scope_kind: 'estate',
+          status: 'active',
+          engaged_at: '2026-11-16T09:12:00Z',
+          engaged_by: 'user:u-1',
+          revoked_approvals: 0,
+        },
+      ],
+    })
+    mount(admin)
+    expect(
+      await screen.findByRole('link', { name: 'Ask to start again' }),
+    ).toHaveAttribute('href', '/killswitch')
+    expect(screen.queryByRole('button', { name: 'Stop all agents' })).toBeNull()
+  })
+
+  it('is not drawn for a person whose kill switch page does not open', async () => {
+    mount()
+    await loaded()
+    expect(screen.queryByText('Kill switch')).toBeNull()
+    expect(kill.state).not.toHaveBeenCalled()
+  })
+})
+
+describe('what is installed', () => {
+  const reader = (permission: string) =>
+    permission === 'audit:read' ||
+    permission === 'observability:attestation:read'
+
+  it("says the engine's verdict and counts each kind of part", async () => {
+    evidence.mockResolvedValue(componentEvidenceFixture)
+    mount(reader)
+    const title = await screen.findByRole('heading', {
+      name: 'What is installed',
+    })
+    const card = title.closest('[data-slot="card"]') as HTMLElement
+    expect(card).toHaveTextContent('Olivares AI v-test')
+    expect(card).toHaveTextContent('Not verifiable')
+    expect(card).toHaveTextContent('1 AI tool')
+    expect(card).toHaveTextContent('0 of 1 verified')
+    expect(
+      within(card).getByRole('link', { name: 'See the evidence' }),
+    ).toHaveAttribute('href', '/attestation')
+  })
+
+  it('draws nothing where the evidence page does not open', async () => {
+    mount()
+    await loaded()
+    expect(screen.queryByText('What is installed')).toBeNull()
+    expect(evidence).not.toHaveBeenCalled()
   })
 })
 

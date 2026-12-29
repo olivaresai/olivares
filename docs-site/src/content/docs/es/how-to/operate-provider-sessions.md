@@ -6,7 +6,7 @@ description: >-
   consola o la CLI.
 ---
 
-Completa [Tu primera hora](/how-to/first-hour/) antes de empezar aquí. Las
+Completa [Tu primera hora](/es/how-to/first-hour/) antes de empezar aquí. Las
 herramientas se ejecutan en el host del motor, incluido dentro del contenedor en
 una instalación con Compose. El inicio de sesión y las carpetas de tu terminal
 cliente no están disponibles allí automáticamente.
@@ -27,7 +27,7 @@ los endpoints de modelos locales. Añade y prueba allí el proveedor; después
 úsalo desde **Nueva sesión**. Una clave de proveedor y una suscripción a una
 herramienta son formas distintas de conectarse. Ollama necesita un endpoint
 accesible y un modelo, sin clave de API. Consulta
-[Añadir un proveedor](/how-to/add-a-provider/).
+[Añadir un proveedor](/es/how-to/add-a-provider/).
 
 Para los perfiles de Claude con `managed_injection` que no nombran un
 proveedor, `OLIVARES_SESSION_RUNTIME_WIF` o `OLIVARES_SESSION_RUNTIME_TOKEN_FILE`
@@ -36,7 +36,7 @@ registro de Proveedores usa ese registro en su lugar; si no se puede abrir su
 credencial, el lanzamiento se rechaza sin recurrir a la credencial del host. Un
 perfil `provider_account_home` usa su inicio de sesión autorizado de la
 herramienta y no necesita ninguna de las dos variables. Consulta
-[dónde se aplican las variables de entorno](/how-to/add-a-provider/#the-environment-variables-and-where-they-still-apply).
+[dónde se aplican las variables de entorno](/es/how-to/add-a-provider/#las-variables-de-entorno-y-dónde-siguen-aplicando).
 
 ## Inicia y conversa
 
@@ -107,8 +107,8 @@ imprimen la solicitud y los comandos que la responden, con su id ya completado:
 exactamente a esa solicitud y rechaza una que la sesión ya no espera. El motor
 rechaza la llamada a la herramienta si nadie responde antes de su plazo.
 
-Usa **Interrumpir** para terminar el turno actual dejando la conversación abierta.
-Usa **Detener** para terminar el proceso, confirmando si se te pide. **Reanudar**
+Usa **Interrumpir turno** para terminar el turno actual dejando la conversación abierta.
+Usa **Parar** para terminar el proceso, confirmando si se te pide. **Reanudar**
 reinicia esa misma sesión con el mismo perfil, cuenta y carpeta; vuelve a
 comprobar credenciales y política. Envía un mensaje nuevo después de reanudar.
 
@@ -164,7 +164,7 @@ enlaces de origen de una cuenta con nombre también aparecen en su detalle en
 opciones → Opciones avanzadas de lanzamiento** en **Nueva sesión** para
 seleccionar ese perfil. Las sustituciones de binario eligen un ejecutable; si no,
 el motor prueba primero la instalación gestionada verificada más reciente y
-después la herramienta en su `PATH`. Consulta [Configuración](/reference/configuration/).
+después la herramienta en su `PATH`. Consulta [Configuración](/es/reference/configuration/).
 
 Para la carpeta raíz de un repositorio Git con al menos un commit, **Trabajar en
 un nuevo worktree Git** crea una rama y un directorio de trabajo para la sesión.
@@ -180,14 +180,14 @@ se ejecuta una vez en el nuevo worktree antes del primer turno de la sesión; un
 detiene el inicio y muestra su salida. Si la preparación falla, la reanudación ejecuta
 el comando de nuevo; después de una preparación correcta o de un inicio con `--no-setup` registrado,
 no lo hace. Consulta
-[Aprobar el comando de preparación de una carpeta](/reference/session-runtime-api/#approving-a-folders-setup-command).
+[Aprobar el comando de preparación de una carpeta](/es/reference/session-runtime-api/#aprobar-el-comando-de-preparación-de-una-carpeta).
 
 La limpieza se niega a descartar trabajo sin confirmar o sin fusionar.
 **Descartar también el worktree y la rama** autoriza explícitamente esa pérdida; los
 archivos ignorados se eliminan junto con el worktree. Los worktrees comparten los
 metadatos de Git del repositorio. Consulta la
-[referencia de CLI de sesión](/reference/cli/#command-olivares-session-start) para
-las opciones de worktree y la [API de runtime de sesión](/reference/session-runtime-api/)
+[referencia de CLI de sesión](/es/reference/cli/#command-olivares-session-start) para
+las opciones de worktree y la [API de runtime de sesión](/es/reference/session-runtime-api/)
 para los permisos de perfil, las llamadas de ciclo de vida y los límites de
 aislamiento.
 

@@ -16,10 +16,13 @@ I (inventario) materializa el estate durable, el módulo II mantiene una **capa
 operativa en vivo** por sesión sobre el mismo flujo de observaciones — y muestra
 solo lo que ese flujo lleva honestamente.
 
-Olivares AI <!-- release -->1.0.6<!-- /release --> también **lanza** CLI oficiales de proveedor como hijos propios bajo un
-[perfil de proveedor](/how-to/operate-provider-sessions/). Esa vía gestionada
+Olivares AI <!-- release -->1.0.7<!-- /release --> también **lanza** CLI oficiales de proveedor como hijos propios bajo un
+[perfil de proveedor](/es/how-to/operate-provider-sessions/). Esa vía gestionada
 es el mismo módulo. No sustituye la capa ni fusiona dos homes que anuncian el
 mismo id de sesión del proveedor.
+
+<img class="light:sl-hidden" src="/overview/14-agents-lineage-dark.webp" alt="Los agentes de una sesión: el agente principal, los subagentes que ha iniciado y la conversación del que está seleccionado.">
+<img class="dark:sl-hidden" src="/overview/14-agents-lineage-light.webp" alt="Los agentes de una sesión: el agente principal, los subagentes que ha iniciado y la conversación del que está seleccionado.">
 
 ## Qué es
 
@@ -106,7 +109,7 @@ Los controladores se registran en cada nodo al arrancar. Al iniciar una sesión,
 el motor usa la instalación gestionada verificada más reciente y después la CLI
 en su `PATH`. `OLIVARES_SESSION_RUNTIME_CLAUDE_BIN`, `_CODEX_BIN`, `_GROK_BIN` y
 `_OPENCODE_BIN` sustituyen explícitamente esa resolución
-(véase [Configuración](/reference/configuration/)). Si no encuentra un ejecutable,
+(véase [Configuración](/es/reference/configuration/)). Si no encuentra un ejecutable,
 rechaza el lanzamiento. Las demás comprobaciones de preparación, incluida la
 autenticación del perfil y la política de lanzamiento, siguen vigentes. Pasos del operador:
 [Operar una sesión de proveedor](/es/how-to/operate-provider-sessions/).

@@ -230,4 +230,4 @@ sudo olivares doctor
 
 ### Как перезагрузить сертификаты TLS без разрыва активных сессий?
 
-В `olivares.service` задана директива `ExecReload=/bin/kill -HUP $MAINPID`. После обновления файлов, указанных в `--tls-cert` и `--tls-key`, выполните `sudo systemctl reload olivares`. Изменение переменных окружения в `/etc/olivares/olivares.env` (`OLIVARES_PUBLIC_URL`, `OLIVARES_LOGIN_TRUSTED_PROXIES`, `OLIVARES_LOG_LEVEL` и др.) требует полного перезапуска через `sudo systemctl restart olivares`.
+В `olivares.service` задана директива `ExecReload=/usr/bin/env sh -c 'kill -HUP "$MAINPID"'`. После обновления файлов, указанных в `--tls-cert` и `--tls-key`, выполните `sudo systemctl reload olivares`. Изменение переменных окружения в `/etc/olivares/olivares.env` (`OLIVARES_PUBLIC_URL`, `OLIVARES_LOGIN_TRUSTED_PROXIES`, `OLIVARES_LOG_LEVEL` и др.) требует полного перезапуска через `sudo systemctl restart olivares`.

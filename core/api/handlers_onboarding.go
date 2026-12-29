@@ -95,7 +95,7 @@ func (s *Server) handleOnboardMember(w http.ResponseWriter, r *http.Request, mc 
 	}
 	res, err := s.authr.OnboardMember(r.Context(), p, tenant, auth.OnboardInput{
 		Email: in.Email, DisplayName: in.DisplayName, Role: in.Role,
-		Password: in.Password, Invite: in.Mode == "invite", Link: in.Delivery == inviteDeliveryLink,
+		Password: in.Password, Invite: in.Mode == "invite", Mailed: in.Delivery != inviteDeliveryLink,
 	})
 	if errors.Is(err, auth.ErrConsentRequired) {
 		writeConsentRequired(w)

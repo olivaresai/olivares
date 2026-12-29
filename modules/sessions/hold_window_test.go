@@ -17,7 +17,6 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -91,7 +90,7 @@ func newHoldWindowEnvPool(t *testing.T, postgres bool, maxConns int) *holdWindow
 		cfg = store.Config{Engine: store.EnginePostgres, DSN: pg.App, MaxConns: maxConns}
 	}
 	// The compliance tables and their disposition policy are registered in every edition.
-	st, err := engine.Open(ctx, cfg, func(reg store.ExtensionRegistry) error {
+	st, err := openSessionsComplianceTemplateStore(ctx, t, cfg, func(reg store.ExtensionRegistry) error {
 		if err := complianceschema.Register(reg); err != nil {
 			return err
 		}

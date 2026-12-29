@@ -141,8 +141,10 @@ erste Einrichtung.
 Passkeys benötigen einen Namen und ein gültiges, vertrauenswürdiges Zertifikat,
 keine IP-Adresse. Öffnen Sie die Konsole unter dem Namen aus Schritt 1 und
 vertrauen Sie der Zertifizierungsstelle wie in Schritt 3. Die administrative
-Bestätigung kann einen Passkey verlangen; die Admin-Shell in Business verlangt
-weiterhin einen Passkey oder eine PIV-Karte (AAL3).
+Bestätigung kann einen Passkey verlangen; dann verlangt ihn auch die Admin-Shell
+in Business, ebenso wenn Ihr Konto einen Passkey hat. Sonst öffnen Sie die
+Admin-Shell mit Ihrem Passwort und einem Code aus einer Authenticator-App, auch
+unter einer IP-Adresse. Eine PIV-Karte ersetzt beides.
 
 Ein SSH-Tunnel funktioniert nur ohne deklarierte Konsolenadresse und ohne
 `OLIVARES_WEBAUTHN_RPID` und `OLIVARES_WEBAUTHN_ORIGINS`. Lassen Sie auf Ihrem

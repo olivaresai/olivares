@@ -156,15 +156,15 @@ EOF
 # case in it. (Measured: it did, four cases, rc=2 where 0 or 1 was expected.)
 OUTSIDE=0
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-	CENSUS_ALL="$(git ls-files)"
+	CENSUS_ALL="$(git ls-files | grep -v '^ee/' || true)"
 	CENSUS_SRC="the git index"
-	CENSUS=$(git ls-files '*go.mod' 2>/dev/null | sed 's#/\?go\.mod$##') ||
+	CENSUS=$(git ls-files '*go.mod' 2>/dev/null | grep -v '^ee/' | sed 's#/\?go\.mod$##') ||
 		cannot_look "this is a git work tree and git ls-files failed, so the set of modules is UNKNOWN;
   a verdict over the workspace alone would repeat the defect this rule exists to close"
 else
-	CENSUS_ALL="$(find . -type f | sed "s#^\./##")"
+	CENSUS_ALL="$(find . -type f -not -path './ee/*' | sed "s#^\./##")"
 	CENSUS_SRC="the filesystem (no git work tree)"
-	CENSUS=$(find . -name go.mod -not -path '*/node_modules/*' 2>/dev/null | sed 's#^\./##; s#/\?go\.mod$##')
+	CENSUS=$(find . -name go.mod -not -path '*/node_modules/*' -not -path './ee/*' 2>/dev/null | sed 's#^\./##; s#/\?go\.mod$##')
 fi
 [ -n "$CENSUS" ] || cannot_look "the census found no go.mod at all via $CENSUS_SRC, and an empty
   census reads as clean — which is the failure mode this rule was added to close"

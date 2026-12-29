@@ -91,11 +91,96 @@ olivares status --server https://127.0.0.1:8443 \
 エンジンは意図的にパディングなしの base64 を出力します（ログ上で引用符が付かず、
 コピー＆ペーストで壊れないため）が、curl はパディング付きの形式を要求します。
 
+### 停電の後、封印キーのファイルが空になっている
+
+エンジンはデータディレクトリに 4 つの封印キーを持ち、初回起動時に作成します。
+
+| ファイル | そのキーで封印されるもの |
+|---|---|
+| `secret-store.key` | 保存済みシークレット: プロバイダーのキー、接続と MCP の認証情報、ボールトの項目 |
+| `totp-seed.key` | 認証アプリの登録（2 段階のサインイン） |
+| `sso-secret.key` | シングルサインオンのクライアントシークレットとサービスプロバイダーのキー |
+| `eventing-secret.key` | イベント購読の署名シークレットと配信用の認証情報。Web Push のキーもここから導出される |
+
+1.0.5<!-- release-fixed --> までのエンジンは、ディスクへの書き出しを確定させずにこれらを書いていました。
+初回起動から数秒の間に停電や仮想マシンの強制停止が起きると、4 つすべてが 0 バイトで残ることがありました。
+測定では ext4 で最大 25 から 40 秒、XFS で 3 から 22 秒でした。その間に保存されたものは、ディスクに
+届かなかったキーで封印されているため、もう開けません。ほかに失われるものはありません。ユーザー、
+セッション、監査台帳、署名鍵はそのまま残ります。1.0.5<!-- release-fixed --> より後のリリースでは、
+エンジンが使う前にどのキーもディスクに書き出されています。
+
+1.0.5<!-- release-fixed --> までのリリースでは、その後の起動のたびに次のログが出ます。
+
+```text
+level=ERROR msg="secret-store: sealer unavailable; secret writes and store: references are disabled until fixed" err="eventing: \"/var/lib/olivares/secret-store.key\" is not a valid sealer key file"
+```
+
+そして新しいシークレットはすべて `503 secret_store_unavailable` で拒否されます。
+
+**1.0.5<!-- release-fixed --> より後のリリースが起動時に行うこと。** 空、途中で切れている、または存在しない
+封印キーのファイルごとに、エンジンは何も開かずに、そのキーで封印されたものがストアにいくつあるかを数えます。
+
+- **何もない場合。** 新しいキーが代わりに作られ、使われる前にディスクに書き出されます。ログには
+  `sealer keys: … nothing was sealed under it: a new key took its place` と出ます。何か入っていたファイルは
+  `<name>.unusable-<time>` として隣に残り、空のファイルは削除されます。`olivares secrets put` のように
+  手で実行するコマンドはシークレットストアのキーを置き換えず、その理由を示します。そのキーを自分の環境から
+  得ているかどうかを知っているのはエンジンだけだからです。先にエンジンを一度起動してください。
+- **何かある場合、または数えられない場合**（ストアが応答しない、組織が停止されている）。新しいキーは
+  作られません。作ると、それらの値を二度と開けないことが隠れてしまうからです。ファイルはそのまま残り、
+  その機能は無効のままで、サーバーの残りの部分は起動します。ログは失われたものと、やり直すためのただ
+  1 つのコマンドを示します（`level=ERROR msg="sealer keys: /var/lib/olivares/secret-store.key is empty,
+  and 1 stored secret(s) sealed under it cannot be opened any more …"`）。`olivares doctor` の
+  `sealer-keys` チェックは同じ文で失敗し、コンソールの「シークレット」ページはキーが失われたことと、管理者が
+  `olivares doctor` を実行することを伝えます。キーの一覧（`GET /v1/console/keys`）はそのキーを失われたものとして、
+  件数とコマンドとともに示し、拒否されたシークレットの書き込みには対処キー `secret_store_key_lost` が付きます。
+
+キーが失われている間もバックアップは作られ、以前のバックアップは削除されません。そのどれかにキーの唯一の
+コピーが入っている可能性があるからです。サーバーの動作中にキーのファイルが削除された場合、
+`olivares dr backup` がそれに気付けるのは、新しいバックアップと同じフォルダーに、そのキーを含む以前の
+バックアップがあるときだけです。`olivares dr prune --offsite` を実行している場合は、キーが戻るまで止めてください。
+
+**解決方法。** そのキーで取ったバックアップにキーが入っていれば、元に戻します。バックアップを復元する
+（`olivares dr restore`）か、ファイルをモード `0600`、所有者をエンジンのアカウントにしてコピーし直します。
+なければ、エンジンを停止した状態でやり直します。
+
+```sh
+sudo systemctl stop olivares
+sudo olivares doctor
+sudo olivares keys reset-store --data-dir /var/lib/olivares --confirm-lost-key --actor <you> --reason "secret-store.key empty after a power cut"
+sudo systemctl start olivares
+```
+
+`reset-store` は使えないファイルを脇に置き、新しいキーを書き、もう開けない保存済みシークレットを削除し、
+監査台帳に `secret.store_key.reset` を記録します。それらのシークレットを同じ名前で入力し直してから、新しい
+バックアップを取ってください。ほかの 3 つのキーについては、`olivares doctor` が同じフラグの
+`olivares keys reset-sealer --key totp|sso|eventing` を示します。このコマンドは新しいキーを書き、
+`keys.sealer.reset` を記録します。`totp` では、もう検証できない登録も削除されるので、該当する人はパスワードで
+サインインし、認証アプリを登録し直します。`sso` では、各設定のクライアントシークレットまたはサービス
+プロバイダーのキーを入力し直します。`eventing` では、各購読に新しい署名シークレットと配信用の認証情報を
+設定し直します。
+
+複数のサーバーが 1 つの PostgreSQL ストアを共有している場合は、すぐにやり直さないでください。キーのない
+サーバーは、たいていキーを渡されていないだけです。ほかのサーバーが使うキーを渡してください（同じ
+`OLIVARES_SECRET_STORE_KEY` やほかのキー用の対応する変数、またはキーのファイルのコピー）。やり直すと、ほかの
+サーバーがまだ開けるものが削除されます。このようなストアでは、`secret-store.key` が空、途中で切れている、
+または存在しないサーバーは、ストアが使用中のキーを記録している間、独自のキーを作りません。
+
+復旧の前に取るバックアップも作られます。キーの入っていないファイルを除き、その名前を示し、残りを含めます。
+
+**1.0.5<!-- release-fixed --> までのリリースの場合。** その次のリリースにアップグレードし、上の解決方法に
+従ってください。まだアップグレードできない場合、空のファイルを削除するだけでは足りません。次の起動で新しい
+キーが作られ、その後 `secret store key does not match the key in effect for this store` で拒否されるからです。
+エンジンを停止し、空のキーファイルだけを削除し
+（`sudo find /var/lib/olivares -maxdepth 1 -name '*.key' -size 0 -delete`）、上の `olivares keys reset-store`
+コマンドを実行し、書かれたキーをエンジンのアカウントに渡します。これらのリリースでは所有者が `root` のまま
+だからです（`sudo chown olivares:olivares /var/lib/olivares/secret-store.key`）。その後
+`sudo systemctl reset-failed olivares` を実行し、エンジンを起動してください。
+
 ## ホストインストールの診断
 
 生成 CLI リファレンスは `olivares doctor` を次のように記述します: diagnose this host
 installation without printing secrets
-（[CLI](/reference/cli/#command-olivares-doctor)）。フラグは `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates` です。
+（[CLI](/ja/reference/cli/#command-olivares-doctor)）。フラグは `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates` です。
 この表を追加のヘルプ文として扱わないでください。それが生成コマンドです。パッケージインストールでは、個人のユーザーディレクトリではなくシステムインストールを確認するため `sudo olivares doctor` を実行してください。
 
 ### `agentops-layout` check
@@ -150,6 +235,8 @@ installation without printing secrets
 `olivares serve` に `--dsn` だけで渡しているストアでは、doctor にも同じ `--engine` と
 `--dsn`（`file:` や `env:` の参照も可）を渡してください。渡さないと doctor はそのストアを
 特定できず `unknown` と報告します。
+パッケージでインストールした場合、指定していないキーとストアは、サービスの設定
+`/etc/olivares/olivares.env` から読み取ります。
 
 ストアのキーが完全に失われた場合（どのノードも持たず、どのバックアップにも含まれない）、
 エンジンを停止したうえで
@@ -159,6 +246,32 @@ installation without printing secrets
 エントリには実行者、理由、削除したものの名前と種類が含まれ、値は含まれません。エンジンを
 起動すると有効なキーが記録されるので、削除したシークレットを同じ名前で入力し直してください。
 この操作は元に戻せません。
+
+### `sealer-keys` チェック
+
+`olivares doctor` は `sealer-keys` という名前のチェックを報告します。データディレクトリにある 4 つの封印キーの
+ファイルを調べ、エンジンを起動せずにストアを読み取り、何も変更しません。サービスの設定ファイルまたはコマンドの
+環境で `OLIVARES_SECRET_STORE_KEY`、`OLIVARES_TOTP_SEED_KEY`、`OLIVARES_SSO_SECRET_KEY`、
+`OLIVARES_EVENTING_SECRET_KEY` が与えるキーはファイルではないため、調べません。その設定ファイルが PostgreSQL の
+ストアを指している場合、チェックはそのストアを読みます。別のストアには `--engine` と `--dsn` を渡してください。
+
+| ステータス | 条件 |
+|---|---|
+| `pass` | どのファイルにも完全なキーが入っている、またはエンジンが初回起動時に作る |
+| `warn` | キーのファイルが空または途中で切れていて、そのキーで封印されたものがない。次の起動で新しいキーに置き換わる |
+| `fail` | キーのファイルが空または途中で切れている、もしくはエンジンの起動時に失われたと記録されていて、ストアにそのキーで封印された値があるか、それを確かめるためにストアを読み取れない。または、ファイルはあるがエンジンが拒否する（ほかのアカウントが読めるか、通常のファイルではない） |
+| `unknown` | キーのファイルがなく、ストアにそのキーで封印された値があり、エンジンのどの起動もそのキーを失われたと記録していない。または、このアカウントがキーのファイルを読み取れない。または、失われたように見えるキーを与えている可能性のあるサービスの設定ファイルを doctor が使えない |
+
+エンジンは doctor から見えないキーを持っていることがあります。たとえばユニットの drop-in から得たキーです。
+そのキーは失われていないので、エンジンの起動時にエンジンにもキーがないと分かるまで、doctor は存在しない
+ファイルを `unknown` とします。その起動は、失われたことをファイルの隣に `<name>.lost` として記録します。
+存在しないファイルの `unknown` だけでは、doctor の終了コードは変わりません。
+
+失敗したチェックは、各ファイルと無効になっている機能を示します。失われたキーについては、そのキーで封印された
+値の数と、やり直すためのコマンドを示します
+（[停電の後](#停電の後封印キーのファイルが空になっている)）。エンジンが拒否するファイルについては、それを
+直す `chmod` を示します。ストアキーのファイルに完全なキーがない間、`secret-store-key` チェックは `unknown` を
+報告し、こちらのチェックがその理由を示します。
 
 ## ソースと access map
 

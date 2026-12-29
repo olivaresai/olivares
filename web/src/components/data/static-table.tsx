@@ -63,19 +63,18 @@ export function StaticTable({
       data-slot="static-table"
       className={cn(
         'w-full border-collapse text-body',
-        // The header, identical to `DataTable`'s — its tint, mixed into the surface, and its
+        // The header, identical to `DataTable`'s: the 12 px step at 500 in the third ink, and its
         // HEIGHT, which used to be left to the padding and the caption line and came out
         // at 34 + the 1 px rule, one pixel short of the strip `DataTable` paints. The
-        // literals are `DataTable`'s header tint and `DENSITY_ROW.comfortable.headClassName`,
-        // and `static-table.test.tsx` pins both there, for the same reason `h-9` below is
-        // pinned: Tailwind only emits a class whose whole name it reads in the source.
-        '[&_thead_th]:bg-[color-mix(in_srgb,var(--text)_4%,var(--surface))]',
+        // literal is `DENSITY_ROW.comfortable.headClassName`, and `static-table.test.tsx`
+        // pins it there, for the same reason `h-9` below is pinned: Tailwind only emits a
+        // class whose whole name it reads in the source. No strip is painted behind the names,
+        // so they lie on whatever the table lies on; a `<thead>` that stays put over its rows
+        // (`sticky`) says its own opaque fill at the call site.
         '[&_thead_th]:h-[43px] [&_thead_th]:px-4 [&_thead_th]:py-2',
         '[&_thead_th]:text-left [&_thead_th]:align-middle',
-        '[&_thead_th]:text-overline [&_thead_th]:tracking-normal',
-        '[&_thead_th]:text-muted-foreground [&_thead_th]:normal-case',
-        // A fill set from the table is out of the tertiary rule's reach (index.css): say it here.
-        '[&_thead_th]:[--text-3:var(--text-2)]',
+        '[&_thead_th]:text-overline [&_thead_th]:font-medium [&_thead_th]:tracking-normal',
+        '[&_thead_th]:text-text-3 [&_thead_th]:normal-case',
         '[&_thead_tr]:border-b [&_thead_tr]:border-border-strong',
         // The body: one density, one hairline, and none under the last row.
         //

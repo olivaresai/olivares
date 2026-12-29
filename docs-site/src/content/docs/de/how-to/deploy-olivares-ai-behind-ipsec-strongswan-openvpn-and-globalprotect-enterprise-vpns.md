@@ -42,7 +42,7 @@ OLIVARES_PUBLIC_URL=https://ai.corp.example
 OLIVARES_EXTRA_ARGS="--listen=10.24.10.20:8443 --grpc-listen=10.24.10.20:8444"
 ```
 
-Aktivieren Sie unter **Einstellungen → Anmeldung und Sicherheit** die
+Aktivieren Sie unter **Einstellungen → Anmeldung** die
 zusätzliche administrative Prüfung (Authenticator-Code oder Passkey), ändern Sie
 bei Bedarf den Port und laden Sie die Unternehmens-Zertifikatskette hoch, deren
 Subject Alternative Name (SAN) `DNS:ai.corp.example` enthält:

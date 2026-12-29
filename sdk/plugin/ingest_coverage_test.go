@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/olivaresai/olivares/sdk/model"
 	"github.com/olivaresai/olivares/sdk/plugin"
@@ -23,6 +24,13 @@ type fakeIngestPushStream struct {
 	closeSummary *pb.IngestSummary
 	closeErr     error
 	closeCalls   int
+	closed       chan struct{}
+}
+
+// newFakeIngestPushStream returns f as a core that answers once the stream is half-closed.
+func newFakeIngestPushStream(f fakeIngestPushStream) *fakeIngestPushStream {
+	f.closed = make(chan struct{})
+	return &f
 }
 
 func (f *fakeIngestPushStream) Send(env *pb.IngestEnvelope) error {
@@ -33,15 +41,30 @@ func (f *fakeIngestPushStream) Send(env *pb.IngestEnvelope) error {
 	return nil
 }
 
-func (f *fakeIngestPushStream) CloseAndRecv() (*pb.IngestSummary, error) {
+func (f *fakeIngestPushStream) CloseSend() error {
 	f.closeCalls++
+	close(f.closed)
+	return nil
+}
+
+func (f *fakeIngestPushStream) RecvMsg(m any) error {
+	<-f.closed
 	if f.closeErr != nil {
-		return nil, f.closeErr
+		return f.closeErr
 	}
+	m.(*pb.IngestSummary).Accepted = uint64(len(f.sent))
 	if f.closeSummary != nil {
-		return f.closeSummary, nil
+		m.(*pb.IngestSummary).Accepted = f.closeSummary.GetAccepted()
 	}
-	return &pb.IngestSummary{Accepted: uint64(len(f.sent))}, nil
+	return nil
+}
+
+func (f *fakeIngestPushStream) Trailer() metadata.MD { return nil }
+
+func (f *fakeIngestPushStream) CloseAndRecv() (*pb.IngestSummary, error) {
+	_ = f.CloseSend()
+	m := new(pb.IngestSummary)
+	return m, f.RecvMsg(m)
 }
 
 type fakeIngestClient struct {
@@ -178,7 +201,7 @@ func TestIngestSinkEmitAndCloseLifecycleCoverage(t *testing.T) {
 	})
 
 	t.Run("lazy stream reuse and idempotent CloseAndRecv", func(t *testing.T) {
-		stream := &fakeIngestPushStream{closeSummary: &pb.IngestSummary{Accepted: 2}}
+		stream := newFakeIngestPushStream(fakeIngestPushStream{closeSummary: &pb.IngestSummary{Accepted: 2}})
 		client := &fakeIngestClient{pushStream: stream}
 		sink := plugin.NewIngestSink(client, "tenant-a", "collector-1")
 
@@ -242,7 +265,7 @@ func TestIngestSinkEmitAndCloseLifecycleCoverage(t *testing.T) {
 			{
 				name: "Encode error stops before Send",
 				setup: func() (*plugin.IngestSink, *fakeIngestPushStream) {
-					st := &fakeIngestPushStream{}
+					st := newFakeIngestPushStream(fakeIngestPushStream{})
 					return plugin.NewIngestSink(&fakeIngestClient{pushStream: st}, "t", "s"), st
 				},
 				run: func(s *plugin.IngestSink) error {
@@ -254,7 +277,7 @@ func TestIngestSinkEmitAndCloseLifecycleCoverage(t *testing.T) {
 			{
 				name: "Send error returned by Emit",
 				setup: func() (*plugin.IngestSink, *fakeIngestPushStream) {
-					st := &fakeIngestPushStream{sendErr: sendErr}
+					st := newFakeIngestPushStream(fakeIngestPushStream{sendErr: sendErr})
 					return plugin.NewIngestSink(&fakeIngestClient{pushStream: st}, "t", "s"), st
 				},
 				run: func(s *plugin.IngestSink) error {
@@ -265,7 +288,7 @@ func TestIngestSinkEmitAndCloseLifecycleCoverage(t *testing.T) {
 			{
 				name: "CloseAndRecv error returned",
 				setup: func() (*plugin.IngestSink, *fakeIngestPushStream) {
-					st := &fakeIngestPushStream{closeErr: closeErr}
+					st := newFakeIngestPushStream(fakeIngestPushStream{closeErr: closeErr})
 					return plugin.NewIngestSink(&fakeIngestClient{pushStream: st}, "t", "s"), st
 				},
 				run: func(s *plugin.IngestSink) error {

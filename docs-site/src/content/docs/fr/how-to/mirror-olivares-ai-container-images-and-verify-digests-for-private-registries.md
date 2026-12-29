@@ -8,7 +8,7 @@ description: >-
 
 Pour répliquer les images conteneur Olivares AI vers un registre privé sans rompre la vérification de la chaîne logistique, résolvez le tag de version en son `@sha256:<digest>` immuable sur Docker Hub ou GHCR, vérifiez la signature Sigstore sans clé, le SBOM `spdxjson`, l'`openvex` et la provenance SLSA sur ce digest, copiez l'image avec ses signatures et attestations via `cosign copy`, confirmez l'égalité stricte du digest répliqué et déployez uniquement par `@sha256:<digest>`.
 
-> La réplication connectée standard depuis Docker Hub ou GHCR fonctionne pour chaque version d'Olivares AI. Les images durcies `:<version>-fips` et `:<version>-stig` (amd64 uniquement) sont des artefacts Olivares AI Business. Une installation totalement déconnectée (air-gapped) via un bundle hors ligne signé avec une clé cosign contrôlée par l'opérateur requiert Olivares AI Enterprise (voir [Installer dans un environnement isolé](/fr/how-to/air-gap-install/)).
+> La réplication connectée standard depuis Docker Hub ou GHCR fonctionne pour chaque version d'Olivares AI. Les archives de conteneur durcies FIPS 140-3 et STIG (livrées via `licenses.olivares.ai` pour `docker load`, `linux/amd64` uniquement) sont des artefacts Olivares AI Business. Une installation totalement déconnectée (air-gapped) via un bundle hors ligne signé avec une clé cosign contrôlée par l'opérateur requiert Olivares AI Enterprise (voir [Installer dans un environnement isolé](/fr/how-to/air-gap-install/)).
 
 ## Prérequis
 
@@ -24,7 +24,7 @@ Olivares AI publie des images multi-architectures identiques (`linux/amd64` néc
 |---|---|---|
 | Docker Hub (principal) | `docker.io/olivaresai/olivares:<version>` | Coordonnée officielle de téléchargement ; les pulls anonymes sont soumis aux limites de débit de Docker Hub. |
 | GHCR (secours / build) | `ghcr.io/olivaresai/olivares:<version>` | Digest SHA-256, signatures et attestations identiques (copiés via `cosign copy`) ; aucune limite de débit sur les pulls anonymes d'images publiques. |
-| Variantes durcies (Business) | `:<version>-fips`, `:<version>-stig` | `linux/amd64` uniquement ; distribuées dans Olivares AI Business. |
+| Variantes durcies (Business) | `licenses.olivares.ai` (archives `docker load`) | `linux/amd64` uniquement ; archives signées FIPS 140-3 et STIG distribuées avec Olivares AI Business plutôt que par des tags de registre public. |
 
 Les tags de version ne portent **pas de préfixe `v`** (par exemple `<MAJOR.MINOR.PATCH>`, et non `v<version>`).
 

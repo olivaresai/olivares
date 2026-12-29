@@ -12,8 +12,9 @@ import (
 )
 
 // endLocalWaysIn ends the ways into the account that were there before a group, and not the
-// person's own role, put them above an administrator. Whoever gave one was held to the role the
-// person had then (checkPersonCeiling), and a group raises it later with nobody looking. What
+// person's own role, put them above an administrator, by the role mapped on it or, with granted,
+// by an admin-capable scoped grant that names it (raisedByGrant). Whoever gave one was held to the
+// role the person had then (checkPersonCeiling), and a group raises it later with nobody looking. What
 // ends is the password, the passkeys, the authenticator app and its codes, a pending
 // invitation, and every session that did not begin at the identity provider. With given, a
 // password that the person was given and never replaced ends them too, whatever their role: a
@@ -27,12 +28,12 @@ import (
 // (endGivenWaysIn ended what they were given before), and an account whose credentials tenant
 // does not hold (heldBy) is left alone. The caller holds the account's authority lock
 // (prepareUserAuthorityWrite).
-func endLocalWaysIn(ctx context.Context, as store.AuthScope, user model.ID, tenant model.TenantID, given bool) error {
+func endLocalWaysIn(ctx context.Context, as store.AuthScope, user model.ID, tenant model.TenantID, granted, given bool) error {
 	u, err := as.Users().Get(ctx, user)
 	if err != nil {
 		return err
 	}
-	if !heldBy(u, tenant) || u.PasswordHash == "" && u.SsoSubject != "" {
+	if !hasLocalWaysIn(u, tenant) {
 		return nil
 	}
 	m, member, err := membershipOf(ctx, as, user, tenant)
@@ -43,7 +44,7 @@ func endLocalWaysIn(ctx context.Context, as store.AuthScope, user model.ID, tena
 	if err != nil {
 		return err
 	}
-	raised := RoleCovers(RoleAdmin, m.Role) && !RoleCovers(RoleAdmin, grants[tenant])
+	raised := RoleCovers(RoleAdmin, m.Role) && (granted || !RoleCovers(RoleAdmin, grants[tenant]))
 	if !raised && (!given || !u.PasswordChangeRequired) {
 		return nil
 	}
@@ -65,6 +66,12 @@ func endLocalWaysIn(ctx context.Context, as store.AuthScope, user model.ID, tena
 		Action: "user.local_sign_in_ended", TargetKind: "core.user", TargetID: user, Meta: ended,
 	})
 	return err
+}
+
+// hasLocalWaysIn reports whether tenant holds u's account (heldBy) and it may open without the identity
+// provider: with a password, or with an invitation while no identity is linked to it.
+func hasLocalWaysIn(u model.User, tenant model.TenantID) bool {
+	return heldBy(u, tenant) && (u.PasswordHash != "" || u.SsoSubject == "")
 }
 
 // endPassword removes u's password and whatever else opens the account but the identity provider, and

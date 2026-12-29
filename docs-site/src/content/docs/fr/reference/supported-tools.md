@@ -52,11 +52,19 @@ conversation vide à la place.
 Claude Code et Codex se connectent par leurs propres protocoles, et Claude Code interroge aussi
 Olivares AI par ses hooks. Les autres outils utilisent l'Agent Client Protocol (ACP).
 
+Olivares AI Engineer gère les serveurs MCP que les sessions utilisent :
+
+<img class="light:sl-hidden" src="/overview/11-integrations-dark.webp" alt="Extensions dans Olivares AI Engineer : les serveurs MCP des sessions, avec les outils qui s’exécutent sans approbation et ceux qui demandent d’abord.">
+<img class="dark:sl-hidden" src="/overview/11-integrations-light.webp" alt="Extensions dans Olivares AI Engineer : les serveurs MCP des sessions, avec les outils qui s’exécutent sans approbation et ceux qui demandent d’abord.">
+
 ## Comptes et clés
 
 Une session fonctionne avec votre propre compte de l'outil, ou avec une clé ou un modèle local
-enregistré dans **Outils > Clés d'API**. Connectez-vous à un outil dans **Outils > Outils d'IA**,
+enregistré dans **Outils > Fournisseurs**. Connectez-vous à un outil dans **Outils > Outils d’IA**,
 ou avec `olivares tool login <outil>`.
+
+<img class="light:sl-hidden" src="/overview/04-ai-tools-dark.webp" alt="Outils d’IA : chaque outil installé avec sa version, et les comptes et les clés qu’il utilise.">
+<img class="dark:sl-hidden" src="/overview/04-ai-tools-light.webp" alt="Outils d’IA : chaque outil installé avec sa version, et les comptes et les clés qu’il utilise.">
 
 | Outil | Votre propre compte | Une clé ou un modèle local |
 | --- | --- | --- |

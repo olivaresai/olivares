@@ -1,0 +1,83 @@
+{
+  "open": "Ripristina da backup",
+  "title": "Ripristina {{name}} da un backup",
+  "description": "I file tornano in una nuova sottocartella. Nulla di ciò che c'è ora nella cartella cambia.",
+  "backups": "Backup che contengono questa cartella",
+  "files": "File: {{n}}",
+  "loading": "Lettura dei backup di questa cartella",
+  "loadFailed": "Impossibile leggere i backup di questa cartella.",
+  "empty": {
+    "title": "Nessun backup contiene ancora questa cartella",
+    "description": "I backup che la contengono compariranno qui quando saranno creati."
+  },
+  "to": {
+    "label": "Nuova sottocartella (facoltativa)",
+    "hint": "Se lo lasci vuoto, il server la chiama {{name}}, o usa il prossimo nome libero del giorno."
+  },
+  "passphrase": {
+    "label": "Passphrase (facoltativa)",
+    "hint": "Solo per un backup creato con una propria passphrase. Il server apre da sé i suoi backup pianificati."
+  },
+  "submit": "Ripristina",
+  "working": {
+    "label": "Ripristino dei file",
+    "text": "Ripristino in corso. Il server estrae e verifica prima tutto il backup, quindi uno grande può richiedere minuti. Tieni aperta questa pagina."
+  },
+  "done": {
+    "toast": "File ripristinati in una nuova sottocartella",
+    "title": "I file sono tornati",
+    "description": "Sono in una nuova sottocartella di questa cartella, accanto a ciò che c'era.",
+    "path": "Sottocartella",
+    "files": "File",
+    "size": "Dimensione",
+    "links": "Collegamenti simbolici tralasciati: {{n}}.",
+    "linksWhy": "Un ripristino non scrive mai collegamenti. Ricrea quelli che ti servono.",
+    "linksNamed": "Indicati qui: {{n}}.",
+    "linksUnnamed": "Non è mostrato dove portano: la cartella è di un'altra persona.",
+    "linksList": "Collegamenti tralasciati e dove portano",
+    "entries": "Tralasciati perché questa cartella non li espone: {{n}}",
+    "open": "Apri la sottocartella"
+  },
+  "failed": {
+    "to": {
+      "what": "Non è una nuova sottocartella di questa cartella.",
+      "fix": "Non è stato scritto nulla. Indicane una dentro questa cartella, fuori da qualsiasi directory Git."
+    },
+    "exists": {
+      "what": "Quella sottocartella esiste già, oppure è in corso il ripristino di un'altra cartella.",
+      "fix": "Non è stato scritto nulla. Scegli un altro nome o riprova tra poco."
+    },
+    "busy": {
+      "what": "È in corso il ripristino di un'altra cartella.",
+      "fix": "Non è stato scritto nulla. Riprova quando sarà finito."
+    },
+    "gone": {
+      "what": "Quel backup non c'è più, o non contiene questa cartella.",
+      "fix": "Non è stato scritto nulla. Scegli un altro backup."
+    },
+    "passphrase": {
+      "what": "Il backup non si è aperto: la sua passphrase è un'altra, oppure è danneggiato.",
+      "fix": "Non è stato scritto nulla. Scrivi la passphrase con cui è stato creato o scegli un altro backup."
+    },
+    "copy": {
+      "what": "Il server non è riuscito a leggere il backup o a scrivere la copia.",
+      "fix": "Non è stato scritto nulla. Riprova o scegli un altro backup."
+    },
+    "none": {
+      "what": "Questo server non conserva backup da cui ripristinare.",
+      "fix": "Chiedi a un amministratore di questo server."
+    },
+    "unrecorded": {
+      "what": "Il server non è riuscito a registrare il ripristino o a leggere la cartella.",
+      "fix": "Non è stato scritto nulla. Riprova tra poco."
+    },
+    "room": {
+      "what": "Il server non ha spazio per la copia o per estrarre il backup.",
+      "fix": "Non è stato scritto nulla. Libera spazio sul server, poi riprova."
+    },
+    "unknown": {
+      "what": "La risposta del server non è arrivata, quindi non si sa se la copia sia stata fatta.",
+      "fix": "Cerca la nuova sottocartella prima di riprovare."
+    }
+  }
+}

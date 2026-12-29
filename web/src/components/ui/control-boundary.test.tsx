@@ -8,7 +8,7 @@
 // boundary. The hairline tokens (`border`, `border-strong`, the `*-line` set) are separators and
 // container edges only, where no control depends on them to be found.
 /// <reference types="node" />
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -62,12 +62,19 @@ function rawFormElements(): { where: string; tag: string }[] {
       else if (/\.tsx$/.test(n) && !/\.test\.tsx$/.test(n)) {
         const text = readFileSync(p, 'utf8')
         const lines = text.split('\n')
-        // `className={selectClass}` is judged by the file's own `const selectClass = '…'`.
+        // `className={selectClass}` is judged by the `const selectClass = '…'` of the file, or
+        // of the file of its folder it imports it from.
+        const beside = [...text.matchAll(/ from '\.\/([\w-]+)'/g)]
+          .map((m) => join(d, `${m[1]}.tsx`))
+          .filter((path) => existsSync(path))
+          .map((path) => readFileSync(path, 'utf8'))
         const classes = new Map(
-          [...text.matchAll(/^const (\w+) =\s*'([^']*)'/gm)].map((m) => [
-            m[1],
-            m[2],
-          ]),
+          [
+            ...beside.flatMap((source) => [
+              ...source.matchAll(/^export const (\w+) =\s*'([^']*)'/gm),
+            ]),
+            ...text.matchAll(/^(?:export )?const (\w+) =\s*'([^']*)'/gm),
+          ].map((m) => [m[1], m[2]]),
         )
         lines.forEach((line, i) => {
           if (!/<(input|select|textarea)\b/.test(line)) return

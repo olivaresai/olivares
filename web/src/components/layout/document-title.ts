@@ -3,7 +3,8 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE DOCUMENT TITLE: "<Page> · Olivares AI" on every route (WCAG 2.4.2), so a tab, a
-// history entry and a screen reader's page announcement name the page. The top bar names
+// history entry and a screen reader's page announcement name the page; between the two, what
+// an administrator called this server, where the edition lets them. The top bar names
 // the page's place instead (topBarLabel). A page is named by its registry label, except the
 // page a place of the left navigation opens for this person (the place you click is the
 // place you land on), which is named by the place; so is an address that is a place without
@@ -26,7 +27,6 @@ import {
   type ViewGate,
 } from '@/features/navigation/model'
 import { currentPlace, placeOpenedAt } from '@/features/navigation/places'
-import { frameFor } from './page-frames'
 
 let page = ''
 let attention = 0
@@ -123,17 +123,16 @@ export function pageLabel(
     : viewLabel(t, location.view.id)
 }
 
-/** The top bar's word: the place the page belongs to, whose heading names the page itself.
- * An address in no place (an area directory, a 404, a Business notice) has none: its
- * heading alone names it, so the same word never shows twice. Nor has a work page
- * (Sessions), which names itself in its list's heading. */
+/** The top bar's word: the place the page belongs to. An address in no place (an area
+ * directory, a 404, a Business notice) has none: its heading alone names it. */
 export function topBarLabel(t: TFunction, pathname: string): string {
-  const place = frameFor(pathname) === 'work' ? null : currentPlace(pathname)
+  const place = currentPlace(pathname)
   return place ? t(`nav:places.${place}`) : ''
 }
 
-/** Called once, by the root route, so every route (public, shell or 404) is named. */
-export function useDocumentTitle() {
+/** Called once, by the root route, so every route (public, shell or 404) is named. `server`
+ * is the title an administrator gave this server, if any. */
+export function useDocumentTitle(server?: string) {
   const { t, i18n } = useTranslation(['nav', 'auth', 'errors', 'common'])
   // A dictionary fetched or registered after the root rendered re-reads the title.
   const [, dictionaryAdded] = useReducer((n: number) => n + 1, 0)
@@ -153,7 +152,8 @@ export function useDocumentTitle() {
   const label = notFound
     ? notFoundLabel(t, pathname)
     : pageLabel(t, pathname, search, gate)
-  const brand = t('common:app.name')
-  const title = label ? `${label} · ${brand}` : brand
+  const title = [label, server, t('common:app.name')]
+    .filter(Boolean)
+    .join(' · ')
   useEffect(() => setPageTitle(title), [title])
 }

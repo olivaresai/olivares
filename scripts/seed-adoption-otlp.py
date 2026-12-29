@@ -122,9 +122,9 @@ def sobre_otlp(equipos, por_equipo, dias, prefijo, ancla_ns):
             rms.append({
                 "resource": {"attributes": [
                     {"key": "session.id", "value": {"stringValue": sid}},
-                    {"key": "organization.id", "value": {"stringValue": "acme"}},
+                    {"key": "organization.id", "value": {"stringValue": "larkspur-freight"}},
                     {"key": "team", "value": {"stringValue": equipo}},
-                    {"key": "project", "value": {"stringValue": "acme-platform"}},
+                    {"key": "project", "value": {"stringValue": "freight-platform"}},
                 ]},
                 "scopeMetrics": [{"scope": {"name": "com.anthropic.claude_code"}, "metrics": [
                     {"name": nombre, "sum": {
@@ -140,6 +140,41 @@ def sobre_otlp(equipos, por_equipo, dias, prefijo, ancla_ns):
                     for nombre, generate in METRICAS]}],
             })
     return {"resourceMetrics": rms}
+
+
+# Which subagents the session of each team delegates to: the Orchestration page draws them.
+DELEGATES = {
+    "platform": ("code-reviewer", "test-runner"),
+    "billing": ("code-reviewer", "schema-checker"),
+    "growth": ("copy-editor",),
+    "sre": ("log-reader", "test-runner"),
+    "data": ("schema-checker",),
+    "mobile": ("test-runner",),
+}
+
+
+def delegation_envelope(equipos, por_equipo, metrics):
+    """The logs OTLP/JSON of the same sessions: one Agent tool result per subagent that a session
+    delegated to, at the time of the session's metrics, so no session is added or moved."""
+    rls = []
+    for n, rm in enumerate(metrics["resourceMetrics"]):
+        equipo = equipos[n // por_equipo]
+        ts = rm["scopeMetrics"][0]["metrics"][0]["sum"]["dataPoints"][0]["timeUnixNano"]
+        delegates = DELEGATES[equipo]
+        rls.append({
+            "resource": rm["resource"],
+            "scopeLogs": [{"scope": {"name": "com.anthropic.claude_code"}, "logRecords": [
+                {"timeUnixNano": ts, "eventName": "claude_code.tool_result", "attributes": [
+                    {"key": "tool_name", "value": {"stringValue": "Agent"}},
+                    {"key": "tool_use_id", "value": {"stringValue": f"toolu_{equipo}_{n:02d}_{i}"}},
+                    {"key": "success", "value": {"stringValue": "true"}},
+                    {"key": "tool_input", "value": {"stringValue": json.dumps(
+                        {"subagent_type": delegate})}},
+                ]}
+                # A second session of a team delegates to its first subagent only.
+                for i, delegate in enumerate(delegates if n % por_equipo == 0 else delegates[:1])]}],
+        })
+    return {"resourceLogs": rls}
 
 
 def ancla_de(texto):
@@ -526,6 +561,9 @@ def main():
                     help="session.id prefix — STABLE between runs, which makes "
                          "the envelope identical between runs — idempotency depends on THIS, "
                          "rather than receiver deduplication, which is unavailable)")
+    ap.add_argument("--delegations", action="store_true",
+                    help="report only the subagents that the sessions of an earlier run with the same "
+                         "arguments delegated to, through the logs path of the same receiver, and exit")
     a = ap.parse_args()
     if a.token == "-":
         a.token = os.environ.get("OLIVARES_TOKEN", "")
@@ -540,6 +578,15 @@ def main():
 
     equipos = EQUIPOS[:max(1, min(a.equipos, len(EQUIPOS)))]
     expected = len(equipos) * a.por_equipo
+
+    if a.delegations:
+        metrics = sobre_otlp(equipos, a.por_equipo, a.dias, a.prefijo, ancla_de(a.ancla))
+        status_code, cuerpo = postear(re.sub(r"/v1/metrics$", "/v1/logs", a.otlp),
+                                      delegation_envelope(equipos, a.por_equipo, metrics))
+        if not (200 <= status_code < 300):
+            return salir(RC_RECHAZADO, f"the receiver rejected the delegations: HTTP {status_code} {cuerpo}")
+        di(f"seed-adoption-otlp: the subagents of {expected} sessions reported -> HTTP {status_code}")
+        return RC_LIMPIO
 
     antes = leer(a.base_url, "/v1/m/adoption/summary", a.token, a.tenant)
     telemetry_before = sesiones_de(antes)

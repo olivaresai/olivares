@@ -345,6 +345,13 @@ export interface EditionSlots {
   /** Settings (A9, Reports): the system administrator's switch for signing evidence
    * bundles. Settings offers its section only where the slot is filled. */
   readonly ReportSigning?: ComponentType<{ heading?: boolean }>
+  /** Settings: the look of the console for everyone (V16, Engineer; the organization's own
+   * brand, V17, Business). `names` are the names of its settings, as i18n keys, by which a
+   * search of Settings finds the section. Settings offers it only where the slot is filled. */
+  readonly consoleAppearance?: {
+    readonly Settings: ComponentType
+    readonly names: readonly string[]
+  }
   /** First hour: the preview, in the new-session form, of the skills the
    * session will get from its profile and folder, which is the skills catalog's
    * (Engineer). */

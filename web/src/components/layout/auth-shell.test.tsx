@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { renderIntel, screen, userEvent, within } from '@/test/intel'
-import { AuthSheet, AuthShell } from './auth-shell'
+import { AuthSheet, AuthShell, AuthTitle } from './auth-shell'
 
 // The server answers with a version. The signed-out footer must not print it: the
 // version belongs to Settings › About and the avatar menu only.
@@ -133,7 +135,7 @@ it('contains the lockup and the sheet in one primary landmark', () => {
 })
 
 describe('AuthSheet', () => {
-  it('is one sheet on the canvas, raised by its shadow and drawn with no outline', () => {
+  it('is one sheet on the canvas inside one line, with no shadow under it', () => {
     renderIntel(
       <AuthShell>
         <AuthSheet>
@@ -148,9 +150,9 @@ describe('AuthSheet', () => {
     expect(sheet).toHaveClass(
       'bg-canvas',
       'rounded-panel',
-      'shadow-[var(--shadow-raised)]',
+      'shadow-[var(--shadow-card)]',
     )
-    expect(sheet.className).not.toMatch(/(^|\s)border(-|\s|$)/)
+    expect(sheet.className).not.toMatch(/shadow-raised|(^|\s)border(-|\s|$)/)
   })
 
   it('is 400 px wide and centred, inside the 16 px gutter', () => {
@@ -176,5 +178,35 @@ describe('AuthSheet', () => {
       </AuthSheet>,
     )
     expect(screen.getByText('card').parentElement).toHaveClass('gap-6')
+  })
+})
+
+describe('AuthTitle', () => {
+  it('is the one heading style of the pages before the console', () => {
+    renderIntel(
+      <AuthSheet>
+        <AuthTitle>Sign in</AuthTitle>
+      </AuthSheet>,
+    )
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Sign in' }),
+    ).toHaveClass('font-display', 'text-[1.375rem]/7')
+    // Setup drew its title 4 px larger than Sign in did: no page writes its own h1 or card.
+    for (const page of [
+      'accept-invite',
+      'accept-pairing',
+      'choose-password',
+      'login',
+      'setup',
+      'setup-host',
+      'trust',
+    ]) {
+      const source = readFileSync(
+        resolve(__dirname, `../../app/pages/${page}.tsx`),
+        'utf8',
+      )
+      expect(source, page).toContain('<AuthTitle>')
+      expect(source, page).not.toMatch(/<h1\b|<Card\b/)
+    }
   })
 })

@@ -89,7 +89,7 @@ var serverDataEntries = []string{
 	// purpose and the names the server's authority does not permit (secure.TLSWorkFiles).
 	"communication-content-keyring.json", "communication-cursor-keyring.json", "tools.jobs", "tool-tmp.lock",
 	"*.dr-control.lock", ".gitignore", "session-cockpit", "dr-recovery.key", "erasure-tombstone.key",
-	"secret-store-next.key", "*.ca.uncovered",
+	"secret-store-next.key", "totp-seed-next.key", "erasure-tombstone-next.key", "erasure-tombstones-next.jsonl", "*.ca.uncovered",
 	// The exports an observation source reads (connectors/flux/README.md, the Argo CD source of the
 	// Business deployment): the operator writes them there for the engine, never a person's folder.
 	"exports",

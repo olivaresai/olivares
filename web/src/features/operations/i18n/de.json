@@ -15,6 +15,7 @@
     "attention": "Braucht Aufmerksamkeit: {{list}}.",
     "dataDirectory": {
       "apart": "Die Server dieser Installation nutzen kein gemeinsames Datenverzeichnis. Dateien, Anmeldungen der Werkzeuge und Schlüssel, die auf einem von ihnen gespeichert sind, fehlen auf den anderen.",
+      "silent": "Der Speicher mit dem Datenverzeichnis antwortet nicht. Sitzungen starten hier, sobald er wieder antwortet.",
       "inUse": "Ein anderer Server verwendet das Datenverzeichnis noch. Sitzungen starten hier, sobald er es freigibt.",
       "unlocked": "Dieser Server kann das Datenverzeichnis nicht sperren. Sitzungen starten hier, sobald er es kann. Die Ursache steht im Protokoll des Servers.",
       "guide": "So wird es gemeinsam genutzt"
@@ -160,6 +161,16 @@
     "requestsCaption": "Letzte 5 Minuten",
     "jobQueue": "Auftragswarteschlange",
     "jobQueueCaption": "Ereignisse, die auf ihre Verarbeitung warten"
+  },
+  "automaticUpdates": {
+    "title": "Automatische Aktualisierungen",
+    "answer": {
+      "yes": "Dieser Server installiert Releases von Olivares AI selbst.",
+      "no": "Dieser Server installiert Releases von Olivares AI nicht selbst.",
+      "unknown": "Es ist nicht bekannt, ob dieser Server Releases von Olivares AI selbst installiert."
+    },
+    "nextRun": "Nächster Lauf: {{time}}",
+    "command": "Auf dem Server ausführen"
   },
   "chartEmpty": {
     "title": "Noch nichts darzustellen",

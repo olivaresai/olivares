@@ -20,6 +20,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
@@ -252,17 +253,25 @@ const (
 
 // activationAuditRecord is one journaled audit event.
 type activationAuditRecord struct {
-	ID        string         `json:"id"`
-	At        string         `json:"at"`
-	Actor     string         `json:"actor"`
-	ActorKind string         `json:"actor_kind"`
-	Action    string         `json:"action"`
-	Meta      map[string]any `json:"meta,omitempty"`
+	ID         string         `json:"id"`
+	At         string         `json:"at"`
+	Actor      string         `json:"actor"`
+	ActorKind  string         `json:"actor_kind"`
+	Action     string         `json:"action"`
+	TargetKind model.Kind     `json:"target_kind,omitempty"`
+	Meta       map[string]any `json:"meta,omitempty"`
 }
 
 // recordActivationAudit journals one audit record of an activation change a command made with
 // no engine, under the activation lease. The caller must not hold the lease.
 func recordActivationAudit(dataDir, actor, action string, meta map[string]any, now time.Time) error {
+	return recordActivationAuditEntry(dataDir, activationAuditRecord{
+		At: now.UTC().Format(time.RFC3339), Actor: actor, ActorKind: model.ActorUser, Action: action, Meta: meta,
+	})
+}
+
+// recordActivationAuditEntry journals rec under the activation lease.
+func recordActivationAuditEntry(dataDir string, rec activationAuditRecord) error {
 	owner, err := dataowner.For(dataDir, "olivares …")
 	if err != nil {
 		return err
@@ -272,9 +281,7 @@ func recordActivationAudit(dataDir, actor, action string, meta map[string]any, n
 		return err
 	}
 	defer func() { _ = lease.Close() }()
-	return appendActivationAuditLocked(dataDir, owner, activationAuditRecord{
-		At: now.UTC().Format(time.RFC3339), Actor: actor, ActorKind: model.ActorUser, Action: action, Meta: meta,
-	})
+	return appendActivationAuditLocked(dataDir, owner, rec)
 }
 
 // appendActivationAuditLocked adds rec to the journal, under the lease the caller holds. The
@@ -303,68 +310,87 @@ func appendActivationAuditLocked(dataDir string, owner *dataowner.Owner, rec act
 	return writeAtomicOwned(path, append(append(prev, line...), '\n'), 0o600, owner)
 }
 
+var drainActivationAuditMu sync.Mutex
+
 // drainActivationAuditJournal appends the journaled audit records to the audit ledger, before
-// the engine serves. The journal is taken under the lease (renamed aside), so a command that
-// journals meanwhile starts a new one; a journal taken by a start that stopped before it was
-// appended is appended first. A ledger that refuses keeps the taken journal for the next start.
+// the engine serves or once a server leads. The journal is taken under the lease (renamed aside),
+// so a command or standby that journals meanwhile starts a new one; a journal taken by a start
+// that stopped before it was appended is appended first. A standby touches nothing, and a ledger
+// that refuses keeps the taken journal for the next leader.
 func drainActivationAuditJournal(ctx context.Context, st store.Store, dataDir string, log *slog.Logger) {
 	if st == nil || dataDir == "" {
 		return
 	}
+	if l := st.Leader(); l != nil && !l.Active() {
+		return
+	}
+	drainActivationAuditMu.Lock()
+	defer drainActivationAuditMu.Unlock()
 	journal := filepath.Join(dataDir, activationAuditJournalFile)
 	draining := filepath.Join(dataDir, activationAuditDrainingFile)
-	_, jerr := os.Stat(journal)
-	_, derr := os.Stat(draining)
-	if errors.Is(jerr, fs.ErrNotExist) && errors.Is(derr, fs.ErrNotExist) {
-		return
-	}
-	if errors.Is(derr, fs.ErrNotExist) {
-		lease, err := lockActivationManifest(dataDir, nil)
-		if err != nil {
-			log.Warn("activation: the audit records of offline activation changes wait for the next start", "err", err)
+	for range 2 {
+		if l := st.Leader(); l != nil && !l.Active() {
 			return
 		}
-		err = os.Rename(journal, draining)
-		_ = lease.Close()
-		if err != nil {
-			log.Warn("activation: the audit records of offline activation changes wait for the next start", "err", err)
+		_, jerr := os.Stat(journal)
+		_, derr := os.Stat(draining)
+		if errors.Is(jerr, fs.ErrNotExist) && errors.Is(derr, fs.ErrNotExist) {
 			return
 		}
-	}
-	recs, err := readActivationAuditJournal(draining)
-	if err != nil {
-		log.Error("activation: the journal of offline activation changes cannot be read; it is kept", "path", draining, "err", err)
-		return
-	}
-	actx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	err = st.Mutate(actx, model.SystemTenantID, func(sc store.Scope) error {
-		for _, rec := range recs {
-			meta := map[string]any{}
-			for k, v := range rec.Meta {
-				meta[k] = v
+		if errors.Is(derr, fs.ErrNotExist) {
+			lease, err := lockActivationManifest(dataDir, nil)
+			if err != nil {
+				log.Warn("activation: the audit records of offline activation changes wait for the next start", "err", err)
+				return
 			}
-			meta["recorded_at"] = rec.At
-			meta["journal_id"] = rec.ID
-			if _, err := sc.Audit().Append(actx, model.AuditDraft{
-				Actor: rec.Actor, ActorKind: rec.ActorKind, Action: rec.Action, Meta: meta,
-			}); err != nil {
-				return err
+			err = os.Rename(journal, draining)
+			_ = lease.Close()
+			if errors.Is(err, fs.ErrNotExist) {
+				return
+			}
+			if err != nil {
+				log.Warn("activation: the audit records of offline activation changes wait for the next start", "err", err)
+				return
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		log.Error("activation: the audit records of offline activation changes could not be appended; they are kept for the next start", "err", err)
-		return
+		recs, err := readActivationAuditJournal(draining)
+		if err != nil {
+			log.Error("activation: the journal of offline activation changes cannot be read; it is kept", "path", draining, "err", err)
+			return
+		}
+		actx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err = st.Mutate(actx, model.SystemTenantID, func(sc store.Scope) error {
+			for _, rec := range recs {
+				meta := map[string]any{}
+				for k, v := range rec.Meta {
+					meta[k] = v
+				}
+				meta["recorded_at"] = rec.At
+				meta["journal_id"] = rec.ID
+				if _, err := sc.Audit().Append(actx, model.AuditDraft{
+					Actor: rec.Actor, ActorKind: rec.ActorKind, Action: rec.Action, TargetKind: rec.TargetKind, Meta: meta,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		cancel()
+		if errors.Is(err, store.ErrNotLeader) {
+			return
+		}
+		if err != nil {
+			log.Error("activation: the audit records of offline activation changes could not be appended; they are kept for the next start", "err", err)
+			return
+		}
+		if err := os.Remove(draining); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Warn("activation: appended the offline activation changes to the audit log, but could not remove their journal", "path", draining, "err", err)
+			return
+		}
+		if len(recs) > 0 {
+			log.Info("activation: appended the audit records of offline activation changes", "records", len(recs))
+		}
 	}
-	if err := os.Remove(draining); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Warn("activation: appended the offline activation changes to the audit log, but could not remove their journal", "path", draining, "err", err)
-	}
-	if len(recs) > 0 {
-		log.Info("activation: appended the audit records of offline activation changes", "records", len(recs))
-	}
-	// A journal written while this one was appended waits for the next start.
 }
 
 func readActivationAuditJournal(path string) ([]activationAuditRecord, error) {

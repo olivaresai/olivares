@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 func TestSafeTarNameCoverage(t *testing.T) {
@@ -287,8 +289,28 @@ func TestExtractBinaryToAndOpenBundle(t *testing.T) {
 		badTar := buildUpgradeTestTar(t, []upgradeTestTarEntry{
 			{name: `..\escape.txt`, body: "bad"},
 		}, false)
-		if err := untarToDir(bytes.NewReader(badTar), t.TempDir()); err == nil {
+		if err := untarToDir(bytes.NewReader(badTar), t.TempDir(), airgap.ArchiveOptions{MaxTotalBytes: 1 << 20, MaxEntries: 10}); err == nil {
 			t.Fatal("expected untarToDir to reject backslash member")
+		}
+	})
+
+	t.Run("untarToDir stops at its limits", func(t *testing.T) {
+		three := buildUpgradeTestTar(t, []upgradeTestTarEntry{
+			{name: "a", body: "1234"}, {name: "b", body: "1234"}, {name: "c", body: "1234"},
+		}, false)
+		for limits, fits := range map[airgap.ArchiveOptions]bool{
+			{MaxTotalBytes: 12, MaxEntries: 3}: true,
+			{MaxTotalBytes: 11, MaxEntries: 3}: false,
+			{MaxTotalBytes: 12, MaxEntries: 2}: false,
+		} {
+			dir := t.TempDir()
+			err := untarToDir(bytes.NewReader(three), dir, limits)
+			if (err == nil) != fits {
+				t.Errorf("12 bytes in 3 files with %+v: %v", limits, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "c")); (err == nil) != fits {
+				t.Errorf("the last file with %+v: %v", limits, err)
+			}
 		}
 	})
 }

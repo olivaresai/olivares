@@ -67,3 +67,19 @@ func ResetSealerKey(ctx context.Context, st store.Store, actor Principal, purpos
 	}
 	return removed, nil
 }
+
+// SealerKeyRotateRequestedAction is the record's action for a rotation asked for whose files are
+// not in the store: it is written before they change, and SealerKeyRotateAction after.
+const SealerKeyRotateRequestedAction = "keys.sealer.rotate.requested"
+
+// RecordSealerKeyRotation writes one entry in the record about the rotation of the key of purpose
+// ("erasure"), which is not in the store, with the actor and the caller's meta (never key material).
+func RecordSealerKeyRotation(ctx context.Context, st store.Store, actor Principal, action, purpose string, meta map[string]any) error {
+	return st.AuthMutate(ctx, func(as store.AuthScope) error {
+		entry := map[string]any{"key": purpose}
+		for k, v := range meta {
+			entry[k] = v
+		}
+		return metaAudit(ctx, as, actor, action, sealerKeyKind, "", entry)
+	})
+}

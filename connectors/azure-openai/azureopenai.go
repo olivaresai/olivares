@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/content"
 	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/sdk"
@@ -186,9 +187,15 @@ func (s *Source) postURL(ctx context.Context, fullURL string, body, out any) (in
 
 // authorize attaches the Bearer access token. With no token source it is a no-op (offline
 // Gather never reaches here).
+//
+// The token goes to the configured endpoint, or to Azure Resource Manager itself, whose
+// nextLinks an endpoint in front of it may pass on.
 func (s *Source) authorize(ctx context.Context, req *http.Request) error {
 	if s.cfg.tokens == nil {
 		return nil
+	}
+	if err := content.CredentialOrigin(req.URL.String(), s.cfg.managementEndpoint, defaultManagementEndpoint); err != nil {
+		return err
 	}
 	tok, err := s.cfg.tokens.token(ctx)
 	if err != nil {

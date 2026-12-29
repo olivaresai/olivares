@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE LEDGER'S ENTRIES, AS SENTENCES. (Every entry is a table instead: time, actor,
-// action, resource, decision, rule, entry.) "Session started by Marc Vidal", grouped by the
+// THE LEDGER'S ENTRIES, ONE LINE EACH: who, what, on what, when, and the first six digits of
+// the hash the next entry carries ("Marc Vidal · Session started · 5 min ago · 3f2a11"). On a
+// phone what happened takes the first line and the rest the second. (Every entry is a table
+// instead: time, actor, action, resource, decision, rule, entry.) Grouped by the
 // session they belong to (the entries on its `sessions.run` and the tool calls the session
 // itself made, together) with the entries of no session in
 // their own group, and the requests that still need a person first, under their own
 // heading, marked by their "Needs you" label, never by a coloured edge. Selection is
 // the tone step.
 //
-// Every value under a sentence (who acted, what it acted on) is a button that adds itself to the
+// Every value beside what happened (who acted, what it acted on) is a button that adds itself to the
 // query, so a person narrows the ledger by pointing at it.
 import { Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -208,25 +210,33 @@ export function LedgerEntries({
                   key={e.id}
                   data-seq={e.seq}
                   className={cn(
-                    'flex flex-col gap-0.5 rounded-ctl px-3 py-2',
+                    'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-ctl px-3 py-1.5',
                     selected ? 'bg-active' : 'hover:bg-hover',
                     fresh.has(e.id) && 'feed-enter',
                   )}
                 >
+                  <span className="flex w-36 shrink-0 text-caption text-text-2 max-sm:order-last max-sm:w-auto">
+                    {e.actor
+                      ? add(person, { actor: e.actor }, e.actor)
+                      : names.who(e)}
+                  </span>
                   <button
                     type="button"
                     data-slot="entry"
+                    // Who did it stands beside it on the line; heard alone, it says both.
+                    aria-label={names.sentence(e)}
                     aria-current={selected || undefined}
                     onClick={() => onSelect(e)}
-                    className="rounded-sm text-left text-body font-medium text-text outline-none focus-ring"
+                    className="min-h-6 min-w-[min(100%,12rem)] flex-1 rounded-sm text-left text-body font-medium text-text outline-none focus-ring"
                   >
-                    {names.sentence(e)}
+                    {names.what(e)}
                   </button>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-text-2">
-                    <span className="whitespace-nowrap tabular-nums">
-                      <RelTimeLabel ts={e.occurred_at} />
+                  {flagged ? (
+                    <span className="text-caption font-medium text-text">
+                      {t('ledger.needsYou')}
                     </span>
-                    {e.actor ? add(person, { actor: e.actor }, e.actor) : null}
+                  ) : null}
+                  <span className="flex flex-wrap items-center gap-x-3 text-caption text-text-2 max-sm:order-last">
                     {target && e.target_kind && e.target_id
                       ? add(
                           `target:${target}`,
@@ -237,20 +247,19 @@ export function LedgerEntries({
                           `${e.target_kind}: ${e.target_id}`,
                         )
                       : null}
+                    <span className="whitespace-nowrap tabular-nums">
+                      <RelTimeLabel ts={e.occurred_at} />
+                    </span>
                     <span className="font-mono text-mono-s" title={e.hash}>
                       {e.hash.slice(0, 6)}
                     </span>
-                    {flagged ? (
-                      <span className="font-medium text-text">
-                        {t('ledger.needsYou')}
-                      </span>
-                    ) : e.sig ? (
+                    {e.sig ? (
                       <span className="inline-flex items-center gap-1">
                         <Check aria-hidden className="size-3" />
                         {t('ledger.signed')}
                       </span>
                     ) : null}
-                  </div>
+                  </span>
                 </li>
               )
             })}

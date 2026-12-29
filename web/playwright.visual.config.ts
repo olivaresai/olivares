@@ -25,7 +25,7 @@ export default defineConfig({
   // stops its Vite server. A step killed from outside does neither, and the server left behind stops
   // the next suite («Found another Vite dev process»).
   maxFailures: process.env.CI ? 10 : 0,
-  globalTimeout: process.env.CI ? 50 * 60_000 : 0,
+  globalTimeout: process.env.CI ? 75 * 60_000 : 0,
   // The visual suite runs against `vite dev` and asserts rendered layout and
   // geometry rather than latency; on a loaded runner, first-visit lazy chunk
   // compilation can exceed Playwright's 5 s default.

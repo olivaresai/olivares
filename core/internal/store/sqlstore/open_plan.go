@@ -29,6 +29,7 @@ type storePreparation struct {
 	dia                  dialect.Dialect
 	clock                model.Clock
 	localFence           *restorePublicationFence
+	releaseSetup         func() // lockSQLiteSetup, when no boot admission holds it
 	db, ownerDB, adminDB *sql.DB
 	sqliteFile           string
 	adminOpened          bool
@@ -116,6 +117,9 @@ func (b *storePreparation) closeBootResources() {
 	}
 	if b.localFence != nil {
 		b.localFence.release()
+	}
+	if b.releaseSetup != nil {
+		b.releaseSetup()
 	}
 }
 

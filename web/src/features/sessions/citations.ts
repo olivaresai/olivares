@@ -6,6 +6,7 @@
 // `[assistant-quote-N]` markers + `<assistant_citations>` JSON on send, and rendered back
 // into inline chips in sent operator bubbles and queued rows.
 import { CITATIONS_PREFIX, subscribeSessionDrafts } from '@/lib/session-drafts'
+import { DOCUMENT } from './sent-turns'
 
 const DRAFT_PREFIX = 'olivares.draft.v1.'
 const CONTEXT_CHARS = 48
@@ -39,7 +40,7 @@ export type CitedSegment =
 
 export interface ParsedCitedMessage {
   hasCitations: boolean
-  /** Message text with the trailing `<assistant_citations>` JSON block removed. */
+  /** Message text with the `<assistant_citations>` JSON block removed. */
   body: string
   /** All parsed citation entries in declaration order. */
   citations: SerializedCitationEntry[]
@@ -51,8 +52,10 @@ export interface ParsedCitedMessage {
   rawBlock: string
 }
 
-const CITATIONS_BLOCK_RE =
-  /(?:\r?\n\r?\n|\r?\n)?<assistant_citations>\s*([\s\S]*?)\s*<\/assistant_citations>\s*$/
+/** The block ends the message, or stands before the documents the server writes after it. */
+const CITATIONS_BLOCK_RE = new RegExp(
+  String.raw`(?:\r?\n\r?\n|\r?\n)?<assistant_citations>\s*([\s\S]*?)\s*</assistant_citations>\s*(?=$|${DOCUMENT.source})`,
+)
 const MARKER_TOKEN_RE = /\[(assistant-quote-\d+)\]/g
 const LEADING_MARKERS_LINE_RE =
   /^(\[assistant-quote-\d+\](?:[ \t]+\[assistant-quote-\d+\])*)[ \t]*(?:\r?\n\r?\n|\r?\n|$)/
@@ -209,8 +212,9 @@ export function parseAssistantCitations(raw: string): ParsedCitedMessage {
     }
   }
   const byId = new Map(parsed.map((entry) => [entry.id, entry]))
-  const body = raw.slice(0, match.index)
   const rawBlock = match[0]
+  const body =
+    raw.slice(0, match.index) + raw.slice(match.index + rawBlock.length)
 
   // Check if the body starts with a dedicated row of leading citation markers.
   const leadingCitations: SerializedCitationEntry[] = []

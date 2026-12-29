@@ -13,8 +13,8 @@
 // SPF is a DNS/envelope concern the operator configures at their domain (this connector
 // cannot set DNS); DKIM is what this connector contributes to alignment, and it says so
 // honestly. The SMTP credential and the DKIM private key are declared Secret, held in
-// memory only, and never logged. It imports only the SDK and the standard library
-// (net/smtp), never the engine.
+// memory only, and never logged. It imports the SDK, the standard library (net/smtp) and
+// the connectors' key guard, never the engine.
 package email
 
 import (
@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/keyguard"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -146,6 +147,9 @@ func (o *Output) Open(_ context.Context, cfg sdk.Config) error {
 	o.port = cfg.GetInt(cfgSMTPPort, defaultSMTPPort)
 	o.username = cfg.Get(cfgSMTPUsername)
 	o.password = cfg.Get(cfgSMTPPassword)
+	if keyguard.IsPrivateKey(o.password) {
+		return fmt.Errorf("email: %s: %w", cfgSMTPPassword, keyguard.ErrPrivateKey)
+	}
 	o.fromAddr = strings.TrimSpace(cfg.Get(cfgFrom))
 	if o.fromAddr == "" {
 		return fmt.Errorf("email: %s is required", cfgFrom)

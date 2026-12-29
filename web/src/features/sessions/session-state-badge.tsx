@@ -6,6 +6,7 @@ import type { RunDTO } from '@/lib/api/sessions/types'
 import { CcStateBadge } from './cc-state-badge'
 import type { LiveDTO } from './types'
 import { sessionDisplayState } from './session-display-state'
+import { SessionStatusChip } from './session-status'
 
 /**
  * ONE STATE PER SESSION. A launched session's state is its run's; the observed state is
@@ -23,6 +24,9 @@ export function SessionStateBadge({
   className?: string
 }) {
   const display = sessionDisplayState({ runs: run ? [run] : [], live })
+  // The engine calls a run that sleeps stopped, which reads as cancelled.
+  if (display.status === 'asleep')
+    return <SessionStatusChip status="asleep" className={className} />
   if (display.runState && run)
     return <RunStateBadge run={run} className={className} />
   if (display.observedState)

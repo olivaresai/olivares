@@ -761,6 +761,31 @@ describe('what a module change does now, as the engine answers it', () => {
     ).toBeNull()
   })
 
+  it('Turn on that runs at once says so, although a module changed before still waits', async () => {
+    const answer = structuredClone(catalog)
+    for (const module of answer.modules)
+      if (module.name === 'inventory') {
+        module.selected = true
+        module.running = true
+      }
+    vi.spyOn(modulesApi, 'select').mockResolvedValue({
+      ...answer,
+      restart_required: true,
+    })
+    const user = userEvent.setup()
+    renderIntel(<TurnOnModule module="inventory" />)
+    await user.click(screen.getByRole('button', { name: 'Turn on Inventory' }))
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Applied. No session was stopped.',
+        undefined,
+      ),
+    )
+    expect(
+      screen.queryByText(/applies the next time the engine starts/),
+    ).toBeNull()
+  })
+
   it('Turn on that could not be followed now: says so in place of the button', async () => {
     vi.spyOn(modulesApi, 'select').mockRejectedValue(savedForNextStart)
     const user = userEvent.setup()
@@ -867,19 +892,49 @@ describe('says before a change whether it applies now or at the next start (appl
     expect(within(costRow).queryByText('Applies now')).toBeNull()
   })
 
-  it('a save that also changes a module applied at the next start waits as a whole: every pending row says so', async () => {
+  it('a module applied at the next start holds back no other: each pending row says its own', async () => {
     const user = userEvent.setup()
     renderIntel(<ModulesSettings />)
     const cost = await screen.findByRole('switch', { name: 'Cost' })
     await user.click(cost)
+    const eventing = screen.getByRole('switch', { name: 'Eventing' })
+    await user.click(eventing)
     expect(
       within(cost.closest('li')!).getByText('Applies now'),
     ).toBeInTheDocument()
-    await user.click(screen.getByRole('switch', { name: 'Eventing' }))
     expect(
-      within(cost.closest('li')!).getByText('Applies at the next start'),
+      within(eventing.closest('li')!).getByText('Applies at the next start'),
     ).toBeInTheDocument()
-    expect(within(cost.closest('li')!).queryByText('Applies now')).toBeNull()
+  })
+
+  it('a save applied in part says so, and each row says whether it runs or needs the restart', async () => {
+    vi.spyOn(modulesApi, 'select').mockResolvedValue({
+      ...structuredClone(live),
+      modules: [
+        { name: 'finops', selected: true, running: true, applies_live: true },
+        {
+          name: 'eventing',
+          selected: false,
+          running: true,
+          applies_live: false,
+        },
+      ],
+      restart_required: true,
+    })
+    const user = userEvent.setup()
+    renderIntel(<ModulesSettings />)
+    await user.click(await screen.findByRole('switch', { name: 'Cost' }))
+    await user.click(screen.getByRole('switch', { name: 'Eventing' }))
+    await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }))
+    const said =
+      'Applied. What is marked “Needs restart” applies the next time the engine starts; no running session was stopped.'
+    expect(await screen.findByText(said)).toBeVisible()
+    expect(toast.success).toHaveBeenCalledWith(said, undefined)
+    const row = (name: string) =>
+      screen.getByRole('switch', { name }).closest('li')!
+    expect(row('Cost')).toHaveAttribute('data-state', 'on')
+    expect(row('Eventing')).toHaveAttribute('data-state', 'needsRestart')
+    expect(within(row('Eventing')).getByText('Needs restart')).toBeVisible()
   })
 
   it('an engine that does not say when a change applies: the row says nothing about it', async () => {

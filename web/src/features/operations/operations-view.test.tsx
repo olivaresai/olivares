@@ -300,6 +300,34 @@ describe('Operations: the components', () => {
     }
   })
 
+  it('tells storage that does not answer from a data directory another server still uses', async () => {
+    state.perms = new Set(['health:read'])
+    // The engine gives both the same state; only its reason differs.
+    const inUse = /Another server still uses the data directory/
+    const silent = /The storage that holds the data directory does not answer/
+    for (const [reason, says, not] of [
+      [
+        'the storage of the data directory does not answer; no session starts here until it does',
+        silent,
+        inUse,
+      ],
+      [
+        'another server still uses the data directory; no session starts here until it gives it back',
+        inUse,
+        silent,
+      ],
+    ] as const) {
+      statusMock.mockResolvedValue({
+        ...statusOf({ api: 'operational' }),
+        components: [{ name: 'data_directory', status: 'degraded', reason }],
+      })
+      const { unmount } = renderIntel(<OperationsView />)
+      expect(await screen.findByText(says)).toBeVisible()
+      expect(screen.queryByText(not)).toBeNull()
+      unmount()
+    }
+  })
+
   it('names a component in a state this build cannot name, rather than calling it fine', async () => {
     state.perms = new Set(['health:read'])
     statusMock.mockResolvedValue(

@@ -22,7 +22,7 @@ posture de sécurité :
   effectue la capture noyau, déployé comme service durci distinct détenant
   `CAP_BPF` + `CAP_PERFMON`. Le connecteur est un **consommateur en lecture
   seule, sans aucune capacité**, de l'export d'événements JSON de Tetragon (un
-  fichier/FIFO partagé, mode `0600`, ou stdin).
+  fichier partagé, une FIFO ou stdin).
 - **Elle est aveugle aux corps TLS et aux charges utiles.** Elle observe des
   relations d'accès — jamais le contenu.
 
@@ -62,7 +62,55 @@ un hôte unique, `connectors/ebpf/deploy/docker-compose.yaml` est la même
 séparation sans Kubernetes. L'architecture complète et les notes de durcissement
 sont dans `connectors/ebpf/deploy/README.md`.
 
+Tetragon crée son journal avec le mode `0600`, et les deux exemples exécutent le connecteur
+avec un autre utilisateur. Ajoutez `--export-file-perm=640` aux options de Tetragon. Sous
+Kubernetes, mettez `fsGroup: 65532` dans le `securityContext` du pod. Avec Compose, donnez au
+dossier du volume le groupe 65532 et le mode `2750`, pour que le journal reçoive aussi ce
+groupe.
+
+### Sur un hôte avec le paquet d'Olivares AI
+
+Là, le serveur lit lui-même le journal, avec l'utilisateur `olivares`. Donnez au journal son
+propre dossier. N'utilisez pas `/run/olivares` (le même dossier que `/var/run/olivares`) :
+systemd le supprime à chaque arrêt du serveur. N'utilisez pas non plus `/var/lib/olivares` :
+seul le serveur doit y ouvrir des fichiers.
+
+```bash
+sudo install -d -o root -g olivares -m 2750 /srv/tetragon-export
+sudo install -d /etc/tetragon/tetragon.conf.d
+echo /srv/tetragon-export/tetragon.log | sudo tee /etc/tetragon/tetragon.conf.d/export-filename
+echo 640 | sudo tee /etc/tetragon/tetragon.conf.d/export-file-perm
+```
+
+Copiez les deux TracingPolicies de `connectors/ebpf/deploy/` dans
+`/etc/tetragon/tetragon.tp.d/`.
+
+Si SELinux est en mode « enforcing », donnez au dossier une étiquette que le serveur peut
+lire. `semanage` se trouve dans le paquet `policycoreutils-python-utils`.
+
+```bash
+sudo stat -c %C /srv/tetragon-export | awk -F: '$3 !~ /^((cephfs|cifs|default|fusefs|mnt|nfs|tmp|unlabeled|user_home|user_tmp|usr|var)_t|olivares_(tool_home|var_lib|workspace)_t)$/ {print; n=1} END {exit (n || !NR)}' && sudo semanage fcontext -a -t olivares_var_lib_t '/srv/tetragon-export(/.*)?' && sudo restorecon -RF /srv/tetragon-export
+```
+
+Si la commande affiche une étiquette, le dossier appartient à un autre service ou au système
+et rien ne change : utilisez un autre dossier.
+
+Redémarrez Tetragon et attendez son journal : Tetragon le crée au premier événement, pas à son
+démarrage. Vérifiez que l'utilisateur `olivares` peut le lire, puis redémarrez le serveur.
+
+```bash
+sudo systemctl restart tetragon
+until sudo test -s /srv/tetragon-export/tetragon.log; do sleep 1; done
+sudo -u olivares head -n 1 /srv/tetragon-export/tetragon.log && sudo systemctl restart olivares
+```
+
+Cela vérifie les droits du fichier, pas SELinux : `head` ne s'exécute pas dans le domaine du
+serveur.
+
 ## 2. Déclarer la source
+
+Voici le chemin sur un hôte avec le paquet. Pour les exemples Kubernetes et Compose, écrivez
+`/var/run/olivares/tetragon.log` à la place.
 
 ```json
 {
@@ -71,7 +119,7 @@ sont dans `connectors/ebpf/deploy/README.md`.
     "kind": "ebpf",
     "tenant": "<tenant-id>",
     "config": {
-      "events_path": "/var/run/olivares/tetragon.log",
+      "events_path": "/srv/tetragon-export/tetragon.log",
       "detect_evasion": "true"
     }
   }]
@@ -95,12 +143,12 @@ fichiers et connexions réseau) et `ProcessExit` (état du détecteur) ;
 
 Les arêtes du noyau rejoignent la carte d'accès (Olivares AI Engineer) attribuées à des identités
 d'exécution, toujours marquées `approximate`. La sortie du détecteur atterrit
-dans **Security** sous forme de constats — une session qui cesse d'émettre alors
+dans **Sécurité** sous forme de constats — une session qui cesse d'émettre alors
 que le noyau voit encore de l'activité est exactement le cas pour lequel cette
 source existe :
 
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="La vue Security listant les constats issus des sources détectives du parc." />
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="La vue Security listant les constats issus des sources détectives du parc." />
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="Sécurité : ce qui limite chaque session, les arrêts actifs et les contrôles pendant que les agents travaillent." />
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="Sécurité : ce qui limite chaque session, les arrêts actifs et les contrôles pendant que les agents travaillent." />
 
 ## Limites
 

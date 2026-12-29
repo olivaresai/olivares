@@ -30,11 +30,14 @@ const StepUpPanel = lazy(() =>
 
 export function StepUpRequiredState({
   action,
+  factor,
   onElevated,
   className,
 }: {
   /** The gated read, named in the step-up's words (identity:assurance.actions.*). */
   action: StepUpAct | (string & {})
+  /** The factor the refusal itself names, when it names one (StepUpPanel). */
+  factor?: 'totp' | 'passkey'
   /** Re-run the refused read once the backend has elevated the session. */
   onElevated?: () => void
   className?: string
@@ -63,6 +66,7 @@ export function StepUpRequiredState({
           // the level that counted was below AAL3.
           currentAal={1}
           action={action}
+          factor={factor}
           allowEnrollment
           className={className}
           onElevated={onElevated}

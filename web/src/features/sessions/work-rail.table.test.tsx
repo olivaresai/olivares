@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { useEffect } from 'react'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { usePreferencesStore } from '@/stores/preferences'
@@ -12,10 +14,9 @@ import { WorkRail } from './work-rail'
 import './i18n'
 import '@/features/agentops/i18n'
 
-// The Sessions page on a wide screen is ONE TABLE (the console concept, 4.1): a header
-// with Session, Tool, Folder, State, Duration, Cost and Activity, and on each row the
-// title with one line of what the session is doing now, the tool, the folder as a tag,
-// the state word, how long it has run, what it cost and when it last did something.
+// The Sessions page on a wide screen has the Cockpit's row under one header: the tool's mark
+// with the name, and under it the tool and model; what the session is doing now; its folder;
+// what it cost; the state word; and when it last did something with how long it ran.
 // Beside a thread, or on a narrow screen, the list keeps its two-line rows.
 
 const MINUTE = 60_000
@@ -91,25 +92,17 @@ beforeEach(() =>
 )
 
 describe('WorkRail as the Sessions table', () => {
-  it('heads its columns Session, Tool, Folder, State, Duration, Cost and Activity', () => {
+  it('heads its columns Session, Doing now, Folder, Cost, State and Activity', () => {
     renderTable()
     const header = screen.getByTestId('rail-table-header')
     expect(
       within(header)
         .getAllByTestId('rail-column')
         .map((h) => h.textContent),
-    ).toEqual([
-      'Session',
-      'Tool',
-      'Folder',
-      'State',
-      'Duration',
-      'Cost',
-      'Activity',
-    ])
+    ).toEqual(['Session', 'Doing now', 'Folder', 'Cost', 'State', 'Activity'])
   })
 
-  it('puts what the session is doing now under its title, and the folder in its own column', () => {
+  it('says what the session is doing now and its folder, each in its own column', () => {
     renderTable()
     const r = rowOf(/Refactor cart totals/)
     expect(within(r).getByTestId('rail-row-now')).toHaveTextContent(
@@ -152,14 +145,14 @@ describe('WorkRail as the Sessions table', () => {
     ).not.toBeEmptyDOMElement()
   })
 
-  it('says the tool by its mark and its name in the Tool cell, and the model under it', () => {
+  it('draws the tool’s mark once, and under the name says the tool and then the model', () => {
     renderTable()
     for (const row of [/Refactor cart totals/, /Nightly dependency audit/]) {
       const cell = within(rowOf(row)).getByTestId('rail-cell-tool')
+      expect(within(rowOf(row)).getAllByTestId('tool-mark')).toHaveLength(1)
       const tool = within(cell).getByTestId('session-identity-tool')
-      // The tool's own name, never the model's (the column is Tool) nor its driver key.
+      // The tool's own name, never the model's nor its driver key.
       expect(tool.textContent).toMatch(/^(Claude Code|Codex|OpenCode)$/)
-      expect(cell.querySelector('[data-testid="tool-mark"]')).not.toBeNull()
       const model = within(cell).queryByTestId('session-identity-model')
       if (model) expect(model.textContent).not.toBe(tool.textContent)
     }
@@ -262,6 +255,150 @@ describe('WorkRail as the Sessions table', () => {
       'My files',
     )
     expect(r.textContent).not.toContain(ACCOUNT)
+  })
+
+  // What the agent wrote of its own work, sent by the engine beside the run's fields. The row's
+  // reads of the session's record have their own test (row-facts.test.tsx).
+  const reporting = (over: object) =>
+    launched({
+      state: 'running',
+      process_state: 'running',
+      reads_conversation: false,
+      acts_for: { kind: 'user', user_id: 'u-me' },
+      ...over,
+    } as Partial<RunDTO>)
+  const drawReporting = (session: UnifiedSession, viewerId: string) =>
+    render(
+      <WorkRail
+        layout="table"
+        sessions={[session]}
+        viewerId={viewerId}
+        selected={null}
+        onOpen={() => {}}
+        pinned={new Set()}
+        onTogglePin={null}
+      />,
+    )
+
+  const said = { status_line: 'Writing the migration', phase: 'editing' }
+
+  it('says the line the agent wrote, else its phase', () => {
+    const own = drawReporting(reporting(said), 'u-me')
+    expect(screen.getByTestId('rail-row-now')).toHaveTextContent(
+      'Writing the migration',
+    )
+    own.unmount()
+    drawReporting(reporting({ phase: 'editing' }), 'u-me')
+    expect(screen.getByTestId('rail-row-now')).toHaveTextContent('editing')
+  })
+
+  it('says nothing of what another person’s session is doing, whatever was sent', () => {
+    drawReporting(reporting(said), 'u-other')
+    expect(screen.queryByTestId('rail-row-now')).toBeNull()
+    expect(document.body.innerHTML).not.toContain('Writing the migration')
+  })
+
+  // REQUESTS: each under the row that asks, outside the listbox, one of them leading.
+  const waiting = (ref: string, minutesAgo: number) =>
+    launched({
+      run_ref: ref,
+      name: ref,
+      state: 'running',
+      process_state: 'running',
+      pending_approval_ref: `apr-${ref}`,
+      last_activity_at: new Date(
+        Date.now() - minutesAgo * MINUTE,
+      ).toISOString(),
+    })
+  function Request({
+    name,
+    lead,
+    answers,
+    onAnswers,
+  }: {
+    name: string
+    lead: boolean
+    answers: boolean
+    onAnswers: (answers: boolean) => void
+  }) {
+    useEffect(() => onAnswers(answers), [onAnswers, answers])
+    return (
+      <div data-testid="request" data-lead={lead}>
+        <button type="button">Approve {name}</button>
+      </div>
+    )
+  }
+  const drawRequests = (closed: string[] = []) =>
+    render(
+      <WorkRail
+        layout="table"
+        sessions={[
+          waiting('newer', 2),
+          paused,
+          waiting('oldest', 9),
+          waiting('older', 5),
+        ]}
+        selected={null}
+        onOpen={() => {}}
+        pinned={new Set()}
+        onTogglePin={null}
+        renderRequest={(s, { name, lead, onAnswers }) =>
+          s.runs.length > 0 ? (
+            <Request
+              name={name}
+              lead={lead}
+              answers={!closed.includes(name)}
+              onAnswers={onAnswers}
+            />
+          ) : null
+        }
+      />,
+    )
+  const requests = () =>
+    screen
+      .getAllByTestId('request')
+      .map((r) => [r.textContent, r.getAttribute('data-lead')])
+
+  it('puts each request under its row, the oldest first and leading', () => {
+    drawRequests()
+    expect(requests()).toEqual([
+      ['Approve oldest', 'true'],
+      ['Approve older', 'false'],
+      ['Approve newer', 'false'],
+    ])
+    const [first] = screen.getAllByTestId('request')
+    expect(
+      rowOf(/oldest/).compareDocumentPosition(first!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      first!.compareDocumentPosition(rowOf(/older/)) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('gives the lead to the oldest request that can be answered from the list', () => {
+    drawRequests(['oldest'])
+    expect(requests()).toEqual([
+      ['Approve oldest', 'false'],
+      ['Approve older', 'true'],
+      ['Approve newer', 'false'],
+    ])
+  })
+
+  it('keeps every request’s buttons out of the listboxes, and the arrows walk past them', async () => {
+    const { container } = drawRequests()
+    for (const list of screen.getAllByRole('listbox'))
+      expect(within(list).queryByRole('button')).toBeNull()
+    const result = await axe.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    })
+    expect(result.violations.map((v) => v.id)).toEqual([])
+
+    const user = userEvent.setup()
+    rowOf(/oldest/).focus()
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(rowOf(/older/))
   })
 
   it('has no axe violations as a table', async () => {

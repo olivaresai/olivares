@@ -1909,7 +1909,7 @@ export interface paths {
     get: operations['getModuleSelection']
     /**
      * Set which optional modules the engine runs; the running engine follows the change without stopping a session (AAL3 step-up)
-     * @description Sets which optional modules the engine runs, by name. The selection is recorded in the deployment settings and the running engine follows it without a restart. A change it can take only at start restarts the engine when no session runs (the reply says so); while a session runs, or when it cannot restart itself, the change is saved for the next start: the reply says restart_required, and no session is stopped. When a module fails to follow a live change, the answer is 503 modules_restart_unavailable: the change is saved for the next start and nothing restarts. An unknown module is rejected. Turning on a module placed above the running edition answers 403 edition_required naming that edition.
+     * @description Sets which optional modules the engine runs, by name. The selection is recorded in the deployment settings and the running engine follows it without a restart. A change it can take only at start restarts the engine when no session runs (the reply says so); while a session runs, or when it cannot restart itself, that part waits for the next start: the reply says restart_required, and no session is stopped. When a module fails to follow a live change, the answer is 503 modules_restart_unavailable: the change is saved for the next start and nothing restarts. An unknown module is rejected. Turning on a module placed above the running edition answers 403 edition_required naming that edition.
      */
     put: operations['selectModules']
     post?: never
@@ -2536,12 +2536,17 @@ export interface paths {
           content: {
             'application/json': {
               audit_error?: string
+              command?: string
               /** Format: date-time */
               created_at: string
               driver: string
               error?: string
+              from_version?: string
               /** Format: uuid */
               id: string
+              /** @enum {string} */
+              kind?: 'update'
+              owner?: string
               plan_digest: string
               progress: string
               receipt?: unknown
@@ -9627,6 +9632,11 @@ export interface paths {
                   scope_ref: string
                   scope_tree: string
                 }[]
+                session_devices?: {
+                  cdi?: string[]
+                  name: string
+                  nodes?: string[]
+                }[]
                 session_egress_hosts?: string[]
                 state: string
                 updated_at: string
@@ -9799,6 +9809,11 @@ export interface paths {
                   scope_ref: string
                   scope_tree: string
                 }[]
+                session_devices?: {
+                  cdi?: string[]
+                  name: string
+                  nodes?: string[]
+                }[]
                 session_egress_hosts?: string[]
                 state: string
                 updated_at: string
@@ -9959,6 +9974,11 @@ export interface paths {
                 scope_ref: string
                 scope_tree: string
               }[]
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
+              }[]
               session_egress_hosts?: string[]
               state: string
               updated_at: string
@@ -10024,6 +10044,11 @@ export interface paths {
               seat_needed_by?: {
                 scope_ref: string
                 scope_tree: string
+              }[]
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
               }[]
               session_egress_hosts?: string[]
               state: string
@@ -10196,6 +10221,11 @@ export interface paths {
               seat_needed_by?: {
                 scope_ref: string
                 scope_tree: string
+              }[]
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
               }[]
               session_egress_hosts?: string[]
               state: string
@@ -11433,6 +11463,11 @@ export interface paths {
                 scope_ref: string
                 scope_tree: string
               }[]
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
+              }[]
               session_egress_hosts?: string[]
               state: string
               updated_at: string
@@ -11731,6 +11766,11 @@ export interface paths {
                   scope_tree: string
                 }[]
                 server_user_login?: boolean
+                session_devices?: {
+                  cdi?: string[]
+                  name: string
+                  nodes?: string[]
+                }[]
                 session_egress_hosts?: string[]
                 session_permission_mode?: string
                 session_programs?: string[]
@@ -11857,6 +11897,16 @@ export interface paths {
                 )
               | null
             provider_record_ref?: string | null
+            session_devices?:
+              | {
+                  /** @description Container Device Interface names (nvidia.com/gpu=0) a container session is given with --device. */
+                  cdi?: string[]
+                  /** @description The administrator's name for this allowance, such as gpu0; the audit ledger names it. */
+                  name: string
+                  /** @description GPU and accelerator device nodes of this server a native session may open, read, write and send ioctl to. */
+                  nodes?: string[]
+                }[]
+              | null
             session_egress_hosts?: string[] | null
             session_programs?: string[] | null
             session_registries?:
@@ -11932,6 +11982,11 @@ export interface paths {
                 scope_tree: string
               }[]
               server_user_login?: boolean
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
+              }[]
               session_egress_hosts?: string[]
               session_permission_mode?: string
               session_programs?: string[]
@@ -12237,6 +12292,11 @@ export interface paths {
                   scope_tree: string
                 }[]
                 server_user_login?: boolean
+                session_devices?: {
+                  cdi?: string[]
+                  name: string
+                  nodes?: string[]
+                }[]
                 session_egress_hosts?: string[]
                 session_permission_mode?: string
                 session_programs?: string[]
@@ -12415,6 +12475,11 @@ export interface paths {
                   scope_tree: string
                 }[]
                 server_user_login?: boolean
+                session_devices?: {
+                  cdi?: string[]
+                  name: string
+                  nodes?: string[]
+                }[]
                 session_egress_hosts?: string[]
                 session_permission_mode?: string
                 session_programs?: string[]
@@ -12581,6 +12646,11 @@ export interface paths {
                 scope_tree: string
               }[]
               server_user_login?: boolean
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
+              }[]
               session_egress_hosts?: string[]
               session_permission_mode?: string
               session_programs?: string[]
@@ -12717,6 +12787,16 @@ export interface paths {
                 )
               | null
             provider_record_ref?: string | null
+            session_devices?:
+              | {
+                  /** @description Container Device Interface names (nvidia.com/gpu=0) a container session is given with --device. */
+                  cdi?: string[]
+                  /** @description The administrator's name for this allowance, such as gpu0; the audit ledger names it. */
+                  name: string
+                  /** @description GPU and accelerator device nodes of this server a native session may open, read, write and send ioctl to. */
+                  nodes?: string[]
+                }[]
+              | null
             session_egress_hosts?: string[] | null
             session_programs?: string[] | null
             session_registries?:
@@ -12791,6 +12871,11 @@ export interface paths {
                 scope_tree: string
               }[]
               server_user_login?: boolean
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
+              }[]
               session_egress_hosts?: string[]
               session_permission_mode?: string
               session_programs?: string[]
@@ -13636,7 +13721,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description Required runtime wiring is unavailable, or a session's start keeps the tool's home busy past the read's ten-second wait (try again after Retry-After) */
+        /** @description Required runtime wiring is unavailable, this server does not currently lead or is still taking over the data directory, or a session's start keeps the tool's home busy past the read's ten-second wait (try again after Retry-After) */
         503: {
           headers: {
             [name: string]: unknown
@@ -13721,6 +13806,11 @@ export interface paths {
                 scope_tree: string
               }[]
               server_user_login?: boolean
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
+              }[]
               session_egress_hosts?: string[]
               session_permission_mode?: string
               session_programs?: string[]
@@ -14024,6 +14114,1056 @@ export interface paths {
       responses: {
         /** @description The provider record made, without its key */
         201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              base_url?: string
+              capabilities?: {
+                detail?: string
+                /** Format: int64 */
+                max_context: number
+                model: string
+                streaming: boolean
+                tools: boolean
+                usage: boolean
+              }
+              created_at?: string
+              default_model: string | null
+              display_name: string
+              key_hint?: string
+              /** @enum {string} */
+              kind:
+                | 'anthropic'
+                | 'openai'
+                | 'xai'
+                | 'gemini'
+                | 'openai_compatible'
+                | 'ollama'
+              models?: string[]
+              open_to_everyone?: boolean
+              own?: boolean
+              probe_detail?: string
+              /** Format: int64 */
+              probe_latency_ms?: number
+              /**
+               * @description What the last connection test found: absent or empty when nobody tested it; ok when the provider accepted the credential; refused when it rejected it; unreachable when no answer was obtained, which says nothing about the credential.
+               * @enum {string}
+               */
+              probe_state?: '' | 'ok' | 'refused' | 'unreachable'
+              probed_at?: string
+              provider_ref: string
+              revoked_at?: string
+              rotated_at?: string
+              service?: string
+              shared?: boolean
+              /**
+               * @description active may be bound and may authorize a launch; disabled refuses every use until it is enabled again; revoked is final for this reference.
+               * @enum {string}
+               */
+              state: 'active' | 'disabled' | 'revoked'
+              updated_at?: string
+              /** Format: int64 */
+              version?: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/providers/mine': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Lists the authenticated person's own personal vendor API keys as metadata and four-character hints, never returning a secret.
+     * @description Lists the authenticated person's own personal vendor API keys as metadata and four-character hints, never returning a secret.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Filter personal keys by state. */
+          state?: 'active' | 'disabled' | 'revoked'
+          /** @description Filter personal keys by provider kind. */
+          kind?:
+            | 'anthropic'
+            | 'openai'
+            | 'xai'
+            | 'gemini'
+            | 'openai_compatible'
+            | 'ollama'
+          /** @description Page size. */
+          limit?: number
+          /** @description Opaque pagination cursor. */
+          cursor?: string
+        }
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Caller's own personal vendor API keys (key hint only, never secret value) */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /** @description Present in cursor mode when more rows follow. */
+              cursor?: string
+              has_more: boolean
+              items: {
+                base_url?: string
+                capabilities?: {
+                  detail?: string
+                  /** Format: int64 */
+                  max_context: number
+                  model: string
+                  streaming: boolean
+                  tools: boolean
+                  usage: boolean
+                }
+                created_at?: string
+                default_model: string | null
+                display_name: string
+                key_hint?: string
+                /** @enum {string} */
+                kind:
+                  | 'anthropic'
+                  | 'openai'
+                  | 'xai'
+                  | 'gemini'
+                  | 'openai_compatible'
+                  | 'ollama'
+                models?: string[]
+                open_to_everyone?: boolean
+                own?: boolean
+                probe_detail?: string
+                /** Format: int64 */
+                probe_latency_ms?: number
+                /**
+                 * @description What the last connection test found: absent or empty when nobody tested it; ok when the provider accepted the credential; refused when it rejected it; unreachable when no answer was obtained, which says nothing about the credential.
+                 * @enum {string}
+                 */
+                probe_state?: '' | 'ok' | 'refused' | 'unreachable'
+                probed_at?: string
+                provider_ref: string
+                revoked_at?: string
+                rotated_at?: string
+                service?: string
+                shared?: boolean
+                /**
+                 * @description active may be bound and may authorize a launch; disabled refuses every use until it is enabled again; revoked is final for this reference.
+                 * @enum {string}
+                 */
+                state: 'active' | 'disabled' | 'revoked'
+                updated_at?: string
+                /** Format: int64 */
+                version?: number
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    /**
+     * Seals and registers a personal API key owned exclusively by the authenticated person for a known cloud vendor.
+     * @description Seals and registers a personal API key owned exclusively by the authenticated person for a known cloud vendor.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            api_key?: string
+            base_url?: string
+            default_model?: string | null
+            display_name?: string
+            kind?: string
+            preset?: string
+            service?: string
+          }
+        }
+      }
+      responses: {
+        /** @description Personal vendor API key sealed and registered */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              base_url?: string
+              capabilities?: {
+                detail?: string
+                /** Format: int64 */
+                max_context: number
+                model: string
+                streaming: boolean
+                tools: boolean
+                usage: boolean
+              }
+              created_at?: string
+              default_model: string | null
+              display_name: string
+              key_hint?: string
+              /** @enum {string} */
+              kind:
+                | 'anthropic'
+                | 'openai'
+                | 'xai'
+                | 'gemini'
+                | 'openai_compatible'
+                | 'ollama'
+              models?: string[]
+              open_to_everyone?: boolean
+              own?: boolean
+              probe_detail?: string
+              /** Format: int64 */
+              probe_latency_ms?: number
+              /**
+               * @description What the last connection test found: absent or empty when nobody tested it; ok when the provider accepted the credential; refused when it rejected it; unreachable when no answer was obtained, which says nothing about the credential.
+               * @enum {string}
+               */
+              probe_state?: '' | 'ok' | 'refused' | 'unreachable'
+              probed_at?: string
+              provider_ref: string
+              revoked_at?: string
+              rotated_at?: string
+              service?: string
+              shared?: boolean
+              /**
+               * @description active may be bound and may authorize a launch; disabled refuses every use until it is enabled again; revoked is final for this reference.
+               * @enum {string}
+               */
+              state: 'active' | 'disabled' | 'revoked'
+              updated_at?: string
+              /** Format: int64 */
+              version?: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/providers/mine/vendors': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Lists the cloud vendors eligible for personal API keys along with the caller's active personal-key policy.
+     * @description Lists the cloud vendors eligible for personal API keys along with the caller's active personal-key policy.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Known cloud vendors eligible for personal API keys and active personal-key policy */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              custom_endpoints_allowed: boolean
+              items: {
+                color: string
+                description?: string
+                docs_url?: string
+                first_party?: boolean
+                key_url?: string
+                kind: string
+                monogram: string
+                preset?: string
+                ref: string
+                title: string
+              }[]
+              policy: {
+                allowed: boolean
+                rule?: string
+              }
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/providers/mine/{ref}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Returns metadata and the last probe outcome for one personal vendor API key owned by the authenticated person.
+     * @description Returns metadata and the last probe outcome for one personal vendor API key owned by the authenticated person.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Personal vendor API key metadata */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              base_url?: string
+              capabilities?: {
+                detail?: string
+                /** Format: int64 */
+                max_context: number
+                model: string
+                streaming: boolean
+                tools: boolean
+                usage: boolean
+              }
+              created_at?: string
+              default_model: string | null
+              display_name: string
+              key_hint?: string
+              /** @enum {string} */
+              kind:
+                | 'anthropic'
+                | 'openai'
+                | 'xai'
+                | 'gemini'
+                | 'openai_compatible'
+                | 'ollama'
+              models?: string[]
+              open_to_everyone?: boolean
+              own?: boolean
+              probe_detail?: string
+              /** Format: int64 */
+              probe_latency_ms?: number
+              /**
+               * @description What the last connection test found: absent or empty when nobody tested it; ok when the provider accepted the credential; refused when it rejected it; unreachable when no answer was obtained, which says nothing about the credential.
+               * @enum {string}
+               */
+              probe_state?: '' | 'ok' | 'refused' | 'unreachable'
+              probed_at?: string
+              provider_ref: string
+              revoked_at?: string
+              rotated_at?: string
+              service?: string
+              shared?: boolean
+              /**
+               * @description active may be bound and may authorize a launch; disabled refuses every use until it is enabled again; revoked is final for this reference.
+               * @enum {string}
+               */
+              state: 'active' | 'disabled' | 'revoked'
+              updated_at?: string
+              /** Format: int64 */
+              version?: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    /**
+     * Withdraws a personal vendor API key owned by the caller permanently and destroys its sealed credential.
+     * @description Withdraws a personal vendor API key owned by the caller permanently and destroys its sealed credential.
+     */
+    delete: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Personal vendor API key permanently revoked */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              base_url?: string
+              capabilities?: {
+                detail?: string
+                /** Format: int64 */
+                max_context: number
+                model: string
+                streaming: boolean
+                tools: boolean
+                usage: boolean
+              }
+              created_at?: string
+              default_model: string | null
+              display_name: string
+              key_hint?: string
+              /** @enum {string} */
+              kind:
+                | 'anthropic'
+                | 'openai'
+                | 'xai'
+                | 'gemini'
+                | 'openai_compatible'
+                | 'ollama'
+              models?: string[]
+              open_to_everyone?: boolean
+              own?: boolean
+              probe_detail?: string
+              /** Format: int64 */
+              probe_latency_ms?: number
+              /**
+               * @description What the last connection test found: absent or empty when nobody tested it; ok when the provider accepted the credential; refused when it rejected it; unreachable when no answer was obtained, which says nothing about the credential.
+               * @enum {string}
+               */
+              probe_state?: '' | 'ok' | 'refused' | 'unreachable'
+              probed_at?: string
+              provider_ref: string
+              revoked_at?: string
+              rotated_at?: string
+              service?: string
+              shared?: boolean
+              /**
+               * @description active may be bound and may authorize a launch; disabled refuses every use until it is enabled again; revoked is final for this reference.
+               * @enum {string}
+               */
+              state: 'active' | 'disabled' | 'revoked'
+              updated_at?: string
+              /** Format: int64 */
+              version?: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    options?: never
+    head?: never
+    /**
+     * Rotates the secret, updates the label or default model, or toggles the state of one personal vendor API key owned by the caller.
+     * @description Rotates the secret, updates the label or default model, or toggles the state of one personal vendor API key owned by the caller.
+     */
+    patch: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            api_key?: string | null
+            base_url?: string | null
+            default_model?: string | null
+            display_name?: string | null
+            state?: string | null
+          }
+        }
+      }
+      responses: {
+        /** @description Personal vendor API key updated or rotated */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              base_url?: string
+              capabilities?: {
+                detail?: string
+                /** Format: int64 */
+                max_context: number
+                model: string
+                streaming: boolean
+                tools: boolean
+                usage: boolean
+              }
+              created_at?: string
+              default_model: string | null
+              display_name: string
+              key_hint?: string
+              /** @enum {string} */
+              kind:
+                | 'anthropic'
+                | 'openai'
+                | 'xai'
+                | 'gemini'
+                | 'openai_compatible'
+                | 'ollama'
+              models?: string[]
+              open_to_everyone?: boolean
+              own?: boolean
+              probe_detail?: string
+              /** Format: int64 */
+              probe_latency_ms?: number
+              /**
+               * @description What the last connection test found: absent or empty when nobody tested it; ok when the provider accepted the credential; refused when it rejected it; unreachable when no answer was obtained, which says nothing about the credential.
+               * @enum {string}
+               */
+              probe_state?: '' | 'ok' | 'refused' | 'unreachable'
+              probed_at?: string
+              provider_ref: string
+              revoked_at?: string
+              rotated_at?: string
+              service?: string
+              shared?: boolean
+              /**
+               * @description active may be bound and may authorize a launch; disabled refuses every use until it is enabled again; revoked is final for this reference.
+               * @enum {string}
+               */
+              state: 'active' | 'disabled' | 'revoked'
+              updated_at?: string
+              /** Format: int64 */
+              version?: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    trace?: never
+  }
+  '/v1/m/sessions/providers/mine/{ref}/test': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Probes the vendor endpoint with the caller's sealed personal API key and records the connection verdict.
+     * @description Probes the vendor endpoint with the caller's sealed personal API key and records the connection verdict.
+     */
+    post: {
+      parameters: {
+        query?: {
+          /** @description Also qualify the selected default model. */
+          deep?: boolean
+        }
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Personal vendor API key probe verdict */
+        200: {
           headers: {
             [name: string]: unknown
           }
@@ -14901,6 +16041,7 @@ export interface paths {
                 fast_mode?: boolean
                 git_read?: string
                 handoff_of?: string
+                hibernated?: boolean
                 /** Format: int64 */
                 input_tokens?: number
                 isolation: string
@@ -14949,6 +16090,7 @@ export interface paths {
                 pending_approval_ref?: string
                 pep_provisioned: boolean
                 permission_mode: string
+                phase?: string
                 /** Format: int64 */
                 pid?: number
                 pinned?: boolean
@@ -14994,6 +16136,7 @@ export interface paths {
                 reads_conversation: boolean
                 reason?: string
                 record_io: boolean
+                restart_cut_approval?: boolean
                 resume_approval_ref?: string
                 resume_at?: string
                 resume_cancelled?: boolean
@@ -15047,6 +16190,8 @@ export interface paths {
                 }
                 /** @description The run's derived lifecycle state. */
                 state: string
+                status_line?: string
+                status_updated_at?: string
                 stopped_at?: string
                 template_id?: string
                 /** Format: int64 */
@@ -15306,6 +16451,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -15354,6 +16500,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -15399,6 +16546,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -15452,6 +16600,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -15577,6 +16727,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -15625,6 +16776,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -15670,6 +16822,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -15723,6 +16876,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -15945,6 +17100,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -15993,6 +17149,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -16038,6 +17195,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -16091,6 +17249,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -16786,6 +17946,116 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/runs/{ref}/activity/agents/{agent}/stream': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.
+     * @description Streams the transcript of one subagent of a session as server-sent events, from the line after gives, and sends each new line while the session runs.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+          /** @description Path parameter agent. */
+          agent: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description OK (text/event-stream) */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'text/event-stream': string
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/runs/{ref}/activity/calls/{call}': {
     parameters: {
       query?: never
@@ -17036,6 +18306,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -17084,6 +18355,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -17129,6 +18401,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -17182,6 +18455,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -17391,6 +18666,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -17439,6 +18715,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -17484,6 +18761,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -17537,6 +18815,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -18778,6 +20058,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -18826,6 +20107,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -18871,6 +20153,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -18924,6 +20207,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -22060,6 +23345,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description This server does not lead or has just taken over, a session's start keeps the tool's home busy, or a store is unavailable; try again in a few seconds, or after Retry-After when the answer has it */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
       }
     }
     put?: never
@@ -22157,6 +23451,7 @@ export interface paths {
               first_turn?: string
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -22199,6 +23494,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -22230,6 +23526,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -22274,6 +23571,8 @@ export interface paths {
                 schedule_id: string
               }
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               summary_state: string
               template_id?: string
@@ -22368,6 +23667,7 @@ export interface paths {
               first_turn?: string
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -22410,6 +23710,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -22441,6 +23742,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -22485,6 +23787,8 @@ export interface paths {
                 schedule_id: string
               }
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               summary_state: string
               template_id?: string
@@ -22571,6 +23875,15 @@ export interface paths {
         }
         /** @description rate limited */
         429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description This server does not lead or has just taken over, a session's start keeps the tool's home busy, or a store is unavailable; try again in a few seconds, or after Retry-After when the answer has it */
+        503: {
           headers: {
             [name: string]: unknown
           }
@@ -22886,6 +24199,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -22934,6 +24248,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -22979,6 +24294,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -23032,6 +24348,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -23306,6 +24624,15 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
+        /** @description This server does not lead or has just taken over, a session's start keeps the tool's home busy, or a store is unavailable; try again in a few seconds, or after Retry-After when the answer has it */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
       }
     }
     put?: never
@@ -23434,6 +24761,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -23482,6 +24810,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -23527,6 +24856,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -23580,6 +24910,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -23810,6 +25142,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -23858,6 +25191,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -23903,6 +25237,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -23956,6 +25291,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -24419,6 +25756,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -24467,6 +25805,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -24512,6 +25851,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -24565,6 +25905,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -26045,6 +27387,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -26093,6 +27436,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -26138,6 +27482,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -26191,6 +27536,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -26657,6 +28004,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -26705,6 +28053,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -26750,6 +28099,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -26803,6 +28153,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -26943,6 +28295,1114 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/runs/{ref}/switch': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.
+     * @description Changes the model, the effort or the provider profile of a running or stopped session: in the running tool, by starting the tool again on the same conversation, or in a new session that goes on from a summary.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            dry_run?: boolean | null
+            effort?: string | null
+            model?: string | null
+            name?: string | null
+            provider_profile_ref?: string | null
+            summary?: string | null
+            work_lease_fence?: number | null
+          }
+        }
+      }
+      responses: {
+        /** @description The switch preview (dry_run) or completed switch result */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              allowed: boolean
+              dry_run?: boolean
+              handoff?: {
+                acts_for?: {
+                  kind: string
+                  name?: string
+                  reason?: string
+                  user_id?: string
+                }
+                agent_ref?: string
+                approval_ref?: string
+                approval_url?: string
+                approvals?: {
+                  approved: number | null
+                  reason?: string
+                  /** Format: int64 */
+                  waiting: number
+                }
+                archived_at?: string
+                audit_target_id?: string
+                authz_workspace_id?: string
+                canonical_sid?: string
+                claude_session_id?: string
+                core_session_id?: string
+                cost?: {
+                  /** Format: int64 */
+                  limit_micro_usd?: number
+                  limit_period?: string
+                  micro_usd: number | null
+                  reason?: string
+                }
+                /** Format: int64 */
+                cost_cap_micro_usd?: number
+                /** Format: int64 */
+                cost_micro_usd?: number
+                created_at?: string
+                credential_id?: string
+                credentials?: string[]
+                critical: boolean
+                /** Format: int64 */
+                delegation_depth?: number
+                delegation_relation?: string
+                discarded_queue?: {
+                  attachments?: {
+                    id: string
+                    media_type: string
+                  }[]
+                  id: string
+                  queued_at: string
+                  queued_by: string
+                  text: string
+                }[]
+                done?: boolean
+                effort?: string
+                /** Format: int64 */
+                exit_code?: number
+                fast_mode?: boolean
+                first_turn?: string
+                git_read?: string
+                handoff_of?: string
+                hibernated?: boolean
+                /** Format: int64 */
+                input_tokens?: number
+                isolation: string
+                last_activity_at?: string
+                /** Format: int64 */
+                last_event_seq: number
+                last_turn?: {
+                  command_id: string | null
+                  ended_at?: string
+                  /** Format: int64 */
+                  ordinal: number
+                  source: string
+                  started_at: string
+                  state: string
+                }
+                limit?: {
+                  account_ref?: string
+                  kind: string
+                  resets_at?: string
+                }
+                live_ref?: string
+                /** Format: int64 */
+                max_duration_secs?: number
+                mcp_governance_warning?: string
+                model_ref?: string
+                name?: string
+                needs_person?: {
+                  code: string
+                  /** Format: int64 */
+                  consecutive_denials: number
+                  reasons: string[]
+                  /** Format: int64 */
+                  total_denials: number
+                }
+                /** Format: int64 */
+                output_tokens?: number
+                parent_run_ref?: string
+                peers: string[]
+                peers_rule?: string
+                pending_approval_ref?: string
+                pep_provisioned: boolean
+                permission_mode: string
+                phase?: string
+                /** Format: int64 */
+                pid?: number
+                pinned?: boolean
+                pinned_at?: string
+                process_state: string
+                proof?: {
+                  chain_verified: boolean | null
+                  ledger_entries: number | null
+                  reason?: string
+                }
+                provider_auth_source?: string
+                provider_auth_state?: string
+                provider_conversation_id?: string
+                provider_driver?: string
+                provider_environment_ref?: string
+                provider_instance?: string
+                provider_profile_ref?: string
+                reaches?: {
+                  folders: {
+                    access: string
+                    path: string
+                  }[]
+                  granted?: string[]
+                  hosts: string[]
+                  network?: string
+                  reason?: string
+                }
+                reads_agent_transcripts: boolean
+                reads_conversation: boolean
+                reason?: string
+                record_io: boolean
+                restart_cut_approval?: boolean
+                resume_approval_ref?: string
+                resume_at?: string
+                resume_cancelled?: boolean
+                run_deadline_at?: string
+                run_on?: string
+                run_ref: string
+                runs_as?: {
+                  account?: string
+                  label: string
+                  profile_ref?: string
+                  reason?: string
+                  tool: string
+                  tool_name?: string
+                }
+                secret_env?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                secret_grant_notice?: string
+                secret_grants?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                service_tier?: string
+                snoozed_until?: string
+                source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  waiting_for: string
+                }
+                started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
+                state: string
+                status_line?: string
+                status_updated_at?: string
+                stopped_at?: string
+                summary_state: string
+                template_id?: string
+                /** Format: int64 */
+                template_version?: number
+                title?: string
+                tool_mode?: string
+                transport: string
+                turn_failed?: boolean
+                unread?: boolean
+                usage_model_ref?: string
+                work_dispatch_key?: string
+                work_item_id?: string
+                /** Format: int64 */
+                work_lease_fence?: number
+                work_lease_state?: string
+                /** Format: int64 */
+                work_owner_epoch?: number
+                work_scope?: {
+                  capabilities?: string[]
+                  grant_id?: string
+                  role: string
+                  workspace_id: string
+                }
+                workspace_path?: string
+                workspace_ref?: string
+                worktree_branch?: string
+              }
+              /** @enum {string} */
+              mode_applied: 'live_hot' | 'in_place_relaunch' | 'handoff_created'
+              refusal_code?: string
+              refusal_reason?: string
+              resume_approval_ref?: string
+              run?: {
+                acts_for?: {
+                  /**
+                   * @description A person launched it, a work item or agent dispatched it, or the session predates the launcher record.
+                   * @enum {string}
+                   */
+                  kind: 'user' | 'automation' | 'unknown'
+                  /** @description The account's display name. */
+                  name?: string
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                  /** @description The account that launched the session. */
+                  user_id?: string
+                }
+                agent_ref?: string
+                approval_ref?: string
+                approval_url?: string
+                approvals?: {
+                  approved: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                  /**
+                   * Format: int64
+                   * @description Actions of this session waiting for a person now.
+                   */
+                  waiting: number
+                }
+                archived_at?: string
+                audit_target_id?: string
+                authz_workspace_id?: string
+                canonical_sid?: string
+                claude_session_id?: string
+                core_session_id?: string
+                cost?: {
+                  /**
+                   * Format: int64
+                   * @description The limit, in micro-USD, of the most restrictive budget scoped to this session or to its agent identity; present only when one applies.
+                   */
+                  limit_micro_usd?: number
+                  /**
+                   * @description The period that budget counts over.
+                   * @enum {string}
+                   */
+                  limit_period?: 'daily' | 'weekly' | 'monthly' | 'total'
+                  micro_usd: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                /** Format: int64 */
+                cost_cap_micro_usd?: number
+                /** Format: int64 */
+                cost_micro_usd?: number
+                created_at?: string
+                credential_id?: string
+                credentials?: string[]
+                critical: boolean
+                /** Format: int64 */
+                delegation_depth?: number
+                /** @enum {string} */
+                delegation_relation?: 'child' | 'sibling'
+                discarded_queue?: {
+                  attachments?: {
+                    id: string
+                    media_type: string
+                  }[]
+                  id: string
+                  queued_at: string
+                  queued_by: string
+                  text: string
+                }[]
+                done?: boolean
+                effort?: string
+                /** Format: int64 */
+                exit_code?: number
+                fast_mode?: boolean
+                git_read?: string
+                handoff_of?: string
+                hibernated?: boolean
+                /** Format: int64 */
+                input_tokens?: number
+                isolation: string
+                last_activity_at?: string
+                /** Format: int64 */
+                last_event_seq: number
+                last_turn?: {
+                  command_id: string | null
+                  /** Format: date-time */
+                  ended_at?: string
+                  /** Format: int64 */
+                  ordinal: number
+                  source: string
+                  /** Format: date-time */
+                  started_at: string
+                  /** @enum {string} */
+                  state: 'open' | 'completed' | 'interrupted' | 'failed' | 'cut'
+                }
+                limit?: {
+                  account_ref?: string
+                  /** @enum {string} */
+                  kind: 'usage' | 'rate'
+                  resets_at?: string
+                }
+                live_ref?: string
+                /** Format: int64 */
+                max_duration_secs?: number
+                mcp_governance_warning?: string
+                model_ref?: string
+                name?: string
+                needs_person?: {
+                  /** @enum {string} */
+                  code: 'repeated_policy_denials'
+                  /** Format: int64 */
+                  consecutive_denials: number
+                  reasons: string[]
+                  /** Format: int64 */
+                  total_denials: number
+                }
+                /** Format: int64 */
+                output_tokens?: number
+                parent_run_ref?: string
+                peers: string[]
+                /** @enum {string} */
+                peers_rule?: 'same-template' | 'own-sessions'
+                pending_approval_ref?: string
+                pep_provisioned: boolean
+                permission_mode: string
+                phase?: string
+                /** Format: int64 */
+                pid?: number
+                pinned?: boolean
+                pinned_at?: string
+                process_state: string
+                proof?: {
+                  chain_verified: boolean | null
+                  ledger_entries: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                provider_auth_source?: string
+                provider_auth_state?: string
+                provider_conversation_id?: string
+                provider_driver?: string
+                provider_environment_ref?: string
+                provider_instance?: string
+                provider_profile_ref?: string
+                reaches?: {
+                  /** @description The session folder and the read-only folders of its workspace. */
+                  folders: {
+                    /**
+                     * @description unknown when the folder's workspace could not be read or no longer exists.
+                     * @enum {string}
+                     */
+                    access: 'write' | 'read' | 'unknown'
+                    /** @description A folder on the engine host. */
+                    path: string
+                  }[]
+                  /** @description Destinations, host:port, a person approved for this run after its proxy refused them; they apply from the run's next launch. Absent when there is none. */
+                  granted?: string[]
+                  /** @description Hosts the session may connect to besides the engine: the bound provider's endpoint, then the profile's declared hosts. */
+                  hosts: string[]
+                  /**
+                   * @description The network its tool's launch has: server, this server's network (no boundary holds it to a list of hosts); limited, its provider or its vendor's hosts and what the launch adds. Absent when the profile, its record or the node the session runs on leaves it unknown here.
+                   * @enum {string}
+                   */
+                  network?: 'server' | 'limited'
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                reads_agent_transcripts: boolean
+                reads_conversation: boolean
+                reason?: string
+                record_io: boolean
+                restart_cut_approval?: boolean
+                resume_approval_ref?: string
+                resume_at?: string
+                resume_cancelled?: boolean
+                run_deadline_at?: string
+                run_on?: string
+                /** @description The operated session's stable reference. */
+                run_ref: string
+                runs_as?: {
+                  /** @description The provider account name of that profile. */
+                  account?: string
+                  /** @description Tool and account, ready to show: Claude Code · team-a. */
+                  label: string
+                  /** @description The provider profile the session runs under. */
+                  profile_ref?: string
+                  /** @description Why no account is shown: the session runs without a provider profile, or its profile could not be read or no longer exists. */
+                  reason?: string
+                  /** @description The session driver key, e.g. claude. */
+                  tool: string
+                  /** @description The tool's display name, e.g. Claude Code. */
+                  tool_name?: string
+                }
+                secret_env?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                secret_grant_notice?: string
+                secret_grants?: {
+                  env: string
+                  grant: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                service_tier?: string
+                snoozed_until?: string
+                source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  /** @enum {string} */
+                  waiting_for: 'server' | 'tool_home'
+                }
+                started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
+                /** @description The run's derived lifecycle state. */
+                state: string
+                status_line?: string
+                status_updated_at?: string
+                stopped_at?: string
+                template_id?: string
+                /** Format: int64 */
+                template_version?: number
+                title?: string
+                tool_mode?: string
+                transport: string
+                turn_failed?: boolean
+                unread?: boolean
+                usage_model_ref?: string
+                work_dispatch_key?: string
+                work_item_id?: string
+                /** Format: int64 */
+                work_lease_fence?: number
+                /** @enum {string} */
+                work_lease_state?: 'active' | 'ended' | 'unknown'
+                /** Format: int64 */
+                work_owner_epoch?: number
+                work_scope?: {
+                  capabilities?: (
+                    | 'work.read'
+                    | 'work.create'
+                    | 'work.assign'
+                    | 'work.review'
+                    | 'decision.read'
+                    | 'decision.write'
+                  )[]
+                  /** Format: uuid */
+                  grant_id?: string
+                  /** @enum {string} */
+                  role: 'worker' | 'orchestrator'
+                  /** Format: uuid */
+                  workspace_id: string
+                }
+                workspace_path?: string
+                workspace_ref?: string
+                worktree_branch?: string
+              } & {
+                [key: string]: unknown
+              }
+              waiting_approval?: boolean
+            }
+          }
+        }
+        /** @description The switch, waiting for human launch approval (Location names the approval) */
+        202: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              allowed: boolean
+              dry_run?: boolean
+              handoff?: {
+                acts_for?: {
+                  kind: string
+                  name?: string
+                  reason?: string
+                  user_id?: string
+                }
+                agent_ref?: string
+                approval_ref?: string
+                approval_url?: string
+                approvals?: {
+                  approved: number | null
+                  reason?: string
+                  /** Format: int64 */
+                  waiting: number
+                }
+                archived_at?: string
+                audit_target_id?: string
+                authz_workspace_id?: string
+                canonical_sid?: string
+                claude_session_id?: string
+                core_session_id?: string
+                cost?: {
+                  /** Format: int64 */
+                  limit_micro_usd?: number
+                  limit_period?: string
+                  micro_usd: number | null
+                  reason?: string
+                }
+                /** Format: int64 */
+                cost_cap_micro_usd?: number
+                /** Format: int64 */
+                cost_micro_usd?: number
+                created_at?: string
+                credential_id?: string
+                credentials?: string[]
+                critical: boolean
+                /** Format: int64 */
+                delegation_depth?: number
+                delegation_relation?: string
+                discarded_queue?: {
+                  attachments?: {
+                    id: string
+                    media_type: string
+                  }[]
+                  id: string
+                  queued_at: string
+                  queued_by: string
+                  text: string
+                }[]
+                done?: boolean
+                effort?: string
+                /** Format: int64 */
+                exit_code?: number
+                fast_mode?: boolean
+                first_turn?: string
+                git_read?: string
+                handoff_of?: string
+                hibernated?: boolean
+                /** Format: int64 */
+                input_tokens?: number
+                isolation: string
+                last_activity_at?: string
+                /** Format: int64 */
+                last_event_seq: number
+                last_turn?: {
+                  command_id: string | null
+                  ended_at?: string
+                  /** Format: int64 */
+                  ordinal: number
+                  source: string
+                  started_at: string
+                  state: string
+                }
+                limit?: {
+                  account_ref?: string
+                  kind: string
+                  resets_at?: string
+                }
+                live_ref?: string
+                /** Format: int64 */
+                max_duration_secs?: number
+                mcp_governance_warning?: string
+                model_ref?: string
+                name?: string
+                needs_person?: {
+                  code: string
+                  /** Format: int64 */
+                  consecutive_denials: number
+                  reasons: string[]
+                  /** Format: int64 */
+                  total_denials: number
+                }
+                /** Format: int64 */
+                output_tokens?: number
+                parent_run_ref?: string
+                peers: string[]
+                peers_rule?: string
+                pending_approval_ref?: string
+                pep_provisioned: boolean
+                permission_mode: string
+                phase?: string
+                /** Format: int64 */
+                pid?: number
+                pinned?: boolean
+                pinned_at?: string
+                process_state: string
+                proof?: {
+                  chain_verified: boolean | null
+                  ledger_entries: number | null
+                  reason?: string
+                }
+                provider_auth_source?: string
+                provider_auth_state?: string
+                provider_conversation_id?: string
+                provider_driver?: string
+                provider_environment_ref?: string
+                provider_instance?: string
+                provider_profile_ref?: string
+                reaches?: {
+                  folders: {
+                    access: string
+                    path: string
+                  }[]
+                  granted?: string[]
+                  hosts: string[]
+                  network?: string
+                  reason?: string
+                }
+                reads_agent_transcripts: boolean
+                reads_conversation: boolean
+                reason?: string
+                record_io: boolean
+                restart_cut_approval?: boolean
+                resume_approval_ref?: string
+                resume_at?: string
+                resume_cancelled?: boolean
+                run_deadline_at?: string
+                run_on?: string
+                run_ref: string
+                runs_as?: {
+                  account?: string
+                  label: string
+                  profile_ref?: string
+                  reason?: string
+                  tool: string
+                  tool_name?: string
+                }
+                secret_env?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                secret_grant_notice?: string
+                secret_grants?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                service_tier?: string
+                snoozed_until?: string
+                source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  waiting_for: string
+                }
+                started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
+                state: string
+                status_line?: string
+                status_updated_at?: string
+                stopped_at?: string
+                summary_state: string
+                template_id?: string
+                /** Format: int64 */
+                template_version?: number
+                title?: string
+                tool_mode?: string
+                transport: string
+                turn_failed?: boolean
+                unread?: boolean
+                usage_model_ref?: string
+                work_dispatch_key?: string
+                work_item_id?: string
+                /** Format: int64 */
+                work_lease_fence?: number
+                work_lease_state?: string
+                /** Format: int64 */
+                work_owner_epoch?: number
+                work_scope?: {
+                  capabilities?: string[]
+                  grant_id?: string
+                  role: string
+                  workspace_id: string
+                }
+                workspace_path?: string
+                workspace_ref?: string
+                worktree_branch?: string
+              }
+              /** @enum {string} */
+              mode_applied: 'live_hot' | 'in_place_relaunch' | 'handoff_created'
+              refusal_code?: string
+              refusal_reason?: string
+              resume_approval_ref?: string
+              run?: {
+                acts_for?: {
+                  /**
+                   * @description A person launched it, a work item or agent dispatched it, or the session predates the launcher record.
+                   * @enum {string}
+                   */
+                  kind: 'user' | 'automation' | 'unknown'
+                  /** @description The account's display name. */
+                  name?: string
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                  /** @description The account that launched the session. */
+                  user_id?: string
+                }
+                agent_ref?: string
+                approval_ref?: string
+                approval_url?: string
+                approvals?: {
+                  approved: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                  /**
+                   * Format: int64
+                   * @description Actions of this session waiting for a person now.
+                   */
+                  waiting: number
+                }
+                archived_at?: string
+                audit_target_id?: string
+                authz_workspace_id?: string
+                canonical_sid?: string
+                claude_session_id?: string
+                core_session_id?: string
+                cost?: {
+                  /**
+                   * Format: int64
+                   * @description The limit, in micro-USD, of the most restrictive budget scoped to this session or to its agent identity; present only when one applies.
+                   */
+                  limit_micro_usd?: number
+                  /**
+                   * @description The period that budget counts over.
+                   * @enum {string}
+                   */
+                  limit_period?: 'daily' | 'weekly' | 'monthly' | 'total'
+                  micro_usd: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                /** Format: int64 */
+                cost_cap_micro_usd?: number
+                /** Format: int64 */
+                cost_micro_usd?: number
+                created_at?: string
+                credential_id?: string
+                credentials?: string[]
+                critical: boolean
+                /** Format: int64 */
+                delegation_depth?: number
+                /** @enum {string} */
+                delegation_relation?: 'child' | 'sibling'
+                discarded_queue?: {
+                  attachments?: {
+                    id: string
+                    media_type: string
+                  }[]
+                  id: string
+                  queued_at: string
+                  queued_by: string
+                  text: string
+                }[]
+                done?: boolean
+                effort?: string
+                /** Format: int64 */
+                exit_code?: number
+                fast_mode?: boolean
+                git_read?: string
+                handoff_of?: string
+                hibernated?: boolean
+                /** Format: int64 */
+                input_tokens?: number
+                isolation: string
+                last_activity_at?: string
+                /** Format: int64 */
+                last_event_seq: number
+                last_turn?: {
+                  command_id: string | null
+                  /** Format: date-time */
+                  ended_at?: string
+                  /** Format: int64 */
+                  ordinal: number
+                  source: string
+                  /** Format: date-time */
+                  started_at: string
+                  /** @enum {string} */
+                  state: 'open' | 'completed' | 'interrupted' | 'failed' | 'cut'
+                }
+                limit?: {
+                  account_ref?: string
+                  /** @enum {string} */
+                  kind: 'usage' | 'rate'
+                  resets_at?: string
+                }
+                live_ref?: string
+                /** Format: int64 */
+                max_duration_secs?: number
+                mcp_governance_warning?: string
+                model_ref?: string
+                name?: string
+                needs_person?: {
+                  /** @enum {string} */
+                  code: 'repeated_policy_denials'
+                  /** Format: int64 */
+                  consecutive_denials: number
+                  reasons: string[]
+                  /** Format: int64 */
+                  total_denials: number
+                }
+                /** Format: int64 */
+                output_tokens?: number
+                parent_run_ref?: string
+                peers: string[]
+                /** @enum {string} */
+                peers_rule?: 'same-template' | 'own-sessions'
+                pending_approval_ref?: string
+                pep_provisioned: boolean
+                permission_mode: string
+                phase?: string
+                /** Format: int64 */
+                pid?: number
+                pinned?: boolean
+                pinned_at?: string
+                process_state: string
+                proof?: {
+                  chain_verified: boolean | null
+                  ledger_entries: number | null
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                provider_auth_source?: string
+                provider_auth_state?: string
+                provider_conversation_id?: string
+                provider_driver?: string
+                provider_environment_ref?: string
+                provider_instance?: string
+                provider_profile_ref?: string
+                reaches?: {
+                  /** @description The session folder and the read-only folders of its workspace. */
+                  folders: {
+                    /**
+                     * @description unknown when the folder's workspace could not be read or no longer exists.
+                     * @enum {string}
+                     */
+                    access: 'write' | 'read' | 'unknown'
+                    /** @description A folder on the engine host. */
+                    path: string
+                  }[]
+                  /** @description Destinations, host:port, a person approved for this run after its proxy refused them; they apply from the run's next launch. Absent when there is none. */
+                  granted?: string[]
+                  /** @description Hosts the session may connect to besides the engine: the bound provider's endpoint, then the profile's declared hosts. */
+                  hosts: string[]
+                  /**
+                   * @description The network its tool's launch has: server, this server's network (no boundary holds it to a list of hosts); limited, its provider or its vendor's hosts and what the launch adds. Absent when the profile, its record or the node the session runs on leaves it unknown here.
+                   * @enum {string}
+                   */
+                  network?: 'server' | 'limited'
+                  /** @description Why a value is null or missing; present only then. */
+                  reason?: string
+                }
+                reads_agent_transcripts: boolean
+                reads_conversation: boolean
+                reason?: string
+                record_io: boolean
+                restart_cut_approval?: boolean
+                resume_approval_ref?: string
+                resume_at?: string
+                resume_cancelled?: boolean
+                run_deadline_at?: string
+                run_on?: string
+                /** @description The operated session's stable reference. */
+                run_ref: string
+                runs_as?: {
+                  /** @description The provider account name of that profile. */
+                  account?: string
+                  /** @description Tool and account, ready to show: Claude Code · team-a. */
+                  label: string
+                  /** @description The provider profile the session runs under. */
+                  profile_ref?: string
+                  /** @description Why no account is shown: the session runs without a provider profile, or its profile could not be read or no longer exists. */
+                  reason?: string
+                  /** @description The session driver key, e.g. claude. */
+                  tool: string
+                  /** @description The tool's display name, e.g. Claude Code. */
+                  tool_name?: string
+                }
+                secret_env?: {
+                  env: string
+                  grant?: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                secret_grant_notice?: string
+                secret_grants?: {
+                  env: string
+                  grant: string
+                  host?: string
+                  secret: string
+                  withheld?: string
+                }[]
+                service_tier?: string
+                snoozed_until?: string
+                source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  /** @enum {string} */
+                  waiting_for: 'server' | 'tool_home'
+                }
+                started_at?: string
+                started_by_schedule?: {
+                  name: string
+                  schedule_id: string
+                }
+                /** @description The run's derived lifecycle state. */
+                state: string
+                status_line?: string
+                status_updated_at?: string
+                stopped_at?: string
+                template_id?: string
+                /** Format: int64 */
+                template_version?: number
+                title?: string
+                tool_mode?: string
+                transport: string
+                turn_failed?: boolean
+                unread?: boolean
+                usage_model_ref?: string
+                work_dispatch_key?: string
+                work_item_id?: string
+                /** Format: int64 */
+                work_lease_fence?: number
+                /** @enum {string} */
+                work_lease_state?: 'active' | 'ended' | 'unknown'
+                /** Format: int64 */
+                work_owner_epoch?: number
+                work_scope?: {
+                  capabilities?: (
+                    | 'work.read'
+                    | 'work.create'
+                    | 'work.assign'
+                    | 'work.review'
+                    | 'decision.read'
+                    | 'decision.write'
+                  )[]
+                  /** Format: uuid */
+                  grant_id?: string
+                  /** @enum {string} */
+                  role: 'worker' | 'orchestrator'
+                  /** Format: uuid */
+                  workspace_id: string
+                }
+                workspace_path?: string
+                workspace_ref?: string
+                worktree_branch?: string
+              } & {
+                [key: string]: unknown
+              }
+              waiting_approval?: boolean
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description This server does not lead or has just taken over, a session's start keeps the tool's home busy, or a store is unavailable; try again in a few seconds, or after Retry-After when the answer has it */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/runs/{ref}/tasks/{task}/stop': {
     parameters: {
       query?: never
@@ -27056,6 +29516,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -27104,6 +29565,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -27149,6 +29611,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -27202,6 +29665,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -28153,6 +30618,7 @@ export interface paths {
               fast_mode?: boolean
               git_read?: string
               handoff_of?: string
+              hibernated?: boolean
               /** Format: int64 */
               input_tokens?: number
               isolation: string
@@ -28201,6 +30667,7 @@ export interface paths {
               pending_approval_ref?: string
               pep_provisioned: boolean
               permission_mode: string
+              phase?: string
               /** Format: int64 */
               pid?: number
               pinned?: boolean
@@ -28246,6 +30713,7 @@ export interface paths {
               reads_conversation: boolean
               reason?: string
               record_io: boolean
+              restart_cut_approval?: boolean
               resume_approval_ref?: string
               resume_at?: string
               resume_cancelled?: boolean
@@ -28299,6 +30767,8 @@ export interface paths {
               }
               /** @description The run's derived lifecycle state. */
               state: string
+              status_line?: string
+              status_updated_at?: string
               stopped_at?: string
               template_id?: string
               /** Format: int64 */
@@ -29394,6 +31864,124 @@ export interface paths {
     }
     trace?: never
   }
+  '/v1/m/sessions/workspaces/{ref}/backups': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Lists the backups that hold a folder, newest first, with the count and size of what each holds of it and never a file's name; only who may restore the folder, and an audit role in Olivares AI Business, reads it.
+     * @description Lists the backups that hold a folder, newest first, with the count and size of what each holds of it and never a file's name; only who may restore the folder, and an audit role in Olivares AI Business, reads it.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The backups that hold the folder, newest first, and whether the caller may restore it */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              can_restore: boolean
+              items: {
+                backup: string
+                created_at: string
+                /** Format: int64 */
+                files: number
+                /** Format: int64 */
+                size_bytes: number
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/workspaces/{ref}/files': {
     parameters: {
       query?: never
@@ -29889,6 +32477,8 @@ export interface paths {
           'X-Olivares-Tenant'?: string
           /** @description Replace the destination only when it is the version a read returned in its ETag (412 otherwise). Omit to replace whatever is there. */
           'If-Match'?: string
+          /** @description The value * takes a free name only: 409 when anything stands at the destination, a link that leads nowhere included. Omit to replace whatever is there. */
+          'If-None-Match'?: '*'
         }
         path: {
           /** @description Path parameter ref. */
@@ -31080,6 +33670,457 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/workspaces/{ref}/quick-commands': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * sessions module route (requires sessions:workspace:read)
+     * @description Lists the prompts shared in a folder, by name, to everyone who may read the folder.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The saved commands, by name */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              items: {
+                created_at: string
+                id: string
+                name: string
+                prompt: string
+                updated_at: string
+                /** Format: int64 */
+                version: number
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    /**
+     * sessions module route (requires sessions:workspace:write)
+     * @description Saves a prompt under a name for everyone who reads the folder, at most 200 of them, and records it in the audit ledger without its text; it takes the right to write in the folder.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The label of the command, trimmed; at most 200 characters, no control or invisible characters, and unlike every other name in the same library, letter case aside. */
+            name: string
+            /** @description The text the command puts in a message, kept as it is given; at most 16384 bytes of UTF-8. */
+            prompt: string
+          }
+        }
+      }
+      responses: {
+        /** @description The command as it was saved */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              created_at: string
+              id: string
+              name: string
+              prompt: string
+              updated_at: string
+              /** Format: int64 */
+              version: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description a command here already has the name, or 200 are saved here already */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/workspaces/{ref}/quick-commands/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * sessions module route (requires sessions:workspace:write)
+     * @description Deletes a command shared in a folder, for everyone who uses it there.
+     */
+    delete: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+          /** @description Path parameter id. */
+          id: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description the command is deleted */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    options?: never
+    head?: never
+    /**
+     * sessions module route (requires sessions:workspace:write)
+     * @description Changes the name or the prompt of a command shared in a folder; a version that is no longer the current one is refused, so nobody writes over a change they did not see.
+     */
+    patch: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+          /** @description Path parameter id. */
+          id: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The label of the command, trimmed; at most 200 characters, no control or invisible characters, and unlike every other name in the same library, letter case aside. */
+            name?: string
+            /** @description The text the command puts in a message, kept as it is given; at most 16384 bytes of UTF-8. */
+            prompt?: string
+            /**
+             * Format: int64
+             * @description The version the change is made on. When it is no longer the current one, the change is refused with 409; left out, the change is made on whatever is there.
+             */
+            version?: number
+          }
+        }
+      }
+      responses: {
+        /** @description The command as it is now */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              created_at: string
+              id: string
+              name: string
+              prompt: string
+              updated_at: string
+              /** Format: int64 */
+              version: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description a command here already has the name, or the command was changed since the version given */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    trace?: never
+  }
   '/v1/m/sessions/workspaces/{ref}/remote': {
     parameters: {
       query?: never
@@ -31419,6 +34460,141 @@ export interface paths {
         }
       }
     }
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/workspaces/{ref}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Puts what a backup holds of a folder into a new subfolder of it, restored-YYYYMMDD unless the request names another, and changes nothing that is there; symbolic links are left out and named, and the restore is recorded in the audit ledger before a file is written.
+     * @description Puts what a backup holds of a folder into a new subfolder of it, restored-YYYYMMDD unless the request names another, and changes nothing that is there; symbolic links are left out and named, and the restore is recorded in the audit ledger before a file is written.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The backup to restore from, as GET /workspaces/{ref}/backups names it. */
+            backup: string
+            /** @description The passphrase of a backup made with one of its own. Empty is the server's, which opens its scheduled backups. Never answered, recorded or logged. */
+            passphrase?: string
+            /** @description The new subfolder to restore into, relative to the folder. It must not exist. Empty is restored-YYYYMMDD, or the next free restored-YYYYMMDD-N. */
+            to?: string
+          }
+        }
+      }
+      responses: {
+        /** @description The new subfolder, what it holds and the links that were left out */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              backup: string
+              /** Format: int64 */
+              entries_left_out: number
+              /** Format: int64 */
+              files: number
+              links: {
+                path: string
+                target: string
+              }[]
+              /** Format: int64 */
+              links_left_out: number
+              path: string
+              /** Format: int64 */
+              size_bytes: number
+              workspace_ref: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -32854,7 +36030,7 @@ export interface paths {
     put?: never
     post?: never
     /**
-     * Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up)
+     * Remove a member from the resolved tenant: a scoped offboard that leaves the account and its other organizations alone (404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up; the answer has the header X-Olivares-Still-Superadmin: true when the person still administers the server)
      * @description Removes one member from the resolved tenant: a scoped offboard that leaves the account and its other organizations in place; 404 when the id is not a member; 409 when the caller removes itself or the last active owner; 403 when the member outranks the caller or the caller is confined to a workspace; a signed-in person also needs the administrative step-up.
      */
     delete: operations['removeMember']
@@ -32974,7 +36150,7 @@ export interface paths {
     put?: never
     /**
      * Create-or-reuse an account and grant its tenant membership (membership:write, AAL3 step-up; mode invite emails a single-use token, or returns it once with delivery link)
-     * @description Creates-or-reuses an account and grants its membership (membership:write, AAL3 step-up). Mode password sets the initial password; mode invite emails a single-use token, or with delivery link returns it once. An account this organization created and removed is re-admitted (a password replaces its own; an invitation only if it has no sign-in); one of its directory needs an owner, except by email (403 role_ceiling); a superadmin also re-admits one the deployment created that no organization has. Mode password refuses single sign-on people (409 sso_account) and members (409 account_has_own_credentials, already_member). Any other account answers 202 consent_required. Neither writes.
+     * @description Creates-or-reuses an account and grants its membership (membership:write, AAL3 step-up). Mode password sets the initial password; mode invite emails a single-use token, or with delivery link returns it once. An account this organization created and removed is re-admitted (a password replaces its own; an invitation only if it has no sign-in); one of its directory needs an owner, except by email (403 role_ceiling); a superadmin also re-admits one the deployment created, in no organization. Mode password refuses single sign-on people an owner does not re-admit (409 sso_account) and members (409 account_has_own_credentials, already_member). Any other: 202 consent_required. Neither writes.
      */
     post: operations['onboardMember']
     delete?: never
@@ -33145,8 +36321,8 @@ export interface paths {
     get?: never
     put?: never
     /**
-     * Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. Requires a configured administrative step-up
-     * @description Replaces the server's own certificate authority when it is one from before the limit to this server's name, so the next start makes a limited one and every device must trust the server again. Never automatic: an administrator past the configured step-up asks. 409 ca_already_limited when it is already limited, 409 ca_replace_unavailable when --tls-cert and --tls-key name the pair, 404 no_local_ca when another authority signed the served certificate. Audited.
+     * Replace the server's own authority, at an administrator's request only: one from before the limit to this server's names, one that does not cover the declared address, or one that does not permit a name the server serves (a new DHCP address). The authority is never replaced on its own; every device trusts the new one again from /trust. With new_authority the authority is replaced also when it is limited already, with a new key of the server. Requires a configured administrative step-up
+     * @description Replaces the server's own certificate authority when it is one from before the limit to this server's name, so the next start makes a limited one and every device must trust the server again. Never automatic: an administrator past the configured step-up asks. A body with new_authority true and a reason replaces it also when it is already limited, with a new key of the server; without them 409 ca_already_limited when it is already limited, 409 ca_replace_unavailable when --tls-cert and --tls-key name the pair, 404 no_local_ca when another authority signed the served certificate. Audited.
      */
     post: operations['replaceServerCA']
     delete?: never
@@ -33326,7 +36502,7 @@ export interface paths {
     put?: never
     post?: never
     /**
-     * Hard-delete a tenant org after the cloud grace period (superadmin)
+     * Hard-delete a tenant org after the cloud grace period (superadmin; a signed-in person also needs the administrative step-up)
      * @description Hard-deletes one tenant org and its data, the unrecoverable step after the grace period has expired. The org is verified to exist first, so a missing tenant is not reported as a successful purge.
      */
     delete: operations['dropOrg']
@@ -33998,12 +37174,17 @@ export interface paths {
           content: {
             'application/json': {
               audit_error?: string
+              command?: string
               /** Format: date-time */
               created_at: string
               driver: string
               error?: string
+              from_version?: string
               /** Format: uuid */
               id: string
+              /** @enum {string} */
+              kind?: 'update'
+              owner?: string
               plan_digest: string
               progress: string
               receipt?: unknown
@@ -35892,6 +39073,244 @@ export interface paths {
         }
       }
     }
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/agenttools/updates': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Proves which installer owns a tool's executable and says how it is updated, without changing anything.
+     * @description Proves which installer owns a tool's executable and says how it is updated, without changing anything.
+     */
+    get: {
+      parameters: {
+        query: {
+          driver: string
+        }
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Which installer owns the tool's executable, proven from its real path, and how it is updated */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              command?: string
+              driver: string
+              installed: boolean
+              /** Format: int64 */
+              live_sessions: number
+              /** @enum {string} */
+              owner: '' | 'olivares' | 'npm' | 'homebrew' | 'vendor' | 'unknown'
+              package?: string
+              pinned: boolean
+              program?: string
+              reason?: string
+              resolved_program?: string
+              /**
+               * @description install: plan and install the new release (POST /plans, POST /installs). owner: POST /updates. none: not from here; reason says why and command is what to run on the server.
+               * @enum {string}
+               */
+              update_with: 'install' | 'owner' | 'none'
+              version?: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden / step-up required */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description required evidence or store unavailable */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    /**
+     * Updates a tool in place with the installer that owns it, and succeeds only when its version changed.
+     * @description Updates a tool in place with the installer that owns it, and succeeds only when its version changed.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            driver: string
+            /** Format: uuid */
+            request_id: string
+          }
+        }
+      }
+      responses: {
+        /** @description Update job accepted or identical request replayed; it succeeds only when the tool's version changed */
+        202: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              audit_error?: string
+              command?: string
+              /** Format: date-time */
+              created_at: string
+              driver: string
+              error?: string
+              from_version?: string
+              /** Format: uuid */
+              id: string
+              /** @enum {string} */
+              kind?: 'update'
+              owner?: string
+              plan_digest: string
+              progress: string
+              receipt?: unknown
+              /** @enum {string} */
+              state: 'running' | 'succeeded' | 'failed' | 'interrupted'
+              /** Format: date-time */
+              updated_at: string
+              version: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden / step-up required */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description required evidence or store unavailable */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -43509,6 +46928,11 @@ export interface paths {
                 scope_ref: string
                 scope_tree: string
               }[]
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
+              }[]
               session_egress_hosts?: string[]
               state: string
               updated_at: string
@@ -43682,6 +47106,11 @@ export interface paths {
               seat_needed_by?: {
                 scope_ref: string
                 scope_tree: string
+              }[]
+              session_devices?: {
+                cdi?: string[]
+                name: string
+                nodes?: string[]
               }[]
               session_egress_hosts?: string[]
               state: string
@@ -46598,6 +50027,447 @@ export interface paths {
     options?: never
     head?: never
     patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/quick-commands': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Lists the prompts the caller saved for themselves, by name; nobody else reads them.
+     * @description Lists the prompts the caller saved for themselves, by name; nobody else reads them.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The saved commands, by name */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              items: {
+                created_at: string
+                id: string
+                name: string
+                prompt: string
+                updated_at: string
+                /** Format: int64 */
+                version: number
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    /**
+     * Saves a prompt under a name for the caller alone, at most 200 of them, and records it in the audit ledger without its text.
+     * @description Saves a prompt under a name for the caller alone, at most 200 of them, and records it in the audit ledger without its text.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The label of the command, trimmed; at most 200 characters, no control or invisible characters, and unlike every other name in the same library, letter case aside. */
+            name: string
+            /** @description The text the command puts in a message, kept as it is given; at most 16384 bytes of UTF-8. */
+            prompt: string
+          }
+        }
+      }
+      responses: {
+        /** @description The command as it was saved */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              created_at: string
+              id: string
+              name: string
+              prompt: string
+              updated_at: string
+              /** Format: int64 */
+              version: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description a command here already has the name, or 200 are saved here already */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/quick-commands/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Deletes one of the caller's own saved commands.
+     * @description Deletes one of the caller's own saved commands.
+     */
+    delete: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter id. */
+          id: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description the command is deleted */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    options?: never
+    head?: never
+    /**
+     * Changes the name or the prompt of one of the caller's own saved commands; a version that is no longer the current one is refused.
+     * @description Changes the name or the prompt of one of the caller's own saved commands; a version that is no longer the current one is refused.
+     */
+    patch: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter id. */
+          id: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The label of the command, trimmed; at most 200 characters, no control or invisible characters, and unlike every other name in the same library, letter case aside. */
+            name?: string
+            /** @description The text the command puts in a message, kept as it is given; at most 16384 bytes of UTF-8. */
+            prompt?: string
+            /**
+             * Format: int64
+             * @description The version the change is made on. When it is no longer the current one, the change is refused with 409; left out, the change is made on whatever is there.
+             */
+            version?: number
+          }
+        }
+      }
+      responses: {
+        /** @description The command as it is now */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              created_at: string
+              id: string
+              name: string
+              prompt: string
+              updated_at: string
+              /** Format: int64 */
+              version: number
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description a command here already has the name, or the command was changed since the version given */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
     trace?: never
   }
   '/v1/m/sessions/restrictions': {
@@ -50393,6 +54263,25 @@ export interface components {
         type?: string
       }[]
     }
+    /** @description Whether this server takes Olivares AI releases by itself, read from local files and timers only; the same answer as `olivares doctor`. It never changes healthy or ready. */
+    AutomaticUpdates: {
+      /**
+       * @description yes: every condition was read and holds; no: something leaves the releases out, which is a valid choice; unknown: a condition could not be read.
+       * @enum {string}
+       */
+      answer: 'yes' | 'no' | 'unknown'
+      /** @description What an administrator runs to change a no or an unknown on this system. The server never runs it. */
+      command?: string
+      /**
+       * Format: date-time
+       * @description With yes: when the tool runs next; the service restarts when it installs a release. Absent when the host does not say.
+       */
+      next_run?: string
+      /** @description What decided the answer, in one or two sentences. */
+      reason: string
+      /** @description With yes: what installs the releases. */
+      tool?: string
+    }
     BrowserSessionResponse: {
       csrf_token: string
       /** Format: date-time */
@@ -50813,10 +54702,10 @@ export interface components {
       last_run?: string
       last_run_error?: string
       /**
-       * @description Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content).
+       * @description Machine-readable reason when last_run_status is failed (unknown_content: bundle written and kept without the undeclared paths in last_run_unknown_content; interrupted: the server stopped or ended before the backup finished, and the backup runs again once).
        * @enum {string}
        */
-      last_run_failure_reason?: 'unknown_content'
+      last_run_failure_reason?: 'unknown_content' | 'interrupted'
       /**
        * @description The most recent scheduled run's outcome, so a failing schedule is not a silent gap. When undeclared data-directory content is found, last_run_status is failed with last_run_failure_reason="unknown_content" and last_run_unknown_content listing the omitted paths while keeping the written bundle.
        * @enum {string}
@@ -50830,10 +54719,10 @@ export interface components {
       last_verify_bundle?: string
       last_verify_error?: string
       /**
-       * @description Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths).
+       * @description Machine-readable reason when last_verify_status is failed (unknown_content: ledger restored, but the bundle omitted undeclared data-directory paths; interrupted: the server stopped or ended before the test finished, and the test runs again once).
        * @enum {string}
        */
-      last_verify_failure_reason?: 'unknown_content'
+      last_verify_failure_reason?: 'unknown_content' | 'interrupted'
       /** @description How long the last completed scheduled restore test took, from extracting the bundle to the ledger re-verified. */
       last_verify_rto_ms?: number
       /**
@@ -51177,6 +55066,7 @@ export interface components {
         /** Format: int64 */
         used_bytes: number
       }
+      automatic_updates?: components['schemas']['AutomaticUpdates']
       /** @description Connector KINDS this build can wire (the catalog). A capability of the binary, not a live fleet: non-zero on a clean install with nothing configured. */
       connectors_available: number
       /** @description Connector INSTANCES in the durable source roster, enabled or not. */
@@ -51753,7 +55643,7 @@ export interface components {
         /** @description Operator explanation of why this module cannot run on this host (for example, the packaged document converter is not installed). When present, running is false. */
         unavailable_reason?: string
       }[]
-      /** @description The change is saved and applies the next time the engine starts: a module it turns on or off is built at start, and the engine did not restart because a session runs or because it cannot restart itself. No session was stopped. */
+      /** @description The change is saved and part of it applies the next time the engine starts: a module it turns on or off is built at start, and the engine did not restart because a session runs or because it cannot restart itself. That module waits, with those that need it; the rest of the change runs now. No session was stopped. */
       restart_required?: boolean
       /** @description The engine is restarting itself to apply the change. */
       restarting?: boolean
@@ -52147,6 +56037,12 @@ export interface components {
       saved_public_url: string
       /** @description --public-url or OLIVARES_PUBLIC_URL sets the address; a saved one does not apply and saving answers 409 address_set_by_deployment. */
       set_by_deployment: boolean
+    }
+    ServerCAReplace: {
+      /** @description Make a new authority with a new key, and a new key of the server, also when the authority in use is limited to this server's names. Every device must trust the server again, and a pin on the server's key stops matching. Without it an authority that is limited already answers 409 ca_already_limited. */
+      new_authority?: boolean
+      /** @description Why; required with new_authority. The audit record keeps it. */
+      reason?: string
     }
     ServerCAReplaced: {
       /** @description The engine is restarting to make a new authority limited to this server's name. */
@@ -56242,6 +60138,15 @@ export interface operations {
           'application/json': components['schemas']['Error']
         }
       }
+      /** @description The server could not read what it must check first, and nothing was changed; try again after Retry-After */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
     }
   }
   logout: {
@@ -58480,6 +62385,15 @@ export interface operations {
           'application/json': components['schemas']['Error']
         }
       }
+      /** @description The server could not read what it must check first, and nothing was changed; try again after Retry-After */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
     }
   }
   webauthnAuthenticateOptions: {
@@ -59078,6 +62992,15 @@ export interface operations {
       }
       /** @description Rate limited */
       429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description The server could not read what it must check first, and nothing was changed; try again after Retry-After */
+      503: {
         headers: {
           [name: string]: unknown
         }
@@ -67700,7 +71623,11 @@ export interface operations {
       path?: never
       cookie?: never
     }
-    requestBody?: never
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ServerCAReplace']
+      }
+    }
     responses: {
       /** @description OK */
       200: {
@@ -70096,6 +74023,15 @@ export interface operations {
       }
       /** @description Rate limited */
       429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description The server could not read what it must check first, and nothing was changed; try again after Retry-After */
+      503: {
         headers: {
           [name: string]: unknown
         }

@@ -173,7 +173,7 @@ main.
 | `anthropic` | `claude`, `opencode`, `kimi-code`, `glm-agent` | `claude`, `kimi-code`, `glm-agent` |
 | `openai` | `codex`, `opencode`, `qwen-code` | `codex`, `qwen-code` |
 | `xai` | `opencode` |  |
-| `gemini` | `gemini-cli`, `antigravity` |  |
+| `gemini` | `antigravity` |  |
 | `openai_compatible` | `codex`, `opencode`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` | `codex`, `qwen-code`, `mistral-vibe`, `kimi-code`, `glm-agent` |
 | `ollama` | `codex`, `opencode`, `qwen-code` | `codex`, `opencode`, `qwen-code` |
 
@@ -212,8 +212,7 @@ Cela nécessite `sessions:profile:write` ; sans cette permission, sélectionnez 
 profil explicitement. Les refus lors de la résolution du profil et du lancement
 restent applicables.
 
-Depuis la console, le même chemin est **Prise en main → Agents et première session**,
-ou **Sessions → Nouvelle session**.
+Depuis la console, passez par **Sessions → Nouvelle session**.
 
 ## Rotation et révocation
 
@@ -268,7 +267,7 @@ et n’a besoin d’aucune des deux variables.
 
 ## Voir aussi
 
-- [Fournisseurs et outils](/reference/providers-and-tools/)
+- [Fournisseurs et outils](/fr/reference/providers-and-tools/)
 - [Exploiter une session fournisseur](/fr/how-to/operate-provider-sessions/)
 - [Votre première heure](/fr/how-to/first-hour/)
 - [Référence de la CLI](/fr/reference/cli/)

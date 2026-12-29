@@ -1,10 +1,8 @@
 ---
 title: "OpenTelemetry GenAI (cualquier agente instrumentado)"
 description: >-
-  Alimenta el mapa de accesos y FinOps desde CUALQUIER agente instrumentado con
-  OTel — LangChain, LangGraph, CrewAI, AutoGen, Google ADK y similares — mediante
-  el perfil de ingesta neutral gen_ai.*: opt-in, fijado a semconv v1.41.1,
-  normalizando los tres dialectos de GenAI que coexisten en flotas reales.
+  OpenTelemetry GenAI para Claude Code y otros agentes: envía gen_ai.* por OTLP
+  al mapa de acceso y FinOps (opt-in, semconv v1.41.1).
 sidebar:
   order: 4
 ---
@@ -14,7 +12,7 @@ cooperativo que ejecutas. El mismo conector que recibe la telemetría de Claude
 Code (`kind: claude`) lleva un **perfil OpenTelemetry GenAI opt-in y neutral
 respecto al proveedor**: apunta cualquier agente o framework instrumentado con
 OTel al mismo receptor OTLP, y su telemetría `gen_ai.*` alimenta el mapa de
-accesos (access map) (Olivares AI Engineer) y la canalización de costes — LangChain, LangGraph, CrewAI,
+acceso (Olivares AI Engineer) y la canalización de costes — LangChain, LangGraph, CrewAI,
 AutoGen, Google ADK y cualquier otra cosa que emita las convenciones semánticas
 de GenAI en spans o eventos de log.
 
@@ -90,13 +88,13 @@ no de un puerto OTLP público.
 
 ## Qué verás en la consola
 
-Las sesiones instrumentadas aparecen en **Sessions** como actividad en vivo,
-atribuidas al agente emisor; sus llamadas al modelo alimentan **Budgets**;
+Las sesiones instrumentadas aparecen en **Sesiones** como actividad en vivo,
+atribuidas al agente emisor; sus llamadas al modelo alimentan **Presupuestos**;
 los spans de MCP y de herramientas aportan aristas al **Mapa de accesos** (Olivares AI Engineer) como
 cualquier fuente cooperativa:
 
-<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="La vista Sessions mostrando actividad de sesión de agente en vivo desde telemetría cooperativa." />
-<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="La vista Sessions mostrando actividad de sesión de agente en vivo desde telemetría cooperativa." />
+<img class="light:sl-hidden" src="/console/sessions-dark.png" alt="La tabla de sesiones: el estado, el modelo, los tokens y el coste de cada una." />
+<img class="dark:sl-hidden" src="/console/sessions-light.png" alt="La tabla de sesiones: el estado, el modelo, los tokens y el coste de cada una." />
 
 ## Límites honestos
 

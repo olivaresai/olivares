@@ -15,10 +15,12 @@ import { Button } from '@/components/ui/button'
 import { withInlineCommands } from '@/components/ui/inline-commands'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { NewerVersionNotice } from '@/components/ui/newer-version-notice'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { KvList, KvRow } from '@/components/ui/kv'
 import { MetricStat, StatGrid } from '@/components/ui/figures'
+import { useHeldVersion, type HeldPress } from '@/lib/hooks/use-held-version'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { drApi, drKeys } from './api'
 import { UnknownContentNotice } from './job-progress'
@@ -76,7 +78,9 @@ function ProtectionStatus({
         {t('schedule.lastVerify')}:{' '}
         {data.last_verify
           ? formatDateTime(data.last_verify)
-          : t('schedule.notAvailable')}
+          : data.enabled && data.verify_cron && !data.last_run
+            ? t('schedule.nothingToVerify')
+            : t('schedule.notAvailable')}
         {data.last_verify_status && (
           <> · {t(`job.status.${data.last_verify_status}`)}</>
         )}
@@ -286,91 +290,43 @@ function cronPreview(
   return trimmed
 }
 
+/** The policy a save writes, as the form holds it. The rest of the schedule is status. */
+interface SchedulePolicy {
+  enabled: boolean
+  cron: string
+  retainDays: number
+  dualControl: boolean
+  verifyCron: string
+  rpoHours: number
+  rtoMinutes: number | undefined
+  offsite: DROffsite
+  localTarget: string
+}
+
+const policyOf = (data: DRSchedule): SchedulePolicy => ({
+  enabled: data.enabled,
+  cron: data.cron,
+  retainDays: data.retain_days,
+  dualControl: data.require_dual_control_restore ?? false,
+  verifyCron: data.verify_cron ?? '',
+  rpoHours: data.rpo_hours ?? 24,
+  rtoMinutes: data.rto_minutes,
+  offsite: data.offsite ?? emptyOffsite,
+  localTarget: data.local_target ?? '',
+})
+const storedPolicy = (data: DRSchedule) => JSON.stringify(policyOf(data))
+
 export function BackupSchedule() {
   const { t } = useTranslation('backups')
   const scheduleQ = useQuery({
     queryKey: drKeys.schedule(),
     queryFn: () => drApi.getSchedule(),
   })
-
-  // Local form state, seeded from the query.
-  const [enabled, setEnabled] = useState(false)
-  const [cron, setCron] = useState('')
-  const [retainDays, setRetainDays] = useState(30)
-  const [dualControl, setDualControl] = useState(false)
-  const [dirty, setDirty] = useState(false)
-  const [verifyCron, setVerifyCron] = useState('')
-  const [rpoHours, setRpoHours] = useState(24)
-  const [rtoMinutes, setRtoMinutes] = useState<number | undefined>(undefined)
-  const [offsite, setOffsite] = useState<DROffsite>(emptyOffsite)
-  const [localTarget, setLocalTarget] = useState('')
-
-  // Status-only refreshes must not erase a draft. Actual policy changes still
-  // reseed it, including a restore gate another administrator changed.
-  // Adjust during render: an effect that setState here was the cascading-render defect.
-  const data = scheduleQ.data
-  const [seeded, setSeeded] = useState<DRSchedule | undefined>(undefined)
-  if (
-    data !== undefined &&
-    data !== seeded &&
-    (!dirty ||
-      data.enabled !== seeded?.enabled ||
-      data.cron !== seeded?.cron ||
-      data.retain_days !== seeded?.retain_days ||
-      data.require_dual_control_restore !==
-        seeded?.require_dual_control_restore ||
-      data.verify_cron !== seeded?.verify_cron ||
-      data.rpo_hours !== seeded?.rpo_hours ||
-      data.rto_minutes !== seeded?.rto_minutes ||
-      data.offsite !== seeded?.offsite ||
-      data.local_target !== seeded?.local_target)
-  ) {
-    setSeeded(data)
-    setEnabled(data.enabled)
-    setCron(data.cron)
-    setRetainDays(data.retain_days)
-    setDualControl(data.require_dual_control_restore ?? false)
-    setDirty(false)
-    setVerifyCron(data.verify_cron ?? '')
-    setRpoHours(data.rpo_hours ?? 24)
-    setRtoMinutes(data.rto_minutes)
-    setOffsite(data.offsite ?? emptyOffsite)
-    setLocalTarget(data.local_target ?? '')
-  }
-
-  const saveMutation = usePrivilegedMutation<void, DRSchedule>({
-    stepUpAction: 'backups',
-    mutationFn: () =>
-      drApi.updateSchedule({
-        enabled,
-        cron: cron.trim(),
-        retain_days: retainDays,
-        require_dual_control_restore: dualControl,
-        verify_cron: verifyCron.trim(),
-        rpo_hours: rpoHours,
-        rto_minutes: rtoMinutes ?? 0,
-        offsite,
-        // Sent only when it changed: the engine checks a named disk is mounted and
-        // writable and asks a system administrator for it, which a cron change must
-        // not depend on. Changing it asks for the step-up, retention on or off.
-        ...(localTarget.trim() !== (seeded?.local_target ?? '')
-          ? { local_target: localTarget.trim() }
-          : {}),
-      }),
-    invalidateKeys: [drKeys.schedule()],
-    successMessage: t('schedule.updated'),
-    onDone: () => setDirty(false),
-  })
-
-  const markDirty = () => {
-    if (!dirty) setDirty(true)
-  }
-
   // Never a form seeded from nothing: its Save would write the defaults over
   // the real schedule (copies off, offsite target and restore gate cleared).
   // Until the first answer: its failure, or the wait (a first read paused
   // offline is neither loading nor failed).
-  if (!data) {
+  if (!scheduleQ.data) {
     return scheduleQ.error ? (
       <QueryErrorState
         error={scheduleQ.error}
@@ -384,6 +340,87 @@ export function BackupSchedule() {
       </div>
     )
   }
+  return (
+    <ScheduleForm data={scheduleQ.data} reread={() => scheduleQ.refetch()} />
+  )
+}
+
+function ScheduleForm({
+  data,
+  reread,
+}: {
+  data: DRSchedule
+  reread: () => unknown
+}) {
+  const { t } = useTranslation(['backups', 'common'])
+  const [policy, setPolicy] = useState(() => policyOf(data))
+  const {
+    enabled,
+    cron,
+    retainDays,
+    dualControl,
+    verifyCron,
+    rpoHours,
+    rtoMinutes,
+    offsite,
+    localTarget,
+  } = policy
+  const change = (part: Partial<SchedulePolicy>) =>
+    setPolicy((now) => ({ ...now, ...part }))
+  const held = useHeldVersion({
+    latest: data,
+    versionOf: storedPolicy,
+    draft: JSON.stringify(policy),
+    draftOf: storedPolicy,
+    fill: (stored) => setPolicy(policyOf(stored)),
+    stored: async () => storedPolicy(await drApi.getSchedule()),
+    reread,
+  })
+  // The restore gate another administrator set or lifted holds at once, also in a form with
+  // unsaved changes: saving the rest over their version must not undo it by the way.
+  const gate = data.require_dual_control_restore ?? false
+  const [gateSeen, setGateSeen] = useState(gate)
+  if (gate !== gateSeen) {
+    setGateSeen(gate)
+    change({ dualControl: gate })
+  }
+
+  const saveMutation = usePrivilegedMutation<
+    { body: DRSchedule; press: HeldPress },
+    DRSchedule
+  >({
+    stepUpAction: 'backups',
+    mutationFn: async ({ body, press }) => {
+      await held.check(press, null)
+      return drApi.updateSchedule(body)
+    },
+    invalidateKeys: [drKeys.schedule()],
+    successMessage: t('schedule.updated'),
+    onDone: (stored, { press }) => held.saved(press, storedPolicy(stored)),
+    onError: held.refused,
+  })
+  const newer = held.newer && !saveMutation.isPending
+  // What is on the page at the press is what is sent, also after a step-up.
+  const save = () =>
+    saveMutation.mutate({
+      body: {
+        enabled,
+        cron: cron.trim(),
+        retain_days: retainDays,
+        require_dual_control_restore: dualControl,
+        verify_cron: verifyCron.trim(),
+        rpo_hours: rpoHours,
+        rto_minutes: rtoMinutes ?? 0,
+        offsite,
+        // Sent only when it changed: the engine checks a named disk is mounted and
+        // writable and asks a system administrator for it, which a cron change must
+        // not depend on. Changing it asks for the step-up, retention on or off.
+        ...(localTarget.trim() !== (data.local_target ?? '')
+          ? { local_target: localTarget.trim() }
+          : {}),
+      },
+      press: held.now,
+    })
 
   return (
     <div className="flex flex-col gap-6 rounded-lg border border-border bg-surface p-6">
@@ -394,15 +431,14 @@ export function BackupSchedule() {
         </p>
       </div>
 
-      {data && <ProtectionStatus data={data} />}
+      <ProtectionStatus data={data} />
 
       <div className="flex items-center gap-3">
         <Switch
           id="schedule-enabled"
           checked={enabled}
           onCheckedChange={(v) => {
-            setEnabled(v)
-            markDirty()
+            change({ enabled: v })
           }}
           aria-label={t('schedule.enableAria')}
         />
@@ -423,8 +459,7 @@ export function BackupSchedule() {
           id="schedule-cron"
           value={cron}
           onChange={(e) => {
-            setCron(e.target.value)
-            markDirty()
+            change({ cron: e.target.value })
           }}
           placeholder={t('schedule.cronPlaceholder')}
           mono
@@ -444,8 +479,7 @@ export function BackupSchedule() {
           max={3650}
           value={retainDays}
           onChange={(e) => {
-            setRetainDays(Number(e.target.value) || 0)
-            markDirty()
+            change({ retainDays: Number(e.target.value) || 0 })
           }}
           disabled={!enabled}
           className="w-32"
@@ -461,8 +495,7 @@ export function BackupSchedule() {
           id="schedule-local-target"
           value={localTarget}
           onChange={(e) => {
-            setLocalTarget(e.target.value)
-            markDirty()
+            change({ localTarget: e.target.value })
           }}
           placeholder={t('schedule.localTargetPlaceholder')}
           mono
@@ -474,8 +507,7 @@ export function BackupSchedule() {
           id="verify-cron"
           value={verifyCron}
           onChange={(e) => {
-            setVerifyCron(e.target.value)
-            markDirty()
+            change({ verifyCron: e.target.value })
           }}
           mono
         />
@@ -488,8 +520,7 @@ export function BackupSchedule() {
           max={8760}
           value={rpoHours}
           onChange={(e) => {
-            setRpoHours(Number(e.target.value))
-            markDirty()
+            change({ rpoHours: Number(e.target.value) })
           }}
           className="w-32"
         />
@@ -502,10 +533,10 @@ export function BackupSchedule() {
           max={10080}
           value={rtoMinutes ?? ''}
           onChange={(e) => {
-            setRtoMinutes(
-              e.target.value === '' ? undefined : Number(e.target.value),
-            )
-            markDirty()
+            change({
+              rtoMinutes:
+                e.target.value === '' ? undefined : Number(e.target.value),
+            })
           }}
           className="w-32"
         />
@@ -526,8 +557,7 @@ export function BackupSchedule() {
               id={`offsite-${key}`}
               value={offsite[key] ?? ''}
               onChange={(e) => {
-                setOffsite({ ...offsite, [key]: e.target.value })
-                markDirty()
+                change({ offsite: { ...offsite, [key]: e.target.value } })
               }}
             />
           </Field>
@@ -549,11 +579,12 @@ export function BackupSchedule() {
                   max={3650}
                   value={offsite.gfs[key]}
                   onChange={(e) => {
-                    setOffsite({
-                      ...offsite,
-                      gfs: { ...offsite.gfs, [key]: Number(e.target.value) },
+                    change({
+                      offsite: {
+                        ...offsite,
+                        gfs: { ...offsite.gfs, [key]: Number(e.target.value) },
+                      },
                     })
-                    markDirty()
                   }}
                 />
               </Field>
@@ -568,8 +599,7 @@ export function BackupSchedule() {
             id="schedule-dual-control"
             checked={dualControl}
             onCheckedChange={(v) => {
-              setDualControl(v)
-              markDirty()
+              change({ dualControl: v })
             }}
             aria-label={t('schedule.dualControlAria')}
           />
@@ -587,12 +617,10 @@ export function BackupSchedule() {
             after a save would otherwise read as "the save failed". Say what is
             actually happening: the request is recorded, the gate still holds
             until the stated instant, and re-enabling cancels it. */}
-        {scheduleQ.data?.dual_control_disarm_effective_at && (
+        {data.dual_control_disarm_effective_at && (
           <p className="text-caption font-medium text-warning" role="status">
             {t('schedule.dualControlDisarmPending', {
-              when: formatDateTime(
-                scheduleQ.data.dual_control_disarm_effective_at,
-              ),
+              when: formatDateTime(data.dual_control_disarm_effective_at),
             })}{' '}
             {/* WHO asked is the load-bearing half of a two-person control, and the
                 engine has been sending it (core/api/dr_schedule.go
@@ -605,23 +633,24 @@ export function BackupSchedule() {
                 ATTRIBUTION — a legacy token actor, say — never "nobody requested it".
                 Interpolating it anyway would print a blank name where the operator
                 reads an identity, which is the failure this line exists to remove. */}
-            {scheduleQ.data.dual_control_disarm_requested_by
+            {data.dual_control_disarm_requested_by
               ? t('schedule.dualControlDisarmRequestedBy', {
-                  who: scheduleQ.data.dual_control_disarm_requested_by,
+                  who: data.dual_control_disarm_requested_by,
                 })
               : null}
           </p>
         )}
       </div>
 
+      {newer && <NewerVersionNotice onLoad={held.load} />}
       <div>
         <Button
           variant="primary"
-          onClick={() => saveMutation.mutate()}
-          disabled={saveMutation.isPending || !dirty}
+          onClick={save}
+          disabled={saveMutation.isPending || !held.changed}
         >
           {saveMutation.isPending && <Spinner size="sm" aria-hidden />}
-          {t('schedule.save')}
+          {newer ? t('common:newerVersion.saveOver') : t('schedule.save')}
         </Button>
       </div>
     </div>

@@ -290,14 +290,17 @@ func ssrfSafeClient() *http.Client {
 	}
 }
 
-// reservedIP reports whether ip is a private, link-local, multicast or unspecified
-// address that an outbound metadata fetch must never reach. Loopback is exempted (it
-// is the only special range allowed, for local development).
+// reservedIP reports whether ip is an address that an outbound metadata fetch must never
+// reach: private, link-local, unspecified or a cloud's metadata service, also as the IPv4
+// address inside an IPv6 one. Loopback is exempted (it is the only special range allowed,
+// for local development), but not inside another address.
 func reservedIP(ip net.IP) bool {
 	if ip.IsLoopback() {
 		return false
 	}
-	return ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+	ip = netbind.InnerIPv4(ip)
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() ||
+		netbind.MetadataAddress(ip)
 }
 
 // bearer obtains an access token bound to this server for authorized introspection.

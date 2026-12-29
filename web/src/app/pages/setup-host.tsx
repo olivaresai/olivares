@@ -4,9 +4,8 @@
 import { useMutation } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AuthShell } from '@/components/layout/auth-shell'
+import { AuthSheet, AuthShell, AuthTitle } from '@/components/layout/auth-shell'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toaster'
@@ -104,92 +103,88 @@ export function HostAccountStep({
 
   return (
     <AuthShell>
-      <Card>
-        <div className="p-6">
-          <div className="mb-5 flex flex-col gap-1">
-            <h1 className="font-display text-title text-foreground">
-              {t('setup.hostTitle')}
-            </h1>
-            <p className="text-body text-muted-foreground">
-              {t('setup.hostBody', { url: cockpit })}
-            </p>
-          </div>
-          <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-            {knownToken ? null : (
-              <Field label={t('auth:setup.token')} htmlFor="host-token">
-                <Input
-                  id="host-token"
-                  mono
-                  autoComplete="off"
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                />
-              </Field>
-            )}
-            <Field
-              label={t('setup.hostAccount')}
-              htmlFor="host-account"
-              description={t('setup.hostAccountHelp')}
-              error={accountError}
-              fix={accountError && t('common:fix.pickOther')}
-            >
-              <Input
-                id="host-account"
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                aria-invalid={!!accountError}
-                value={account}
-                onChange={(e) => setAccount(e.target.value)}
-              />
-            </Field>
-            <Field
-              label={t('setup.hostPassword')}
-              htmlFor="host-password"
-              description={t('setup.hostPasswordHelp')}
-              error={passwordError}
-              fix={passwordError && t('auth:invite.weakPasswordFix')}
-            >
-              <Input
-                id="host-password"
-                type="password"
-                autoComplete="new-password"
-                aria-invalid={!!passwordError}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </Field>
-            <Field
-              label={t('setup.hostConfirm')}
-              htmlFor="host-confirm"
-              error={confirmError}
-              fix={confirmError && t('auth:invite.mismatchFix')}
-            >
-              <Input
-                id="host-confirm"
-                type="password"
-                autoComplete="new-password"
-                aria-invalid={!!confirmError}
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-              />
-            </Field>
-            {submitError && (
-              <p className="text-body text-danger" role="alert">
-                {submitError}
-              </p>
-            )}
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={mutation.isPending}
-              className="w-full"
-            >
-              {t('setup.hostCreate')}
-            </Button>
-          </form>
+      <AuthSheet>
+        <div className="flex flex-col gap-1">
+          <AuthTitle>{t('setup.hostTitle')}</AuthTitle>
+          <p className="text-body text-muted-foreground">
+            {t('setup.hostBody', { url: cockpit })}
+          </p>
         </div>
-      </Card>
+        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+          {knownToken ? null : (
+            <Field label={t('auth:setup.token')} htmlFor="host-token">
+              <Input
+                id="host-token"
+                mono
+                autoComplete="off"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+            </Field>
+          )}
+          <Field
+            label={t('setup.hostAccount')}
+            htmlFor="host-account"
+            description={t('setup.hostAccountHelp')}
+            error={accountError}
+            fix={accountError && t('common:fix.pickOther')}
+          >
+            <Input
+              id="host-account"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-invalid={!!accountError}
+              value={account}
+              onChange={(e) => setAccount(e.target.value)}
+            />
+          </Field>
+          <Field
+            label={t('setup.hostPassword')}
+            htmlFor="host-password"
+            description={t('setup.hostPasswordHelp')}
+            error={passwordError}
+            fix={passwordError && t('auth:invite.weakPasswordFix')}
+          >
+            <Input
+              id="host-password"
+              type="password"
+              autoComplete="new-password"
+              aria-invalid={!!passwordError}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Field>
+          <Field
+            label={t('setup.hostConfirm')}
+            htmlFor="host-confirm"
+            error={confirmError}
+            fix={confirmError && t('auth:invite.mismatchFix')}
+          >
+            <Input
+              id="host-confirm"
+              type="password"
+              autoComplete="new-password"
+              aria-invalid={!!confirmError}
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+            />
+          </Field>
+          {submitError && (
+            <p className="text-body text-danger" role="alert">
+              {submitError}
+            </p>
+          )}
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={mutation.isPending}
+            className="w-full"
+          >
+            {t('setup.hostCreate')}
+          </Button>
+        </form>
+      </AuthSheet>
     </AuthShell>
   )
 }

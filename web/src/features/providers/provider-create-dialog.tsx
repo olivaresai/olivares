@@ -41,6 +41,7 @@ import { useProviderBoundary } from './auth-boundary'
 import {
   CUSTOM_ENDPOINT_KINDS,
   LOCAL_HTTP_KINDS,
+  OLLAMA_BASE_URL,
   PROVIDER_KINDS,
   recordServesDriver,
 } from './kinds'
@@ -53,10 +54,8 @@ import type {
 } from './types'
 import './i18n'
 
-/** The address a local Ollama listens on: the form fills it in whenever the provider is
- * ollama, whether the form opens on it (the setup wizard's "Add a local model") or the
- * operator picks it. */
-const OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
+/** The form fills in a local Ollama's address whenever the provider is ollama, whether the
+ * form opens on it (the setup wizard's "Add a local model") or the operator picks it. */
 const defaultBaseURL = (kind: ProviderKind | '') =>
   kind === 'ollama' ? OLLAMA_BASE_URL : ''
 
@@ -353,17 +352,15 @@ export function ProviderCreateDialog({
             <Field
               label={t('create.baseURL')}
               required={endpointRequired}
-              description={
+              description={t(
                 kind === 'ollama'
-                  ? undefined
-                  : t(
-                      endpointRequired
-                        ? 'create.requiredEndpointHint'
-                        : LOCAL_HTTP_KINDS.includes(kind)
-                          ? 'create.baseURLLocalHint'
-                          : 'create.baseURLHint',
-                    )
-              }
+                  ? 'create.localEndpointHint'
+                  : endpointRequired
+                    ? 'create.requiredEndpointHint'
+                    : LOCAL_HTTP_KINDS.includes(kind)
+                      ? 'create.baseURLLocalHint'
+                      : 'create.baseURLHint',
+              )}
             >
               <Input
                 value={baseURL}
@@ -407,7 +404,7 @@ export function ProviderCreateDialog({
               href={presetLink.href}
               target="_blank"
               rel="noreferrer noopener"
-              className="inline-flex items-center gap-1 self-start text-caption text-foreground underline underline-offset-2"
+              className="inline-flex items-center gap-1 self-start text-caption text-text underline underline-offset-2"
             >
               <ExternalLink aria-hidden className="size-3.5" />
               {t(presetLink.key ? 'create.keyLink' : 'create.docsLink', {
@@ -439,7 +436,7 @@ export function ProviderCreateDialog({
             <p
               id={missingFieldsId}
               role="status"
-              className="text-caption text-muted-foreground"
+              className="text-caption text-text-2"
             >
               {t('create.missingFields', { fields: missingFields.join(', ') })}
             </p>

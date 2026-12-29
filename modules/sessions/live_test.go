@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
@@ -66,7 +65,7 @@ func newSess(t *testing.T) (*Module, store.Store, model.TenantID, *testClock) {
 	clk := &testClock{now: baseTime}
 	m.clock = clk
 	ctx := context.Background()
-	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}, m.RegisterSchema)
+	st, err := openSessionsTemplateStore(ctx, t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}

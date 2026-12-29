@@ -25,10 +25,13 @@ A configuration with `useDefault = true` gets those default rules in the same pl
 inline allow comment, a .gitleaksignore and a .git directory do not: the first two hide nothing, and the last is not read.
 
   scan-secrets.py --source DIR --report FILE [--config FILE] [--timeout SECONDS]
-  scan-secrets.py --write-config FILE [--config FILE] [--keep-paths]
+  scan-secrets.py --write-config FILE [--config FILE] [--keep-paths] [--subtree DIR]
 
 --write-config writes the configuration alone, for a scan of history, where git's output cannot be copied in blocks.
 --keep-paths leaves the list of file names in it: for old commits, which nobody can correct.
+--subtree adds the allowlists of DIR/.gitleaks.toml, when there is one: DIR holds a repository imported with its history,
+and each exception counts for its file in DIR and for the same file in that history, which has it at the root. A scan of
+files never reads them, so an exception of an imported repository cannot admit a secret in what is published.
 
 The report is a JSON list with, for each finding: RuleID, File (relative to DIR), StartLine, EndLine, StartColumn,
 EndColumn (in the original file), SecretSHA256, MatchSHA256 and Tags. It never holds a secret.
@@ -46,6 +49,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 
 VERSION = "8.30.1"
 # The default configuration as this version embeds it. Another text is another scanner: nothing is assumed about it.
@@ -106,7 +110,24 @@ def default_config(keep_paths: bool) -> str:
     return head.replace("[allowlist]\n", "[[allowlists]]\n") + MODULE_CHECKSUM + "\n" + rules
 
 
-def write_config(config: Path | None, target: Path, keep_paths: bool = False) -> None:
+def subtree_allowlists(subtree: Path) -> str:
+    """The allowlist tables of subtree/.gitleaks.toml, each bound to its own files under subtree and at the root."""
+    config = subtree / ".gitleaks.toml"
+    if not config.is_file():
+        return ""
+    tables = tomllib.loads(config.read_text(encoding="utf-8")).get("allowlists", [])
+    text = ""
+    for table in tables:
+        paths = table.get("paths", [])
+        if table.get("condition") != "AND" or not paths or not all(path.startswith("^") for path in paths):
+            raise CannotLook(f"an allowlist of {subtree.name}/{config.name} is not bound to exact files")
+        table["paths"] = [f"^(?:{re.escape(subtree.name)}/)?(?:{path[1:]})" for path in paths]
+        # A JSON string, and a list of them, is a TOML one.
+        text += "\n[[allowlists]]\n" + "".join(f"{k} = {json.dumps(v, ensure_ascii=False)}\n" for k, v in table.items())
+    return text
+
+
+def write_config(config: Path | None, target: Path, keep_paths: bool = False, subtree: Path | None = None) -> None:
     """The effective configuration of `config` in `target`. It extends a file that is written beside it."""
     defaults = target if config is None else target.with_name(target.name + ".defaults.toml")
     defaults.write_text(default_config(keep_paths), encoding="utf-8")
@@ -117,6 +138,8 @@ def write_config(config: Path | None, target: Path, keep_paths: bool = False) ->
                               lambda _: "path = " + json.dumps(str(defaults.resolve())) + " ", text)
     if count != 1:
         raise CannotLook(f"{config.name} does not extend the default rules exactly once")
+    if subtree is not None:
+        extended += subtree_allowlists(subtree)
     target.write_text(extended, encoding="utf-8")
 
 
@@ -288,13 +311,16 @@ def main(argv=None) -> int:
     parser.add_argument("--config", type=Path)
     parser.add_argument("--write-config", type=Path)
     parser.add_argument("--keep-paths", action="store_true")
+    parser.add_argument("--subtree", type=Path)
     parser.add_argument("--timeout", type=int, default=3600)
     args = parser.parse_args(argv)
     if bool(args.source and args.report) == bool(args.write_config) or (args.keep_paths and not args.write_config):
         parser.error("give --source and --report, or --write-config")
+    if args.subtree and not (args.write_config and args.config):
+        parser.error("--subtree goes with --write-config and --config")
     try:
         if args.write_config:
-            write_config(args.config, args.write_config, args.keep_paths)
+            write_config(args.config, args.write_config, args.keep_paths, args.subtree)
             return 0
         findings = scan(args.source, args.config, args.timeout)
         args.report.write_text(json.dumps(findings), encoding="utf-8")

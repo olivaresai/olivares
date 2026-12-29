@@ -10,6 +10,11 @@ description: 読み取り専用の ID ポスチャとワークロード ID フ�
 ディスクリプターは `olivares.identity-console` で、選択時の名前と API 名前空間は `identity` です。
 ガバナンスのパッケージを共有していても、ガバナンスと同じモジュールになるわけではありません。
 
+コンソールの **ユーザー** ページには、各ユーザー、そのロール、最終アクティビティが表示されます。
+
+<img class="light:sl-hidden" src="/console/identity-dark.png" alt="ユーザー：各ユーザーのロール、AI ツールのアカウント、最終アクティビティと、各ロールでできること。">
+<img class="dark:sl-hidden" src="/console/identity-light.png" alt="ユーザー：各ユーザーのロール、AI ツールのアカウント、最終アクティビティと、各ロールでできること。">
+
 どのエディションでも、組織の ID プロバイダーでのサインインの接続状態を `/v1/m/identity/sso` で提供します。そのプロバイダーの設定は Olivares AI Business です。ワークロード ID フェデレーション（WIF）、外部キーのポスチャ、ワークスペースの所在地（residency）には Olivares AI Business が必要です。Olivares AI Business 未満では、これらのルート（`/v1/m/identity/wif`、`/v1/m/identity/external-keys`、`/v1/m/identity/residency`）は Olivares AI Business を示して `403 edition_required` を返し、コンソールはそれらのビューを表示しません。ガバナンスが提供する管理対象 ID のライフサイクルも Olivares AI Business です。このページの末尾を参照してください。`identity` を選択しても、Olivares AI Community ビルドに Olivares AI Business の機能は加わりません。
 
 Olivares AI Business では、ライブのソースが使える場合、WIF グラフは宣言された設定と観測された

@@ -20,7 +20,6 @@ import { CodeLine } from './code-line'
 import { DisabledReason, type DisabledReasonProps } from './disabled-reason'
 import {
   STATE_ACTIONS,
-  STATE_ICON,
   STATE_PAGE,
   STATE_PANEL,
   STATE_SENTENCE,
@@ -33,7 +32,7 @@ import { CopyStatus } from './copy-button'
 import { copyText, useBriefFlag, useCopy } from './use-copy'
 import { Notice } from './notice'
 import { Skeleton } from './skeleton'
-import { RunningRing } from './status-glyph'
+import { StatusShape } from './status-chip'
 
 /**
  * StateBlock — the eight states every list and every action shows, one component for all
@@ -187,7 +186,7 @@ function LoadingBlock({
       <div
         data-slot="state-block-rows"
         className={cn(
-          'overflow-hidden rounded-card bg-surface shadow-card',
+          'overflow-hidden rounded-card bg-surface shadow-[var(--shadow-card)]',
           !shown && 'invisible',
         )}
       >
@@ -344,17 +343,7 @@ export function StateBlock(props: StateBlockProps) {
           )}
           {...rest}
         >
-          <span
-            data-slot="state-icon"
-            aria-hidden="true"
-            className={cn(
-              STATE_ICON,
-              'text-text-3',
-              size === 'panel' && STATE_PANEL.icon,
-            )}
-          >
-            {icon ?? <Lock />}
-          </span>
+          <StateTile icon={icon ?? <Lock />} size={size} />
           <Title size={size}>{title ?? t('errors:forbidden.title')}</Title>
           <Sentence>
             {description ?? t('errors:forbidden.description')}
@@ -379,7 +368,7 @@ export function StateBlock(props: StateBlockProps) {
       } = props
       return (
         <div {...slot} className={cn(STACKED, className)} {...rest}>
-          <Notice icon={<RunningRing />} role="status">
+          <Notice icon={<StatusShape status="working" />} role="status">
             <strong className="font-semibold">
               {title ?? t('ui.state.unknown.title')}
             </strong>{' '}
@@ -461,8 +450,7 @@ function EmptyBlock({
       <p className={STATE_SENTENCE}>{description}</p>
       {command ? <CodeLine inline command={command} /> : null}
       {action || secondaryAction ? (
-        // The state page's one action is a pill (the button has no pill size yet).
-        <div className={cn(STATE_ACTIONS, '*:rounded-full')}>
+        <div className={STATE_ACTIONS}>
           {action}
           {secondaryAction}
         </div>

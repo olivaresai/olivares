@@ -101,4 +101,24 @@ describe('the table of copies: Checked', () => {
       ),
     ).toBeInTheDocument()
   })
+
+  it('does not say a check failed on the copy when the server stopped during it', () => {
+    wrap(
+      <BackupList
+        data={[newer, older]}
+        isLoading={false}
+        onRetry={() => {}}
+        checked={{
+          last_verify_bundle: newer.filename,
+          last_verify_status: 'failed',
+          last_verify_failure_reason: 'interrupted',
+          last_verify: at,
+        }}
+      />,
+    )
+    expect(
+      within(rowOf(newer.filename)).getByText('Not reported'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Check failed')).not.toBeInTheDocument()
+  })
 })

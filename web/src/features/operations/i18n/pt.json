@@ -15,6 +15,7 @@
     "attention": "Requer atenção: {{list}}.",
     "dataDirectory": {
       "apart": "Os servidores desta instalação não partilham um mesmo diretório de dados. Os ficheiros, os inícios de sessão das ferramentas e as chaves guardados num deles faltam nos outros.",
+      "silent": "O armazenamento do diretório de dados não responde. As sessões iniciam aqui assim que responder.",
       "inUse": "Outro servidor ainda usa o diretório de dados. As sessões iniciam aqui assim que ele o libertar.",
       "unlocked": "Este servidor não consegue bloquear o diretório de dados. As sessões iniciam aqui assim que conseguir. A causa está no registo do servidor.",
       "guide": "Como partilhá-lo"
@@ -165,6 +166,16 @@
     "requestsCaption": "Últimos 5 minutos",
     "jobQueue": "Fila de trabalho",
     "jobQueueCaption": "Eventos à espera de processamento"
+  },
+  "automaticUpdates": {
+    "title": "Atualizações automáticas",
+    "answer": {
+      "yes": "Este servidor instala por si só as versões do Olivares AI.",
+      "no": "Este servidor não instala por si só as versões do Olivares AI.",
+      "unknown": "Não se sabe se este servidor instala por si só as versões do Olivares AI."
+    },
+    "nextRun": "Próxima execução: {{time}}",
+    "command": "Executar no servidor"
   },
   "chartEmpty": {
     "title": "Ainda não há nada para mostrar",

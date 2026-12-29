@@ -315,12 +315,11 @@ func TestOpenCodeLaunchProbeReachForAdminOwnLocalServer(t *testing.T) {
 		asks := m.callerQuestions(ctx, api.ModuleContext{Tenant: tenant, Principal: nonAdmin})
 		_, err := launch(memberProfile, nonAdmin, asks)
 		var re *runErr
-		if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "lists no model") {
-			t.Fatalf("non-admin launch = %v, want 409 lists no model", err)
+		if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "never reaches this server itself") {
+			t.Fatalf("non-admin launch = %v, want 409: the record is on this server", err)
 		}
-		got, calls := probe.lastReach()
-		if calls != 1 || got != (ProviderReach{Owned: true, Internal: false}) {
-			t.Fatalf("probe calls=%d reach=%+v, want 1 call with {Owned:true Internal:false}", calls, got)
+		if _, calls := probe.lastReach(); calls != 0 {
+			t.Fatalf("probe calls=%d, want none: the launch is refused before it", calls)
 		}
 	})
 
@@ -334,12 +333,11 @@ func TestOpenCodeLaunchProbeReachForAdminOwnLocalServer(t *testing.T) {
 		})
 		_, err := launch(adminProfile, admin, asks)
 		var re *runErr
-		if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "lists no model") {
-			t.Fatalf("admission-denied launch = %v, want 409 lists no model", err)
+		if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "never reaches this server itself") {
+			t.Fatalf("admission-denied launch = %v, want 409: the record is on this server", err)
 		}
-		got, calls := probe.lastReach()
-		if calls != 1 || got != (ProviderReach{Owned: true, Internal: false}) {
-			t.Fatalf("probe calls=%d reach=%+v, want 1 call with {Owned:true Internal:false}", calls, got)
+		if _, calls := probe.lastReach(); calls != 0 {
+			t.Fatalf("probe calls=%d, want none: the launch is refused before it", calls)
 		}
 	})
 }
@@ -430,12 +428,11 @@ func TestOllamaLaunchProbeReachForAdminOwnLocalServer(t *testing.T) {
 		}
 		_, _, err := m.mintLaunchAuthority(ctx, tenant, "run_ollama_member", p)
 		var re *runErr
-		if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "lists no model") {
-			t.Fatalf("non-admin Ollama launch = %v, want 409 lists no model", err)
+		if !errors.As(err, &re) || re.status != http.StatusConflict || !strings.Contains(re.msg, "never reaches this server itself") {
+			t.Fatalf("non-admin Ollama launch = %v, want 409: the record is on this server", err)
 		}
-		got, calls := probe.lastReach()
-		if calls != 1 || got != (ProviderReach{Owned: true, Internal: false}) {
-			t.Fatalf("probe calls=%d reach=%+v, want 1 call with {Owned:true Internal:false}", calls, got)
+		if _, calls := probe.lastReach(); calls != 0 {
+			t.Fatalf("probe calls=%d, want none: the launch is refused before it", calls)
 		}
 	})
 }

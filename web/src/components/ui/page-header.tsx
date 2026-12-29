@@ -13,6 +13,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useIsPhone } from '@/lib/hooks/use-is-phone'
 import { cn } from '@/lib/utils'
+import { Button } from './button'
 import {
   ShellHeaderContent,
   PagePrimaryActionSlot,
@@ -206,21 +207,16 @@ export function PageHeader({
               either way (`hidden`, not unmounted), so a control that syncs state on
               mount keeps doing it on a phone. */}
             {isPhone && hasControls && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon"
                 aria-expanded={overflowOpen}
                 aria-label={t('a11y.pageActions')}
                 data-testid="page-actions-toggle"
                 onClick={() => setOverflowOpen((open) => !open)}
-                className={cn(
-                  'inline-flex size-11 shrink-0 items-center justify-center rounded-md',
-                  'border border-border text-muted-foreground',
-                  'transition-colors duration-100 ease-out hover:bg-muted hover:text-foreground',
-                  'focus-ring',
-                )}
               >
-                <MoreHorizontal className="size-4" aria-hidden="true" />
-              </button>
+                <MoreHorizontal aria-hidden="true" />
+              </Button>
             )}
             <div
               ref={row}

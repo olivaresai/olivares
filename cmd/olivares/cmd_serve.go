@@ -357,6 +357,8 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		return err
 	}
 
+	eng.automaticUpdates() // read in the background, for the first page that asks
+
 	// Schedule signed audit checkpoints (docs/SECURITY-HARDENING.md). Registered AFTER the
 	// eng.Close defer so its final shutdown checkpoint runs BEFORE the store
 	// closes (defers are LIFO).
@@ -451,9 +453,12 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		// Replacing an older, unlimited authority is an administrator's act (POST /v1/server/ca/replace);
 		// the pair the operator named with --tls-cert and --tls-key has none to replace.
 		operatorPair := opts.tlsCert != "" || opts.tlsKey != ""
-		eng.api.SetLocalCAReplacer(func() error {
-			if operatorPair {
+		eng.api.SetLocalCAReplacer(func(withServerKey bool) error {
+			switch {
+			case operatorPair:
 				return api.ErrCAReplaceUnavailable
+			case withServerKey:
+				return secure.RetireLocalCAAndServerKey(tlsCert, tlsKey)
 			}
 			return secure.RetireLocalCA(tlsCert, tlsKey)
 		})
@@ -507,7 +512,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// The consoleFS edition port lets the commercial build serve its own console bundle
 	// (the cockpit's terminal) without the public dist moving: the default build serves
 	// base unchanged (COCKPIT-07 §4).
-	httpSrv.Handler = thisEdition.routes(newSPAHandler(eng.api.Handler(), thisEdition.console(webui.FS()), func() bool {
+	httpSrv.Handler = thisEdition.routes(newSPAHandler(eng.api.Handler(), thisEdition.console(webui.FS()), spaDocument{page: eng.api.ConsolePage, localTLS: func() bool {
 		if tlsLoader == nil {
 			return false
 		}
@@ -517,7 +522,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		}
 		leaf := cert.Leaf
 		return leaf.Issuer.CommonName == "Olivares AI local CA" || leaf.CheckSignature(leaf.SignatureAlgorithm, leaf.RawTBSCertificate, leaf.Signature) == nil
-	}), eng, log)
+	}}), eng, log)
 	configurePIVTLS(httpSrv, eng.pivConfig, opts.insecure, log)
 	grpcSrv, gerr := newGRPCServer(eng, tlsLoader, opts.grpcClientCA, opts.insecure)
 	if gerr != nil {
@@ -832,7 +837,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// Publish the node's own held listener facts before serving any API request.
 	// A failed console.json write must never make live reads report an older boot.
 	eng.exposureFacts = &api.ConsoleExposure{Listen: owned.listeners[0].Addr().String(), GRPCListen: owned.listeners[1].Addr().String(), PublicURL: publicURL, TLS: !opts.insecure, Addresses: state.Addresses}
-	if err := writeConsoleState(eng.dataDir, state); err != nil {
+	if err := writeConsoleState(eng.dataDir, state.withStore(opts.engine, opts.dsn)); err != nil {
 		log.Warn("could not record the console address for `olivares first-boot`; the engine is unaffected", "err", err)
 	}
 	if rtDir := runtimeDiscoveryDir(eng.dataDir); rtDir != "" {
@@ -920,7 +925,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// Owner fallback after the unchanged DS1 drain: a Serve goroutine that never
 	// entered still holds its listener. It runs before the checkpointer and store
 	// close. Closed sockets are not a goroutine join.
-	shutdownErr := waitAndShutdownFrom(ctx, httpSrv, grpcSrv, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv, errCh, log, onDrain)
+	shutdownErr := waitAndShutdownFrom(ctx, httpSrv, grpcSrv, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv, errCh, log, onDrain, eng.api.EndIngest)
 	// What a request left to record after its answer (api.RecordAfterAnswer) is kept
 	// before the store closes.
 	recordedCtx, recordedDone := context.WithTimeout(context.Background(), 3*time.Second)
@@ -1452,6 +1457,11 @@ func waitServeLoops(deadline time.Time, log *slog.Logger, loops ...serveLoop) {
 // their credentials and the store are closed only after the drain.
 const shutdownDrainBudget = 20 * time.Second
 
+// ingestEndDelay is how long after the start of the graceful stop the collectors' streams end. By
+// then the collectors know that this server takes no new stream, and the next one waits for the
+// server that comes back. Without it a collector would open one here again and be refused.
+const ingestEndDelay = 250 * time.Millisecond
+
 // beginStopBound bounds closing the approval requests the live sessions wait on, the first
 // step of the drain and part of its budget.
 const beginStopBound = 5 * time.Second
@@ -1463,13 +1473,14 @@ const beginStopBound = 5 * time.Second
 // A fatal listener error does NOT skip that drain — the wrapped cause is retained,
 // the same sequence runs, and that cause is returned once the sequence completes.
 func waitAndShutdown(ctx context.Context, httpSrv *http.Server, grpcSrv *grpc.Server, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv *http.Server, errCh <-chan error, log *slog.Logger) error {
-	return waitAndShutdownFrom(ctx, httpSrv, grpcSrv, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv, errCh, log, nil)
+	return waitAndShutdownFrom(ctx, httpSrv, grpcSrv, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv, errCh, log, nil, nil)
 }
 
 // waitAndShutdownFrom is waitAndShutdown that, when the drain begins and before any listener
 // drains, calls onDrain (when set) with the drain's deadline, on this goroutine: serve's own
-// loops are then stopped and waited for until that same deadline.
-func waitAndShutdownFrom(ctx context.Context, httpSrv *http.Server, grpcSrv *grpc.Server, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv *http.Server, errCh <-chan error, log *slog.Logger, onDrain func(deadline time.Time)) error {
+// loops are then stopped and waited for until that same deadline. endIngest (when set) ends the
+// streams of the edge collectors once the gRPC server takes no new ones.
+func waitAndShutdownFrom(ctx context.Context, httpSrv *http.Server, grpcSrv *grpc.Server, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv *http.Server, errCh <-chan error, log *slog.Logger, onDrain func(deadline time.Time), endIngest func()) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
@@ -1497,6 +1508,18 @@ func waitAndShutdownFrom(ctx context.Context, httpSrv *http.Server, grpcSrv *grp
 	if onDrain != nil {
 		deadline, _ := shutdownCtx.Deadline()
 		onDrain(deadline)
+	}
+	// The gRPC server stops first and beside the HTTP servers, which may use the whole budget: a
+	// collector has to be told what arrived before the budget ends and cuts its stream.
+	// GracefulStop waits for every open RPC, and a collector never closes its ingest stream
+	// (IngestService.Push) on its own: endIngest does.
+	stopped := make(chan struct{})
+	go func() {
+		grpcSrv.GracefulStop()
+		close(stopped)
+	}()
+	if endIngest != nil {
+		defer time.AfterFunc(ingestEndDelay, endIngest).Stop()
 	}
 	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 		log.Warn("http shutdown", "err", err)
@@ -1541,15 +1564,8 @@ func waitAndShutdownFrom(ctx context.Context, httpSrv *http.Server, grpcSrv *grp
 			log.Warn("inference-proxy shutdown", "err", err)
 		}
 	}
-	// GracefulStop waits for every open RPC, and a collector never closes its ingest
-	// stream (IngestService.Push) on its own: it gets what is left of the budget,
-	// then Stop ends what is still open, so the caller still closes the sessions
-	// and the store before a runtime's kill.
-	stopped := make(chan struct{})
-	go func() {
-		grpcSrv.GracefulStop()
-		close(stopped)
-	}()
+	// Any other gRPC stream gets what is left of the budget, then Stop ends what is still open, so
+	// the caller still closes the sessions and the store before a runtime's kill.
 	select {
 	case <-stopped:
 	case <-shutdownCtx.Done():

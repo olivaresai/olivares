@@ -111,6 +111,9 @@ func TestTerminalNetworkIsTheSessionAgents(t *testing.T) {
 	if got.ProviderKey != nil || got.Secrets != nil || got.OnRefusal != nil {
 		t.Fatalf("the terminal's network holds what only the agent's proxy may: %+v", got)
 	}
+	if name := terminalNetworkName(got); name != "organization" {
+		t.Fatalf("record-bound session: the ledger records the network as %q, want organization", name)
+	}
 
 	// No session, or a native session with no policy, gives the shell a policy held to
 	// no host (the organization's network from a namespace of its own), never the host's network.
@@ -125,6 +128,8 @@ func TestTerminalNetworkIsTheSessionAgents(t *testing.T) {
 	}
 	if got, err := m.terminalNetwork(ctx, tenant, ws, "run-stopped", sessionLauncher); err != nil || got == nil || !got.Offline {
 		t.Fatalf("a terminal of a session that is not running: %+v, %v; want no network", got, err)
+	} else if name := terminalNetworkName(got); name != "none" {
+		t.Fatalf("stopped session: the ledger records the network as %q, want none", name)
 	}
 	for _, foreign := range []string{"run-elsewhere", "run-other-org", "run-missing"} {
 		var re *runErr

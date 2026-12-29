@@ -15,7 +15,7 @@ Version zurück“.
 
 :::caution[Zuerst sichern]
 Erstellen Sie vor jedem Upgrade mit `dr backup` des installierten Releases ein DR-Backup.
-Die Konsole unter **Backups** (`/backups`) und [Sichern und wiederherstellen](/de/how-to/backup-and-restore/)
+Die Konsole unter **Sicherungen** (`/backups`) und [Sichern und wiederherstellen](/de/how-to/backup-and-restore/)
 beschreiben das Verfahren. **Nach einer Schemaerhöhung sind das Backup von vor dem Upgrade
 und seine private Passphrase oder sein KEK für die Rückkehr zum vorigen Release erforderlich.**
 `olivares upgrade` sichert die ausführbare Datei, nicht die Datenbank.
@@ -31,7 +31,7 @@ Es gibt fünf Wege, das Binary vorwärtszubringen; alle führen zum selben Ziel.
 | Binary auf einem Host, systemd (nicht aus einem Paket) | `olivares upgrade`: diese Seite |
 | Ein Olivares-AI-Engineer- oder Olivares-AI-Business-Build | Bei einer deb- oder rpm-Installation der Paketmanager, aus dem lizenzierten Paket-Channel, den die Aktivierung verlängert hält ([Auf eine spätere Version aktualisieren](/de/how-to/install-a-license/#auf-eine-spätere-version-aktualisieren)); `olivares upgrade` lehnt dort ab. Bei einer Binary- oder Container-Installation `olivares upgrade --edition engineer` oder `--edition business`, mit einer gültigen Lizenz. Engineer und Business sind ein lizenzierter Build. Ein lizenzierter Build liest ein einfaches `olivares upgrade` genauso: er installiert nie aus dem öffentlichen Kanal, der nur Community enthält, denn der Austausch würde die Edition verlieren. [Eine Lizenz installieren](/de/how-to/install-a-license/) |
 | Ein Docker- oder Podman-Container | Ziehen Sie das Image der neuen Version und erstellen Sie den Container auf demselben Datenvolume neu. Ein für Olivares AI Engineer oder Olivares AI Business aktivierter Container lädt den lizenzierten Build der neuen Version in sein Datenvolume (`ota/` im Datenverzeichnis), bevor er Anfragen bedient; solange dieser Build nicht verfügbar ist, führt er den lizenzierten Build aus, den er bereits hat. `olivares upgrade` im Container installiert ebenfalls ein neueres Release in `ota/`, und jeder Start des Image-Binary startet es, solange es neuer ist als das Image oder dieselbe Version anders gebaut ist. Wenn Sie `ota/` entfernen, läuft der Container wieder mit dem Binary seines Images. Was in `ota/` liegt, läuft nur, wenn `ota/` dem Konto der Engine gehört. Die Engine entzieht der Gruppe von `ota/` und anderen den Schreibzugriff darauf; wo das Volume das nicht zulässt oder `ota/` einem anderen Konto gehört, protokolliert jeder Start den Grund und führt das Binary des Images aus, und `olivares upgrade` lehnt das Verzeichnis ab. Führen Sie Befehle im Container mit dem Konto der Engine aus, nicht mit einem anderen. [Docker und Compose](/de/how-to/install-a-license/#docker-und-compose) |
-| Kubernetes / Helm (Olivares AI Business) | Setzen Sie das Image und lassen Sie den Operator den Rollout durchführen. Führen Sie `olivares upgrade` nicht in einem Pod aus: Die Bereitstellung ist deklarativ, und der nächste Reconcile würde die Änderung rückgängig machen. |
+| Kubernetes / Helm (Olivares AI Business) | Setzen Sie das Image der neuen Version (`helm upgrade` oder `spec.image` eines `ControlPlane`) und lassen Sie den Rollout durchlaufen. Eine aktivierte Engine lädt den lizenzierten Build dieser Version in ihr Datenvolume, bevor sie Anfragen bedient ([Erste Schritte auf Kubernetes](/de/tutorials/getting-started/kubernetes/), Abschnitt 6). Dieser Build läuft nur, wenn `ota/` im Volume dem Konto der Engine gehört und das Volume der Engine erlaubt, der Gruppe und anderen den Schreibzugriff darauf zu entziehen; andernfalls protokolliert jeder Start den Grund und führt das Binary des Images aus. Führen Sie `olivares upgrade` nicht in einem Pod aus: Die Bereitstellung ist deklarativ, und der nächste Rollout würde die Änderung rückgängig machen. |
 
 ### Wenn der Paketmanager kein neues Release anbietet
 
@@ -200,7 +200,7 @@ Olivares-AI-Appliance `systemctl start olivares-appliance-update.service` (lizen
 `install.sh --bindir /usr/bin` dort abgelegt hat, wird also ebenfalls verweigert.
 
 Die Konsole bietet die schreibgeschützte Hälfte derselben Information:
-**Betrieb → Updates** (`/updates`) ruft `POST /v1/console/update-check` auf und führt bei
+**Betrieb → Aktualisierungen** (`/updates`) ruft `POST /v1/console/update-check` auf und führt bei
 Bedarf eine Prüfung gegen den konfigurierten Channel aus. Eine Air-Gap-Bereitstellung
 oder eine ohne konfigurierten Channel antwortet mit `501` und nennt den Grund, statt
 zu melden, es gebe kein Update.
@@ -213,7 +213,7 @@ olivares upgrade --check
 ```
 
 `--check` sollte jetzt `up to date` melden. Prüfen Sie anschließend den Dienst
-selbst: in der Konsole unter **Health** (`/health`) oder über den Readiness-Endpunkt
+selbst: in der Konsole unter **Zustand** (`/health`) oder über den Readiness-Endpunkt
 der Engine aus [Mit Prometheus überwachen](/de/how-to/monitor-with-prometheus/).
 
 ## Rollback
@@ -305,4 +305,4 @@ hat seine Sperre mit ihm freigegeben, und der nächste Lauf sagt das in einer Ze
 die Dateien, die er neben dem Binary hinterlassen hat.
 
 Für alles Weitere ist [Fehlerbehebung](/de/how-to/troubleshooting/) der allgemeine
-Einstieg; die Konsole zeigt unter **Logs** (`/logs`) den eigenen Log-Stream der Engine.
+Einstieg; die Konsole zeigt unter **Protokolle** (`/logs`) den eigenen Log-Stream der Engine.

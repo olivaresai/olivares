@@ -260,6 +260,10 @@ func (c *Client) get(ctx context.Context, path string, query url.Values) (*http.
 		if c.auth != nil {
 			c.auth(req)
 		}
+		// Asked here and not of the doer, whose transport may be a caller's own that asks nothing.
+		if err := keyguard.Check(req); err != nil {
+			return nil, fmt.Errorf("httpx: GET %s: %w", displayPath(path), err)
+		}
 		resp, err := c.doer.Do(req)
 		if err != nil {
 			return nil, fmt.Errorf("httpx: GET %s: %w", displayPath(path), stripURLUserinfo(err))

@@ -9,7 +9,8 @@ import (
 	"fmt"
 	"os"
 	"sort"
-	"strconv"
+	"strings"
+	"sync"
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/sdk"
@@ -21,23 +22,34 @@ const Name = "olivares.fs-content"
 // listPageSize is how many DocRefs one List page returns.
 const listPageSize = 100
 
-// ErrDocumentNotFound is returned by Fetch for an id the walk did not index.
-var ErrDocumentNotFound = errors.New("fscontent: document not found")
+// ErrDocumentNotFound is returned by Fetch for a file the folder does not hold: an id the
+// last walk did not index, or a file deleted since. It is a skip: one file that went away
+// between the listing and its read never fails the whole sync, and the next listing no
+// longer names it.
+var ErrDocumentNotFound = fmt.Errorf("fscontent: document not found: %w", contentsource.ErrSkipDocument)
+
+// errClosed is not a skip: a source closed under a running sync says nothing about its files.
+var errClosed = errors.New("fscontent: the source is closed")
 
 // Source is the filesystem knowledge content source. The zero value is not usable;
-// call New. It holds a confined os.Root over the configured directory and an in-memory
-// index of the walked files (metadata only — bodies are read lazily at Fetch).
+// call New. It holds a confined os.Root over the configured directory and the index of
+// its last walk (metadata only — bodies are read lazily at Fetch). Every listing starts
+// with a new walk, so a sync sees the files added, edited and deleted since the last one.
 type Source struct {
 	sc        *sourceConfig
-	root      *os.Root
-	index     []fileEntry
-	byRel     map[string]fileEntry
-	stats     walkStats
 	extractor contentsource.RichDocExtractor
+
+	walking sync.Mutex   // one walk at a time, so the index only moves forward
+	mu      sync.RWMutex // guards the fields below; held for reading while a file is read
+	root    *os.Root
+	index   []fileEntry // sorted by rel
+	byRel   map[string]fileEntry
+	stats   walkStats
 }
 
 var (
 	_ contentsource.Source               = (*Source)(nil)
+	_ contentsource.PagedSource          = (*Source)(nil)
 	_ contentsource.CompletenessReporter = (*Source)(nil)
 )
 
@@ -100,9 +112,9 @@ func (s *Source) Descriptor() sdk.Descriptor {
 // Kind declares this source ingests knowledge documents.
 func (s *Source) Kind() contentsource.ContentClass { return contentsource.ClassDocument }
 
-// Open validates configuration, opens the confined root, and walks the tree into an
-// index (metadata only). A source with no root opens as an EMPTY source (declared
-// offline), never a hard failure.
+// Open validates configuration and opens the confined root; the files are read by each
+// listing. A source with no root opens as an EMPTY source (declared offline), never a
+// hard failure.
 func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	sc, err := parseConfig(cfg)
 	if err != nil {
@@ -114,60 +126,140 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	sc.extractor = s.extractor
 	sc.extractRichDocs = s.extractor != nil
 	s.sc = &sc
-	s.byRel = map[string]fileEntry{}
 	if sc.root == "" {
 		return nil
 	}
-	fi, err := os.Stat(sc.root)
+	root, err := openRoot(sc.root)
 	if err != nil {
-		return fmt.Errorf("fscontent: cannot stat root %q: %w", sc.root, err)
-	}
-	if !fi.IsDir() {
-		return fmt.Errorf("fscontent: root %q is not a directory", sc.root)
-	}
-	root, err := os.OpenRoot(sc.root)
-	if err != nil {
-		return fmt.Errorf("fscontent: cannot open root %q: %w", sc.root, err)
-	}
-	s.root = root
-
-	entries, stats, err := walk(root, &sc)
-	if err != nil {
-		_ = root.Close()
-		s.root = nil
 		return err
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].rel < entries[j].rel })
-	s.index = entries
-	s.stats = stats
-	for _, e := range entries {
-		s.byRel[e.rel] = e
-	}
+	s.mu.Lock()
+	s.root = root
+	s.mu.Unlock()
 	return nil
 }
 
-// List returns one page of document references from the walked index.
+func openRoot(path string) (*os.Root, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("fscontent: cannot stat root %q: %w", path, err)
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("fscontent: root %q is not a directory", path)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, fmt.Errorf("fscontent: cannot open root %q: %w", path, err)
+	}
+	return root, nil
+}
+
+// rescan walks the folder as it is now and replaces the index. A root that is missing or
+// cannot be opened is an error, never an empty folder: an outage is not a deletion.
+func (s *Source) rescan() error {
+	if s.sc == nil || s.sc.root == "" {
+		return nil // opened with no root: an empty source
+	}
+	s.walking.Lock()
+	defer s.walking.Unlock()
+	root, err := s.currentRoot()
+	if err != nil {
+		return err
+	}
+	entries, stats, err := walk(root, s.sc)
+	if err != nil {
+		return err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].rel < entries[j].rel })
+	byRel := make(map[string]fileEntry, len(entries))
+	for _, e := range entries {
+		byRel[e.rel] = e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.root == nil {
+		return errClosed
+	}
+	s.index, s.byRel, s.stats = entries, byRel, stats
+	return nil
+}
+
+// currentRoot is the confined root of the configured path. The open one keeps naming the
+// directory it was opened on, so a folder that was replaced or mounted again since is
+// opened again.
+func (s *Source) currentRoot() (*os.Root, error) {
+	s.mu.RLock()
+	root := s.root
+	s.mu.RUnlock()
+	if root == nil {
+		return nil, errClosed
+	}
+	now, err := os.Stat(s.sc.root)
+	if err != nil {
+		return nil, fmt.Errorf("fscontent: cannot stat root %q: %w", s.sc.root, err)
+	}
+	if was, err := root.Stat("."); err == nil && os.SameFile(was, now) {
+		return root, nil
+	}
+	fresh, err := openRoot(s.sc.root)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.root == nil { // closed meanwhile
+		_ = fresh.Close()
+		return nil, errClosed
+	}
+	_ = s.root.Close()
+	s.root = fresh
+	return fresh, nil
+}
+
+// List returns one page of the folder's files; the first page walks the folder again.
 func (s *Source) List(ctx context.Context, cursor string) ([]contentsource.DocRef, string, error) {
+	refs, next, _, err := s.ListPage(ctx, cursor, 0, 0)
+	return refs, next, err
+}
+
+// cursorPrefix marks a cursor of this source: the path of the last file returned. A page
+// resumes after that path in the index of the latest walk, so a walk started meanwhile by
+// another sync never makes this one miss a file that is still there.
+const cursorPrefix = "after:"
+
+// ListPage is List bounded by the host's ceilings. complete is the verdict of the walk the
+// page was read from, so overlapping syncs do not answer for each other.
+func (s *Source) ListPage(ctx context.Context, cursor string, maxItems, maxBytes int) ([]contentsource.DocRef, string, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
-	start := 0
-	if cursor != "" {
-		n, err := strconv.Atoi(cursor)
-		if err != nil || n < 0 {
-			return nil, "", fmt.Errorf("fscontent: invalid cursor %q", cursor)
+	after, resumed := strings.CutPrefix(cursor, cursorPrefix)
+	switch {
+	case cursor == "":
+		if err := s.rescan(); err != nil {
+			return nil, "", false, err
 		}
-		start = n
+	case !resumed:
+		return nil, "", false, fmt.Errorf("fscontent: invalid cursor %q", cursor)
 	}
-	if start >= len(s.index) {
-		return nil, "", nil
+	if maxItems <= 0 {
+		maxItems = listPageSize
 	}
-	end := start + listPageSize
-	if end > len(s.index) {
-		end = len(s.index)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	start := 0
+	if resumed {
+		start = sort.Search(len(s.index), func(i int) bool { return s.index[i].rel > after })
 	}
-	refs := make([]contentsource.DocRef, 0, end-start)
-	for _, e := range s.index[start:end] {
+	var (
+		refs []contentsource.DocRef
+		size int
+	)
+	for _, e := range s.index[start:] {
+		size += 2*len(e.rel) + len(e.title) + len(e.contentType) // the id, the cursor and the labels
+		if len(refs) == maxItems || (maxBytes > 0 && size > maxBytes && len(refs) > 0) {
+			return refs, cursorPrefix + refs[len(refs)-1].DocID, s.stats.complete(), nil
+		}
 		refs = append(refs, contentsource.DocRef{
 			DocID:       e.rel,
 			Title:       e.title,
@@ -175,11 +267,7 @@ func (s *Source) List(ctx context.Context, cursor string) ([]contentsource.DocRe
 			ModifiedAt:  e.changed,
 		})
 	}
-	next := ""
-	if end < len(s.index) {
-		next = strconv.Itoa(end)
-	}
-	return refs, next, nil
+	return refs, "", s.stats.complete(), nil
 }
 
 // Fetch reads one indexed file's body confined to the root and returns its governed
@@ -189,24 +277,47 @@ func (s *Source) Fetch(ctx context.Context, docID string) (contentsource.Documen
 	if err := ctx.Err(); err != nil {
 		return contentsource.Document{}, err
 	}
+	s.mu.RLock()
+	walked := s.byRel != nil
+	s.mu.RUnlock()
+	if !walked {
+		if err := s.rescan(); err != nil {
+			return contentsource.Document{}, err
+		}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	fe, ok := s.byRel[docID]
-	if !ok || s.root == nil {
+	switch {
+	case s.root == nil && s.sc != nil && s.sc.root != "":
+		return contentsource.Document{}, errClosed
+	case !ok || s.root == nil:
 		return contentsource.Document{}, ErrDocumentNotFound
 	}
-	return readDocument(ctx, s.root, s.sc, fe)
+	doc, err := readDocument(ctx, s.root, s.sc, fe)
+	if errors.Is(err, os.ErrNotExist) {
+		return contentsource.Document{}, ErrDocumentNotFound
+	}
+	return doc, err
 }
 
-// ListingComplete reports whether the boot walk enumerated the whole tree (no I/O
+// ListingComplete reports whether the last walk enumerated the whole tree (no I/O
 // budget cut-off and no swallowed read error). It is the contentsource.
 // CompletenessReporter capability: when false, the knowledge module must NOT
 // orphan-delete against this source's listing, because an absent document may be one
 // the walk failed to reach (a transient NFS/SMB error) rather than one truly removed —
 // deleting it would destroy data on a source blip. An unopened / rootless source is
 // trivially complete (it lists nothing and deletes nothing).
-func (s *Source) ListingComplete() bool { return s.stats.complete() }
+func (s *Source) ListingComplete() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.stats.complete()
+}
 
-// Close releases the confined root.
+// Close releases the confined root, after the file being read now.
 func (s *Source) Close(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.root != nil {
 		err := s.root.Close()
 		s.root = nil

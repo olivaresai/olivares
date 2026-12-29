@@ -108,21 +108,21 @@ func TestFederationU4_PerScopeSingleActiveFlip(t *testing.T) {
 	ctx, actor := context.Background(), fedTestActor()
 	tenant := model.NewTenantID()
 
-	mustPutIDP(t, svc, tenant, "default", oidcInput("idp-default", false))
+	mustPutIDP(t, svc, tenant, "default", oidcInput("https://idp-default", false))
 	activateAsStored(t, st, tenant, "default")
-	mustPutIDP(t, svc, tenant, "backup", oidcInput("idp-backup", false)) // staged, inactive
+	mustPutIDP(t, svc, tenant, "backup", oidcInput("https://idp-backup", false)) // staged, inactive
 
 	// Activating the second IdP while the first is active is refused (one active per scope).
-	_, err := svc.PutConfigIdP(ctx, actor, tenant, "backup", oidcInput("idp-backup", true))
+	_, err := svc.PutConfigIdP(ctx, actor, tenant, "backup", oidcInput("https://idp-backup", true))
 	if !errors.Is(err, auth.ErrScopeActiveIdPExists) {
 		t.Fatalf("activating a 2nd active IdP in the scope err = %v, want ErrScopeActiveIdPExists", err)
 	}
-	u4WantIssuer(t, svc, tenant, "idp-default") // the active default resolves
+	u4WantIssuer(t, svc, tenant, "https://idp-default") // the active default resolves
 
 	// The explicit flip: deactivate default, then activate backup.
-	mustPutIDP(t, svc, tenant, "default", oidcInput("idp-default", false))
-	mustPutIDP(t, svc, tenant, "backup", oidcDomains("idp-backup", true, "backup.example"))
-	u4WantIssuer(t, svc, tenant, "idp-backup") // the decision flipped
+	mustPutIDP(t, svc, tenant, "default", oidcInput("https://idp-default", false))
+	mustPutIDP(t, svc, tenant, "backup", oidcDomains("https://idp-backup", true, "backup.example"))
+	u4WantIssuer(t, svc, tenant, "https://idp-backup") // the decision flipped
 
 	if got := aliasesOf(t, svc, tenant); !strsEqual(got, []string{"default", "backup"}) {
 		t.Fatalf("ListIdPs aliases = %v, want [default backup]", got)
@@ -139,22 +139,22 @@ func TestFederationU4_OpenBuildCapByID(t *testing.T) {
 	ctx, actor := context.Background(), fedTestActor()
 	tenant := model.NewTenantID()
 
-	mustPutIDP(t, svc, tenant, "default", oidcInput("idp-a", true))
+	mustPutIDP(t, svc, tenant, "default", oidcInput("https://idp-a", true))
 
 	// A second ACTIVE IdP in the SAME scope (different alias) — refused.
-	_, err := svc.PutConfigIdP(ctx, actor, tenant, "backup", oidcInput("idp-b", true))
+	_, err := svc.PutConfigIdP(ctx, actor, tenant, "backup", oidcInput("https://idp-b", true))
 	if !errors.Is(err, auth.ErrMultiIDPRequiresEnterprise) {
 		t.Fatalf("2nd active same-scope (open) err = %v, want ErrMultiIDPRequiresEnterprise", err)
 	}
 	// A second ACTIVE IdP in a DIFFERENT scope — also refused.
-	_, err = svc.PutConfigIdP(ctx, actor, model.NewTenantID(), "default", oidcInput("idp-c", true))
+	_, err = svc.PutConfigIdP(ctx, actor, model.NewTenantID(), "default", oidcInput("https://idp-c", true))
 	if !errors.Is(err, auth.ErrMultiIDPRequiresEnterprise) {
 		t.Fatalf("2nd active diff-scope (open) err = %v, want ErrMultiIDPRequiresEnterprise", err)
 	}
 	// Staging an inactive sibling is allowed.
-	mustPutIDP(t, svc, tenant, "backup", oidcInput("idp-b", false))
+	mustPutIDP(t, svc, tenant, "backup", oidcInput("https://idp-b", false))
 	// Re-saving the one active IdP (matched by ID) is allowed.
-	mustPutIDP(t, svc, tenant, "default", oidcInput("idp-a", true))
+	mustPutIDP(t, svc, tenant, "default", oidcInput("https://idp-a", true))
 }
 
 // TestFederationU4_AliasCRUDAndHardDelete proves a non-default IdP is a discrete entity:
@@ -164,8 +164,8 @@ func TestFederationU4_AliasCRUDAndHardDelete(t *testing.T) {
 	ctx, actor := context.Background(), fedTestActor()
 	tenant := model.NewTenantID()
 
-	mustPutIDP(t, svc, tenant, "default", oidcDomains("idp-default", true, "default.example"))
-	mustPutIDP(t, svc, tenant, "backup", oidcInput("idp-backup", false))
+	mustPutIDP(t, svc, tenant, "default", oidcDomains("https://idp-default", true, "default.example"))
+	mustPutIDP(t, svc, tenant, "backup", oidcInput("https://idp-backup", false))
 	if got := aliasesOf(t, svc, tenant); !strsEqual(got, []string{"default", "backup"}) {
 		t.Fatalf("aliases = %v, want [default backup]", got)
 	}
@@ -178,7 +178,7 @@ func TestFederationU4_AliasCRUDAndHardDelete(t *testing.T) {
 		t.Fatalf("after delete aliases = %v, want [default]", got)
 	}
 	// Re-create the same alias (it was freed).
-	mustPutIDP(t, svc, tenant, "backup", oidcInput("idp-backup2", false))
+	mustPutIDP(t, svc, tenant, "backup", oidcInput("https://idp-backup2", false))
 	if got := aliasesOf(t, svc, tenant); !strsEqual(got, []string{"default", "backup"}) {
 		t.Fatalf("after recreate aliases = %v, want [default backup]", got)
 	}
@@ -190,13 +190,13 @@ func TestFederationU4_AliasValidation(t *testing.T) {
 	svc := u4Svc(t, fedTestMultiIDP{})
 	ctx, actor := context.Background(), fedTestActor()
 	for _, bad := range []string{"Has Space", "up!per", "-lead", "toolong-toolong-toolong-toolong-x"} {
-		if _, err := svc.PutConfigIdP(ctx, actor, model.NewTenantID(), bad, oidcInput("idp", false)); !errors.Is(err, auth.ErrBadFederationAlias) {
+		if _, err := svc.PutConfigIdP(ctx, actor, model.NewTenantID(), bad, oidcInput("https://idp", false)); !errors.Is(err, auth.ErrBadFederationAlias) {
 			t.Fatalf("PutConfigIdP(alias=%q) err = %v, want ErrBadFederationAlias", bad, err)
 		}
 	}
 	// "Okta " normalizes to "okta" and is accepted.
 	tenant := model.NewTenantID()
-	mustPutIDP(t, svc, tenant, "Okta ", oidcInput("idp", false))
+	mustPutIDP(t, svc, tenant, "Okta ", oidcInput("https://idp", false))
 	if got := aliasesOf(t, svc, tenant); !strsEqual(got, []string{"okta"}) {
 		t.Fatalf("normalized alias = %v, want [okta]", got)
 	}
@@ -209,14 +209,14 @@ func TestFederationU4_GlobalScopeDefaultOnly(t *testing.T) {
 	svc := u4Svc(t, fedTestMultiIDP{})
 	ctx, actor := context.Background(), fedTestActor()
 
-	if _, err := svc.PutConfigIdP(ctx, actor, auth.GlobalFederationScope, "backup", oidcInput("g-backup", true)); !errors.Is(err, auth.ErrGlobalIdPMustBeDefault) {
+	if _, err := svc.PutConfigIdP(ctx, actor, auth.GlobalFederationScope, "backup", oidcInput("https://g-backup", true)); !errors.Is(err, auth.ErrGlobalIdPMustBeDefault) {
 		t.Fatalf("activating a non-default GLOBAL IdP err = %v, want ErrGlobalIdPMustBeDefault", err)
 	}
 	// Staging it inactive is allowed (config staged for U5 home-realm routing).
-	mustPutIDP(t, svc, auth.GlobalFederationScope, "backup", oidcInput("g-backup", false))
+	mustPutIDP(t, svc, auth.GlobalFederationScope, "backup", oidcInput("https://g-backup", false))
 	// The "default" global IdP activates normally.
-	mustPutIDP(t, svc, auth.GlobalFederationScope, "default", oidcInput("g-default", true))
-	u4WantIssuer(t, svc, auth.GlobalFederationScope, "g-default")
+	mustPutIDP(t, svc, auth.GlobalFederationScope, "default", oidcInput("https://g-default", true))
+	u4WantIssuer(t, svc, auth.GlobalFederationScope, "https://g-default")
 }
 
 // TestFederationU4_DefaultTombstoneKept proves the DEFAULT primary is tombstoned (kept,
@@ -225,7 +225,7 @@ func TestFederationU4_GlobalScopeDefaultOnly(t *testing.T) {
 func TestFederationU4_DefaultTombstoneKept(t *testing.T) {
 	svc := u4Svc(t, fedTestMultiIDP{})
 	ctx, actor := context.Background(), fedTestActor()
-	mustPutIDP(t, svc, auth.GlobalFederationScope, "default", oidcInput("g", true))
+	mustPutIDP(t, svc, auth.GlobalFederationScope, "default", oidcInput("https://g", true))
 
 	if err := svc.DeleteConfig(ctx, actor, auth.GlobalFederationScope); err != nil {
 		t.Fatalf("delete default: %v", err)

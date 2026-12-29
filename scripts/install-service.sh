@@ -867,7 +867,7 @@ render() {
       # user render, and the reduced render so every unedited
       # predecessor upgrades cleanly while operator edits stay refused.
       if [ -z "$legacy_match" ]; then
-        for legacy in 1.0.5 1.0.1 1.0 0.9 0.5 0.2 26.10; do
+        for legacy in 1.0.6 1.0.5 1.0.1 1.0 0.9 0.5 0.2 26.10; do
           [ -r "$templates/systemd-$legacy.service" ] || continue
           old_tmp="$(mktemp "${TMPDIR:-/tmp}/olivares-service-legacy.XXXXXX")"
           render_content "$templates/systemd-$legacy.service" "$old_tmp"

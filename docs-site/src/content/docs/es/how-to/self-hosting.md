@@ -11,7 +11,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Los artefactos publicados de Olivares AI <!-- release -->`1.0.6`<!-- /release --> están firmados con cosign / Sigstore e incluyen atestaciones SBOM y SLSA. Verifica cada artefacto descargado antes de ejecutarlo.
+Los artefactos publicados de Olivares AI <!-- release -->`1.0.7`<!-- /release --> están firmados con cosign / Sigstore e incluyen atestaciones SBOM y SLSA. Verifica cada artefacto descargado antes de ejecutarlo.
 
 Olivares AI está pensado **ante todo para que lo alojes tú**. Todo el producto es un único binario
 estático con la interfaz web incluida, así que el despliegue más sencillo es un solo archivo;
@@ -24,11 +24,11 @@ No hay telemetría obligatoria. Olivares AI Community nunca llama a Olivares AI.
 Esta guía es la **página de decisión** del despliegue — las opciones y sus valores por defecto
 seguros de un vistazo. Para la instalación paso a paso de cada escenario, los tutoriales de inicio
 recorren cada ruta de principio a fin:
-[nodo único (systemd)](/tutorials/getting-started/single-node/) ·
-[Docker Compose](/tutorials/getting-started/docker-compose/) ·
-[Kubernetes/Helm](/tutorials/getting-started/kubernetes/) ·
-[aislado de red (air-gapped)](/tutorials/getting-started/air-gapped/). Para verificar los artefactos
-criptográficamente primero, consulta [Verifica lo que has descargado](/how-to/verify-a-release/);
+[nodo único (systemd)](/es/tutorials/getting-started/single-node/) ·
+[Docker Compose](/es/tutorials/getting-started/docker-compose/) ·
+[Kubernetes/Helm](/es/tutorials/getting-started/kubernetes/) ·
+[aislado de red (air-gapped)](/es/tutorials/getting-started/air-gapped/). Para verificar los artefactos
+criptográficamente primero, consulta [Verifica lo que has descargado](/es/how-to/verify-a-release/);
 para sitios desconectados, consulta
 [Instala en un entorno aislado de red](/how-to/air-gap-install/).
 
@@ -168,11 +168,11 @@ avisa de que `/tmp` y `/var/tmp` pueden vaciarse al arrancar o con un temporizad
 en su ruta indexada ejecuta el motor con él, o cuando un preserve ya dejó un
 testigo de desinstalación junto a la configuración del servicio. Diagnostica el
 layout AgentOps registrado con `olivares doctor` — véase
-[Resolución de problemas](/how-to/troubleshooting/#agentops-layout-check).
+[Resolución de problemas](/es/how-to/troubleshooting/#agentops-layout-check).
 
 En instalaciones por paquete el valor predeterminado sigue siendo
-`/var/lib/olivares`. Véase [Instalar desde un paquete](/how-to/install-from-packages/).
-En macOS, [Instalar con Homebrew](/how-to/install-from-homebrew/).
+`/var/lib/olivares`. Véase [Instalar desde un paquete](/es/how-to/install-from-packages/).
+En macOS, [Instalar con Homebrew](/es/how-to/install-from-homebrew/).
 
 ## Opción 2 — Docker Compose (nodo único, SQLite)
 
@@ -204,7 +204,7 @@ El comando por defecto del contenedor se enlaza a `0.0.0.0` *dentro del contened
 mapeo de puertos del host decide quién lo alcanza. El stack de Compose publica los puertos
 8443 y 8444 en todas las interfaces del host por defecto: pon `OLIVARES_BIND=127.0.0.1` en
 `deploy/compose/.env` para dejarlos solo en el propio host. Para un único contenedor sin
-Compose, sigue la receta endurecida de `docker run` en [Despliega con Docker](/how-to/docker-deployment/).
+Compose, sigue la receta endurecida de `docker run` en [Despliega con Docker](/es/how-to/docker-deployment/).
 Si un reverse proxy en un contenedor termina TLS, usa `docker-compose.proxy.yml`, que no publica
 ningún puerto: [El proxy se ejecuta en un contenedor](/es/how-to/docker-deployment/#el-proxy-se-ejecuta-en-un-contenedor).
 :::
@@ -230,12 +230,12 @@ helm upgrade --install olivares "$BUSINESS_CHART_PACKAGE" \
 
 El **data-plane (colectores) siempre se ejecuta en tu infraestructura** — el servidor
 es lo único cuya ubicación de alojamiento eliges. La
-[visión general de la arquitectura](/explanation/architecture/overview/) explica las disyuntivas.
+[visión general de la arquitectura](/es/explanation/architecture/overview/) explica las disyuntivas.
 
 ## Conectar fuentes reales
 
 Una instalación nueva tiene un estate vacío. Cablea fuentes reales (Postgres pgAudit,
 CloudTrail, OpenTelemetry desde agentes, eBPF) para que el access map se pueble — consulta
-[conectar una fuente](/how-to/connect-a-source/) y
-[conectar Claude Code](/how-to/connect-claude-code/). Para la superficie de configuración,
-consulta la [referencia de configuración](/reference/configuration/).
+[conectar una fuente](/es/how-to/connect-a-source/) y
+[conectar Claude Code](/es/how-to/connect-claude-code/). Para la superficie de configuración,
+consulta la [referencia de configuración](/es/reference/configuration/).

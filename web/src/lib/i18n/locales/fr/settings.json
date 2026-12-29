@@ -45,6 +45,7 @@
     "about": "À propos",
     "sections": "Sections des paramètres",
     "signing": "Signature des rapports",
+    "consoleAppearance": "Apparence de la console",
     "tracing": "Traces",
     "sessionIdle": "Mémoire des sessions",
     "updates": "Mises à jour",
@@ -65,7 +66,14 @@
       "editor": "Éditeur de code"
     },
     "theme": "Thème",
-    "themeHint": "Suit le système, sauf si vous choisissez clair, sombre ou noir.",
+    "themeHint": "Système suit votre appareil ; clair, sombre et noir ne changent pas.",
+    "font": "Police",
+    "fontHint": "Change la police dans toute la console. Le code et le terminal gardent la leur.",
+    "fonts": {
+      "default": "Par défaut",
+      "system": "Système",
+      "mono": "Chasse fixe"
+    },
     "fontSize": "Taille du texte",
     "fontSizeHint": "Agrandit le texte et les éléments d’interface dans toute la console.",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "Pendant que l'outil travaille",
     "sendWhileRunningHint": "Ce que fait la touche d'envoi pendant un tour. Quand Entrée envoie, Ctrl+Entrée fait l'autre.",
     "sendQueue": "Le mettre en file",
-    "sendSteer": "Rediriger le tour"
+    "sendSteer": "Rediriger le tour",
+    "cockpitFirst": "Ouvrir d’abord le Cockpit",
+    "cockpitFirstHint": "À la connexion, le Cockpit s’ouvre à la place de votre page de départ.",
+    "sessionShape": "Afficher les sessions en",
+    "sessionShapeHint": "La façon dont le Cockpit présente vos sessions.",
+    "sessionShapes": {
+      "cards": "Cartes",
+      "rows": "Lignes",
+      "terminals": "Terminaux",
+      "conversations": "Conversations"
+    }
   },
   "sessionNotifications": {
     "title": "Notifications de session",
@@ -132,7 +150,6 @@
     "recorded": "{{command}} : {{keys}}.",
     "cancelled": "{{command}} : touches inchangées.",
     "browserKeeps": "Le navigateur se réserve {{keys}} : la console ne le reçoit jamais. Appuyez sur d’autres touches.",
-    "resetLabel": "Réinitialiser les touches de {{command}}",
     "resetAll": "Réinitialiser toutes les touches",
     "resetDone": "{{command}} : touches par défaut rétablies.",
     "allReset": "Toutes les lignes ont retrouvé leurs touches par défaut."
@@ -217,7 +234,7 @@
         "license": "Mentions des paquets"
       },
       "fonts": {
-        "name": "Adwaita Sans et Adwaita Mono",
+        "name": "Inter, Space Grotesk et JetBrains Mono",
         "what": "Les polices de la console.",
         "license": "SIL OFL 1.1"
       },
@@ -258,6 +275,7 @@
     "apply_other": "Appliquer {{count}} changements",
     "applied": "Sélection des modules enregistrée.",
     "appliedNow": "Appliqué. Aucune session n'a été arrêtée.",
+    "appliedInPart": "Appliqué. Ce qui est marqué « Redémarrage requis » s'applique au prochain démarrage du moteur ; aucune session en cours n'a été arrêtée.",
     "appliesNow": "S'applique tout de suite",
     "appliesAtNextStart": "S'applique au prochain démarrage",
     "savedForNextStart": "Enregistré. Le changement s'applique au prochain démarrage du moteur ; aucune session en cours n'a été arrêtée.",
@@ -495,7 +513,10 @@
     "hint": "0 désactive, sinon 6 à 10080 minutes. L’inactivité commence après cinq minutes sans sortie. Les sessions avec des approbations, des processus enfants ou des sessions liées en cours, ou un nouveau message, restent actives.",
     "saved": "Réglage de mémoire des sessions enregistré.",
     "group": "Arrêt en cas d’inactivité",
-    "stop": "Arrêter les sessions inactives"
+    "stop": "Arrêter les sessions inactives",
+    "wake": "Réveiller quand quelqu’un écrit",
+    "wakeHint": "Un message à une session arrêtée la relance dans le même dossier, et sa conversation continue. Si ce lancement demande une approbation, le message l’attend.",
+    "wakeAlways": "Toujours"
   },
   "updates": {
     "releaseVersion": "{{version}} est disponible",
@@ -599,7 +620,6 @@
     "worktreeHint": "Chaque session a son propre worktree dans un dossier enregistré, pour que deux sessions ne modifient pas les mêmes fichiers.",
     "automatic": "Automatique",
     "unavailable": "N’est plus disponible",
-    "reset": "Réinitialiser {{name}}",
     "readFailed": "Impossible de lire vos choix. Rouvrez cette page pour réessayer.",
     "fallback": "Un choix par défaut enregistré n’est plus disponible. Le premier choix utilisable est appliqué.",
     "scope": "Vos valeurs pour une nouvelle session. Enregistrées pour votre compte sur ce serveur."
@@ -648,5 +668,6 @@
     "delete": "Supprimer…",
     "deleteNamed": "Supprimer {{name}}",
     "more": "Afficher plus"
-  }
+  },
+  "notSaved": "Non enregistré. Réessayez."
 }

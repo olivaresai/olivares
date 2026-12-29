@@ -43,7 +43,9 @@ ExecCondition=+/usr/bin/test ! -e /var/lib/olivares-snapshots/rollback-in-progre
 # single-link files (never recursively, never following symlinks, never touching root-owned package records
 # such as install-manifest.json) to the data directory's own account before the engine starts.
 ExecStartPre=+/usr/bin/env /usr/bin/olivares __repair-license-owner --data-dir=/var/lib/olivares
-ExecReload=/bin/kill -HUP $MAINPID
+# The shell sends the signal itself: /bin/kill is a package of its own on some systems (procps on Debian and Ubuntu) and
+# is not always there. /usr/bin/env, for the reason given above. The inner quotes leave $MAINPID to the shell.
+ExecReload=/usr/bin/env sh -c 'kill -HUP "$MAINPID"'
 Restart=on-failure
 RestartSec=5s
 # Exit 15 (`olivares help exit-codes`): the engine refused a configuration or a store

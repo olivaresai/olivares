@@ -66,18 +66,18 @@ Both engines open through the ordered [store preparation plan](../core/internal/
 
 ## The work plane, piece by piece
 
-The plane that carries the work is the part of Olivares AI that agents and people share, and it is the part most often described as if it were finished everywhere. It isn't, so here is each piece with what actually holds it up and how far it reaches today. The conceptual view is the work plane page (Olivares AI Engineer) in the documentation site.
+The plane that carries the work is the part of Olivares AI that agents and people share, and it is the part most often described as if it were finished everywhere. It isn't, so here is each piece with its edition and how far it reaches today. Its source is part of the licensed editions and is not in the public repository. An Olivares AI Community server refuses the routes of work items, leases and messages with `403 edition_required` and the name of the edition, and the routes of orchestration with `501 orchestration_unavailable`. The work items it already stores stay in its database. [Editions](editions.md) has the whole list.
 
-| Piece | State | Where it lives |
+| Piece | State | Edition |
 |---|---|---|
-| **Work items**: brief, provenance, dependencies, acceptance criteria, decisions, owner and event history, durable, with one command document shared by REST, CLI and in-process callers | **live, public API** | [`modules/sessions/work_model.go`](../modules/sessions/work_model.go), routes in [`modules/sessions/work_api.go`](../modules/sessions/work_api.go) |
-| **Leases**: ownership as a fenced, expiring authority: acquire, renew, release, take over, revoke; a stale holder cannot keep acting, and concurrent acquisition yields exactly one winner | **live, public API** | [`modules/sessions/work_lease.go`](../modules/sessions/work_lease.go) |
-| **Messages, acks and handoffs**: durable conversation bound to a work item, with replay and stale-epoch rejection | **routes registered; operations remain subject to communication authority, custody and readiness checks** | [`modules/sessions/communication_api.go`](../modules/sessions/communication_api.go), [`cmd/olivares/communicationcomposition.go`](../cmd/olivares/communicationcomposition.go); boot authority coverage in [`cmd/olivares/communicationauthorityboot_test.go`](../cmd/olivares/communicationauthorityboot_test.go) |
-| **Launch for work**: reserve, take the lease, *then* spawn the session, persisting work/epoch/fence/execution so a retry is safe | **live through orchestration** | [`modules/sessions/runtime_work_launch.go`](../modules/sessions/runtime_work_launch.go) |
-| **Remote execution over A2A**: plan, test, start, observe and cancel work on an authorized peer, with durable receipts | **Olivares AI Business capability, live only when a destination is configured**; with no authorized target the seam is not mounted at all, and the Olivares AI Community build refuses delegation | [`modules/orchestration/workflow_remote_ports.go`](../modules/orchestration/workflow_remote_ports.go), [`cmd/olivares/wire.go`](../cmd/olivares/wire.go) |
-| **Shadow mode and final authority**: dual-report against the existing system and a comparator before the plane becomes authoritative | **not built** | design only |
+| **Work items**: brief, provenance, dependencies, acceptance criteria, decisions, owner and event history, durable, with one command document shared by REST, CLI and in-process callers | **live** | Olivares AI Engineer |
+| **Leases**: ownership as a fenced, expiring authority: acquire, renew, release, take over, revoke; a stale holder cannot keep acting, and concurrent acquisition yields exactly one winner | **live** | Olivares AI Engineer |
+| **Messages, acks and handoffs**: durable conversation bound to a work item, with replay and stale-epoch rejection | **routes registered; operations remain subject to communication authority, custody and readiness checks** | Olivares AI Engineer |
+| **Launch for work**: reserve, take the lease, *then* spawn the session, persisting work/epoch/fence/execution so a retry is safe | **live through orchestration** | Olivares AI Business |
+| **Remote execution over A2A**: plan, test, start, observe and cancel work on an authorized peer, with durable receipts | **live only when a destination is configured**; with no authorized target the seam is not mounted at all | Olivares AI Business |
+| **Shadow mode and final authority**: dual-report against the existing system and a comparator before the plane becomes authoritative | **not built** | none |
 
-Read that table as the plain version of "agents that talk to each other": work items and leases are ordinary API surface you can drive today; communication routes include channels, messages, deliveries and inbox cursors, but registration alone does not establish readiness for an operation; remote delegation works and refuses unknown peers. What does not exist is not listed as coming soon in the interface: it is listed here, as absent.
+Read that table as the plain version of "agents that talk to each other": with a license for the edition, work items and leases are ordinary API surface you can drive today; communication routes include channels, messages, deliveries and inbox cursors, but registration alone does not establish readiness for an operation; remote delegation works and refuses unknown peers. What does not exist is not listed as coming soon in the interface: it is listed here, as absent.
 
 ## Stack pointers
 

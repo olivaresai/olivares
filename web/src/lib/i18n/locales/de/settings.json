@@ -45,6 +45,7 @@
     "about": "Info",
     "sections": "Einstellungsbereiche",
     "signing": "Berichtssignierung",
+    "consoleAppearance": "Aussehen der Konsole",
     "tracing": "Ablaufverfolgung",
     "sessionIdle": "Sitzungsspeicher",
     "updates": "Aktualisierungen",
@@ -65,7 +66,14 @@
       "editor": "Code-Editor"
     },
     "theme": "Thema",
-    "themeHint": "Folgt dem System, außer Sie wählen Hell, Dunkel oder Schwarz.",
+    "themeHint": "System folgt Ihrem Gerät; Hell, Dunkel und Schwarz bleiben, wie sie sind.",
+    "font": "Schriftart",
+    "fontHint": "Ändert die Schriftart in der ganzen Konsole. Code und Terminal behalten ihre eigene.",
+    "fonts": {
+      "default": "Standard",
+      "system": "System",
+      "mono": "Feste Breite"
+    },
     "fontSize": "Schriftgröße",
     "fontSizeHint": "Vergrößert Text und Bedienelemente in der ganzen Konsole.",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "Solange das Werkzeug arbeitet",
     "sendWhileRunningHint": "Was die Sendetaste während eines laufenden Durchgangs tut. Sendet die Eingabetaste, macht Strg+Eingabe das andere.",
     "sendQueue": "In die Warteschlange",
-    "sendSteer": "Durchgang umlenken"
+    "sendSteer": "Durchgang umlenken",
+    "cockpitFirst": "Zuerst das Cockpit öffnen",
+    "cockpitFirstHint": "Nach der Anmeldung öffnet sich das Cockpit anstelle Ihrer Startseite.",
+    "sessionShape": "Sitzungen anzeigen als",
+    "sessionShapeHint": "So zeigt das Cockpit Ihre Sitzungen.",
+    "sessionShapes": {
+      "cards": "Karten",
+      "rows": "Zeilen",
+      "terminals": "Terminals",
+      "conversations": "Unterhaltungen"
+    }
   },
   "sessionNotifications": {
     "title": "Sitzungsbenachrichtigungen",
@@ -132,7 +150,6 @@
     "recorded": "{{command}}: {{keys}}.",
     "cancelled": "{{command}}: Tasten nicht geändert.",
     "browserKeeps": "Der Browser behält {{keys}} für sich: Die Konsole erhält es nie. Drücken Sie andere Tasten.",
-    "resetLabel": "Tasten für {{command}} zurücksetzen",
     "resetAll": "Alle Tasten zurücksetzen",
     "resetDone": "{{command}}: wieder die Standardtasten.",
     "allReset": "Alle Zeilen haben wieder ihre Standardtasten."
@@ -217,7 +234,7 @@
         "license": "Paket-Hinweise"
       },
       "fonts": {
-        "name": "Adwaita Sans und Adwaita Mono",
+        "name": "Inter, Space Grotesk und JetBrains Mono",
         "what": "Die Schriften der Konsole.",
         "license": "SIL OFL 1.1"
       },
@@ -257,6 +274,7 @@
     "apply_other": "{{count}} Änderungen anwenden",
     "applied": "Modulauswahl gespeichert.",
     "appliedNow": "Übernommen. Keine Sitzung wurde beendet.",
+    "appliedInPart": "Übernommen. Was mit „Neustart nötig“ markiert ist, gilt beim nächsten Start der Engine; keine laufende Sitzung wurde beendet.",
     "appliesNow": "Gilt sofort",
     "appliesAtNextStart": "Gilt beim nächsten Start",
     "savedForNextStart": "Gespeichert. Die Änderung gilt beim nächsten Start der Engine; keine laufende Sitzung wurde beendet.",
@@ -490,7 +508,10 @@
     "hint": "0 schaltet aus, sonst 6–10080 Minuten. Der Leerlauf beginnt nach fünf Minuten ohne Ausgabe. Sitzungen mit Genehmigungen, laufenden Unterprozessen oder verknüpften Sitzungen oder einer neuen Nachricht laufen weiter.",
     "saved": "Sitzungsspeicher-Einstellung gespeichert.",
     "group": "Stopp bei Leerlauf",
-    "stop": "Sitzungen im Leerlauf stoppen"
+    "stop": "Sitzungen im Leerlauf stoppen",
+    "wake": "Aufwecken, wenn jemand schreibt",
+    "wakeHint": "Eine Nachricht an eine gestoppte Sitzung startet sie im selben Ordner neu, und das Gespräch geht weiter. Braucht dieser Start eine Genehmigung, wartet die Nachricht darauf.",
+    "wakeAlways": "Immer"
   },
   "updates": {
     "releaseVersion": "{{version}} ist verfügbar",
@@ -593,7 +614,6 @@
     "worktreeHint": "Jede Sitzung erhält in einem registrierten Ordner einen eigenen Worktree, damit zwei Sitzungen nicht dieselben Dateien bearbeiten.",
     "automatic": "Automatisch",
     "unavailable": "Nicht mehr verfügbar",
-    "reset": "{{name}} zurücksetzen",
     "readFailed": "Ihre Auswahl konnte nicht gelesen werden. Öffnen Sie diese Seite erneut.",
     "fallback": "Eine gespeicherte Vorgabe ist nicht mehr verfügbar. Die erste nutzbare Auswahl wird verwendet.",
     "scope": "Ihre Vorgaben für neue Sitzungen. Sie werden für Ihr Konto auf diesem Server gespeichert."
@@ -642,5 +662,6 @@
     "delete": "Löschen…",
     "deleteNamed": "{{name}} löschen",
     "more": "Mehr anzeigen"
-  }
+  },
+  "notSaved": "Nicht gespeichert. Versuchen Sie es erneut."
 }

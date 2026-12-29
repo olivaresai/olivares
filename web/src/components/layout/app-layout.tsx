@@ -123,7 +123,7 @@ function Splash() {
  *      something a bar docked to the viewport cannot be.
  *
  * ⛔ AND `main` CARRIES NO PADDING AND NO WIDTH ANY MORE. It used to wrap every route
- *    in `mx-auto max-w-page px-4 py-5`, which silently made every route a DOCUMENT: a
+ *    in one centered, padded column, which silently made every route a DOCUMENT: a
  *    route that wanted to divide the viewport into panes had to fight a frame it did
  *    not ask for (the work surface's `xl:h-[60dvh]` was exactly that fight). The two
  *    frames are now declared, and a route picks one: `ConsolePage` (document) or

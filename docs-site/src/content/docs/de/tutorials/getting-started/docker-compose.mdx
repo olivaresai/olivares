@@ -21,12 +21,12 @@ Der Container umhüllt das **gleiche einzelne Binary** wie jede andere Installat
 nur das Packaging unterscheidet sich. Die untenstehenden Befehle sind die eigenen
 dokumentierten Einstiegspunkte des Stacks (`deploy/compose/*.yml`), und der
 Erststart-Ablauf, den sie steuern, ist derselbe, der im
-[Single-Node-Tutorial](/tutorials/getting-started/single-node/) end-to-end gegen
+[Single-Node-Tutorial](/de/tutorials/getting-started/single-node/) end-to-end gegen
 das Binary verifiziert wird.
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.6">
-Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `1.0.6` vor dem Produktiveinsatz.
+<Aside type="note" title="Olivares AI 1.0.7">
+Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `1.0.7` vor dem Produktiveinsatz.
 </Aside>
 {/* /release */}
 
@@ -69,7 +69,7 @@ Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `
 
 3. Erstellen Sie den ersten Administrator, melden Sie sich an und erstellen Sie
    Ihre Organisation — genau wie im
-   [Single-Node-Tutorial](/tutorials/getting-started/single-node/#3-claim-the-one-time-setup-token)
+   [Single-Node-Tutorial](/de/tutorials/getting-started/single-node/#3-das-einmalige-setup-token-beanspruchen)
    (die API ist dieselbe; das TLS-Zertifikat ist beim ersten Boot
    selbstsigniert, also `curl -k` für das Bootstrapping):
 
@@ -131,7 +131,7 @@ Sie `docker-compose.proxy.yml` anstelle von `docker-compose.yml`: siehe
 ## 2. Quellen verdrahten
 
 Quellen werden in einer einzigen Operator-Datei deklariert, die durch
-`OLIVARES_SOURCES_CONFIG` benannt wird ([Eine Quelle anbinden](/how-to/connect-a-source/)).
+`OLIVARES_SOURCES_CONFIG` benannt wird ([Eine Quelle anbinden](/de/how-to/connect-a-source/)).
 Für den Container mounten Sie die Datei und setzen die Variable mit einem kleinen
 Override:
 
@@ -184,7 +184,7 @@ Verpacken Sie diesen Befehl in einen Host-Cron für eine geplante RPO und
 **spiegeln Sie das Volume `olivares-backups` offsite** — ein Backup auf demselben
 Host ist keine Disaster Recovery, und die Passphrase muss getrennt von den Bundles
 reisen (3-2-1). Die vollständige Prozedur, einschließlich des Restore-Drills
-(`olivares dr verify`), steht in [Backup & Restore](/how-to/backup-and-restore/).
+(`olivares dr verify`), steht in [Backup & Restore](/de/how-to/backup-and-restore/).
 
 ## 4. Optional: das Postgres-Multi-Tenant-Override
 
@@ -216,7 +216,7 @@ Das Override verbindet sich mit `sslmode=disable` innerhalb des Compose-Netzwerk
 in Ordnung für die Evaluierung, **nicht** für die Produktion. Ein
 Produktiv-Postgres-Deployment verwendet TLS mit `sslmode=verify-full` und ein
 DSN-Secret — das ist der
-[Kubernetes/Helm-Pfad](/tutorials/getting-started/kubernetes/).
+[Kubernetes/Helm-Pfad](/de/tutorials/getting-started/kubernetes/).
 </Aside>
 
 ## 5. Olivares AI Engineer oder Olivares AI Business
@@ -230,7 +230,7 @@ docker exec -it olivares olivares activate
 ```
 
 Der Container führt danach den lizenzierten Build derselben Version aus und behält ihn nach einem
-Neustart, einem Neuerstellen und einem neuen Image. [Lizenz installieren](/how-to/install-a-license/#docker-and-compose) beschreibt die
+Neustart, einem Neuerstellen und einem neuen Image. [Lizenz installieren](/de/how-to/install-a-license/#docker-und-compose) beschreibt die
 Einzelheiten, die Form ohne Abfrage und die Bedeutung jeder Ablehnung.
 
 ## Health
@@ -243,8 +243,8 @@ curl -ks https://localhost:8443/metrics | grep olivares_store_up
 
 ## Nächste Schritte
 
-- **Echte Signale verdrahten:** die [Connector-Anleitungen](/how-to/connectors/pgaudit/).
-- **Backups planen und drillen:** [Backup & Restore](/how-to/backup-and-restore/).
-- **Es überwachen:** [Prometheus-Metriken, SLOs und Alerts](/how-to/monitor-with-prometheus/).
-- **Multi-Node?** [Kubernetes mit Helm](/tutorials/getting-started/kubernetes/),
+- **Echte Signale verdrahten:** die [Connector-Anleitungen](/de/how-to/connectors/pgaudit/).
+- **Backups planen und drillen:** [Backup & Restore](/de/how-to/backup-and-restore/).
+- **Es überwachen:** [Prometheus-Metriken, SLOs und Alerts](/de/how-to/monitor-with-prometheus/).
+- **Multi-Node?** [Kubernetes mit Helm](/de/tutorials/getting-started/kubernetes/),
   einschließlich HA und dem Collectors-DaemonSet.

@@ -11,8 +11,8 @@ TOML 配置、sandbox profile、MCP server 名称、系统 requirement，以及�
 预防性工具控制使用 `olivares grok-hook` 和一个独立的本地 PEP。
 
 本页是 **连接器与 PEP hook** 路径。要安装或验证官方 CLI、记录探测回执、启动或停止受治理会话，
-请使用 [安装 Grok CLI](/how-to/install-grok-cli/)。运行路径是
-[运行提供商会话](/how-to/operate-provider-sessions/)
+请使用 [安装 Grok CLI](/zh/how-to/install-grok-cli/)。运行路径是
+[运行提供商会话](/zh/how-to/operate-provider-sessions/)
 （用 `OLIVARES_SESSION_RUNTIME_GROK_BIN` 显式选择可执行文件；未设置时，先使用最新的已验证托管安装，
 再查找引擎 `PATH` 中的 `grok`，并使用提供商配置文件）。那里不断言与已认证官方 Grok 账户的兼容性。
 
@@ -30,15 +30,15 @@ TOML 配置、sandbox profile、MCP server 名称、系统 requirement，以及�
 
 不要为此 source 输入 xAI key。它没有 secret field，也不进行 inference API call。
 
-1. 打开 **Administration**（`/console`），选择 **Connectors** 标签页。
+1. 打开 **管理**（`/console`），选择 **连接器** 标签页。
 2. 添加一个类型为 `grok` 的 source，名称使用 `grok-demo`（或稳定的主机名），并指定 tenant、
    batch interval 和启用状态。`60` 秒可在 pilot 中显示 posture change，同时不会把本地文件读取
    变成连续 loop。
-3. 保存 source，选择 **Test**，然后重新加载 roster。该行只确认 roster entry；之后的第一个
+3. 保存 source，选择 **测试连接**，然后重新加载 roster。该行只确认 roster entry；之后的第一个
    `Gather` 才会读取文件并发出 finding。
 
-<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="配置谁可以进入以及他们可以管理什么：为用户办理入驻、连接 SSO，并构建工作区与智能体组。">
-<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="配置谁可以进入以及他们可以管理什么：为用户办理入驻、连接 SSO，并构建工作区与智能体组。">
+<img class="light:sl-hidden" src="/console/guias-connectors-dark.png" alt="“连接器”选项卡：Claude Code、Codex 和 Grok Build 的连接器，各自显示模式和状态，下方是支持的连接器列表。">
+<img class="dark:sl-hidden" src="/console/guias-connectors-light.png" alt="“连接器”选项卡：Claude Code、Codex 和 Grok Build 的连接器，各自显示模式和状态，下方是支持的连接器列表。">
 
 ## 配置 Grok Build
 
@@ -66,7 +66,7 @@ profile = "strict"
 而 `requirements.toml` 才是约束层。
 
 要限制 MCP，只在 `requirements.toml` 中声明 fleet 可使用的
-`[mcp_servers.<nombre-aprobado>]` table。Olivares AI 清点的是名称，而不是 table 中的 command、URL
+`[mcp_servers.<approved-name>]` table。Olivares AI 清点的是名称，而不是 table 中的 command、URL
 或 credential。文件缺失、文件不可读、文件存在但没有 `[mcp_servers]` 会产生不同状态；“未测量”
 绝不会显示为“无”。
 
@@ -113,12 +113,12 @@ collection 会把 trace 缩减为 attribution、span 名称和 `session_id`，�
 下一次 poll 会发出一个带有 span、session 和 drop count 的 aggregate finding。timeline 与每个工具的
 控制请使用 hook。
 
-<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
-<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="需要升级认证：AAL3（硬件、抗钓鱼）">
+<img class="light:sl-hidden" src="/console/guias-config-step-up-dark.png" alt="编辑连接器的对话框：更改连接器需要通行密钥或安全密钥。">
+<img class="dark:sl-hidden" src="/console/guias-config-step-up-light.png" alt="编辑连接器的对话框：更改连接器需要通行密钥或安全密钥。">
 
 ## CLI 用法
 
-以下示例于 2026 年 8 月 30 日使用 worktree 二进制文件运行。省略了一般启动消息。
+以下示例于 2026 年 8 月 30 日运行。省略了一般启动消息。
 
 ### 注册本地 source
 
@@ -161,7 +161,7 @@ sudo -u olivares olivares sources set \
 
 ### 连接测试与实际文件读取
 
-2026 年 8 月 30 日在截图主机上完成的可复现测量得到以下结果：
+以下命令及其结果于 2026 年 8 月 30 日在测试服务器上测得：
 
 ```sh
 sudo -u olivares olivares sources test \
@@ -208,19 +208,19 @@ action；client 会在 stderr 上报告这一点，而不会声称执行了 enfo
 
 | 位置 | 显示内容 | 运维限制 |
 |---|---|---|
-| **Administration > Connectors**（`/console`） | `grok` roster、已配置路径、interval、mode，以及 Test/Save/Reload action。 | test 打开并关闭连接器，但不读取 TOML 文件。 |
-| **Health > Connectors**（`/health`） | source 状态、消息、趋势和最近 poll。 | process health 不能证明缺失文件已受到治理。 |
-| **Observability > Ingestion**（`/observability`） | `olivares.grok` 发出的 finding、首个/末个 record，以及启用时的 aggregate OTLP activity。 | 自启动以来的 process 全局 counter；它们会归零，且不按 tenant 区分。 |
-| **Security**（`/security`） | 已观测和已强制的 sandbox profile、MCP 名称、requirement 的存在性/有效性、managed-settings compatibility，以及已禁用 hook 名称。 | “不可读”仍为 unknown，不会变成缺失。 |
-| **Sessions**（`/sessions`） | session、action、identity、permission mode、最近 activity，以及 `enforced` 或 `observed` posture。 | 需要 hook event。本地 inventory 不会创建 session。 |
-| **Audit**（`/audit`） | 可归属的 PEP 决策和链式 evidence。 | 只存在于到达 PEP 的 call；已禁用 hook 会留下 gap。 |
+| **管理 > 连接器**（`/console`） | `grok` roster、已配置路径、interval、mode，以及 Test/Save/Reload action。 | test 打开并关闭连接器，但不读取 TOML 文件。 |
+| **健康 > 连接器**（`/health`） | source 状态、消息、趋势和最近 poll。 | process health 不能证明缺失文件已受到治理。 |
+| **可观测性 > 摄取健康度**（`/observability`） | `olivares.grok` 发出的 finding、首个/末个 record，以及启用时的 aggregate OTLP activity。 | 自启动以来的 process 全局 counter；它们会归零，且不按 tenant 区分。 |
+| **安全**（`/security`） | 已观测和已强制的 sandbox profile、MCP 名称、requirement 的存在性/有效性、managed-settings compatibility，以及已禁用 hook 名称。 | “不可读”仍为 unknown，不会变成缺失。 |
+| **会话**（`/sessions`） | session、action、identity、permission mode、最近 activity，以及 `enforced` 或 `observed` posture。 | 需要 hook event。本地 inventory 不会创建 session。 |
+| **审计账本**（`/audit`） | 可归属的 PEP 决策和链式 evidence。 | 只存在于到达 PEP 的 call；已禁用 hook 会留下 gap。 |
 
 不要期待 model catalog、xAI spend 或 prompt：此 source 不使用 xAI API，OTLP 接收端会丢弃 content。
 
-<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="基于标准的摄取健康度，以及与账本关联的追踪下钻。各项数据为引擎级（进程全局），而非按租户统计；标准固定到上游机构所声明的版本与成熟度。">
-<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="基于标准的摄取健康度，以及与账本关联的追踪下钻。各项数据为引擎级（进程全局），而非按租户统计；标准固定到上游机构所声明的版本与成熟度。">
-<img class="light:sl-hidden" src="/console/security-dark.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
-<img class="dark:sl-hidden" src="/console/security-light.png" alt="护栏发现项、强制执行态势、异常队列以及防篡改的事件取证。该平面默认仅作探测。它进行记录，除非已启用并受治理的强制执行，否则不会自行阻断。">
+<img class="light:sl-hidden" src="/console/observability-counters-dark.png" alt="按来源统计的记录：每个连接器按信号类型发送的记录数。">
+<img class="dark:sl-hidden" src="/console/observability-counters-light.png" alt="按来源统计的记录：每个连接器按信号类型发送的记录数。">
+<img class="light:sl-hidden" src="/console/security-dark.png" alt="安全：约束每个会话的机制、生效中的停止操作，以及代理工作时的检查。">
+<img class="dark:sl-hidden" src="/console/security-light.png" alt="安全：约束每个会话的机制、生效中的停止操作，以及代理工作时的检查。">
 
 ## 生产环境使用
 

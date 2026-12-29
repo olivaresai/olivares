@@ -19,7 +19,7 @@ und das die [API-Referenz](/reference/api/) rendert:
 
 :::note[Distributionsstatus]
 Die SDKs liegen im Produkt-Repository unter `clients/` und werden mit ihm versioniert.
-Diese Seite behauptet nicht, dass die Clients von Olivares AI <!-- release -->1.0.6<!-- /release --> auf pkg.go.dev, Maven Central,
+Diese Seite behauptet nicht, dass die Clients von Olivares AI <!-- release -->1.0.7<!-- /release --> auf pkg.go.dev, Maven Central,
 PyPI oder npm liegen. Beziehen Sie sie aus dem Repo
 (Go-Modulpfad oben, `mvn -f clients/java install`, `pip install ./clients/python`,
 `npm install ./clients/typescript`), sofern Sie ein Registry-Paket für diese
@@ -118,6 +118,24 @@ for await (const agent of c.paginate("/v1/agents", { query: { limit: "100" } }))
 
 Fehler sind `APIError`-Instanzen; Deprecation-Signale treffen einmal pro Endpunkt über
 `console.warn` oder Ihren `onDeprecation`-Callback ein.
+
+## Eine Datei herunterladen, zum Beispiel ein Backup
+
+Verwenden Sie die Methode, die die Bytes der Datei zurückgibt:
+
+| SDK | Methode für ein Backup |
+|---|---|
+| Go | `GetV1ConsoleDrBackupsByIDDownload` |
+| Java | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+| Python | `get_v1_console_dr_backups_by_id_download` |
+| TypeScript | `getV1ConsoleDrBackupsByIdDownloadBytes` |
+
+In Java und TypeScript gibt die gleichnamige Methode ohne `Bytes` die Datei als Text
+zurück. Das beschädigt ein Backup, ein Archiv oder ein Bild. Speichern Sie ihr
+Ergebnis deshalb nicht als Datei.
+
+Die Clients für Go, Java und Python geben höchstens 64 MiB zurück. Eine größere Datei
+führt zu einem Fehler; laden Sie sie mit der Konsole herunter.
 
 ## Versionierung und Neugenerierung
 

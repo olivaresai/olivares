@@ -45,6 +45,7 @@
     "about": "Informazioni",
     "sections": "Sezioni delle impostazioni",
     "signing": "Firma dei report",
+    "consoleAppearance": "Aspetto della console",
     "tracing": "Tracciamento",
     "sessionIdle": "Memoria delle sessioni",
     "updates": "Aggiornamenti",
@@ -65,7 +66,14 @@
       "editor": "Editor di codice"
     },
     "theme": "Tema",
-    "themeHint": "Segue il sistema, a meno che tu non scelga chiaro, scuro o nero.",
+    "themeHint": "Sistema segue il tuo dispositivo; chiaro, scuro e nero non cambiano.",
+    "font": "Carattere",
+    "fontHint": "Cambia il carattere in tutta la console. Il codice e il terminale mantengono il proprio.",
+    "fonts": {
+      "default": "Predefinito",
+      "system": "Sistema",
+      "mono": "Monospaziato"
+    },
     "fontSize": "Dimensione del testo",
     "fontSizeHint": "Ingrandisce testo ed elementi dell'interfaccia in tutta la console.",
     "fontSizes": {
@@ -98,7 +106,17 @@
     "sendWhileRunning": "Mentre lo strumento lavora",
     "sendWhileRunningHint": "Cosa fa il tasto di invio durante un turno. Se Invio invia, Ctrl+Invio fa l'altra cosa.",
     "sendQueue": "Metti in coda",
-    "sendSteer": "Reindirizza il turno"
+    "sendSteer": "Reindirizza il turno",
+    "cockpitFirst": "Apri prima il Cockpit",
+    "cockpitFirstHint": "Quando accedi si apre il Cockpit al posto della tua pagina iniziale.",
+    "sessionShape": "Mostra le sessioni come",
+    "sessionShapeHint": "Come il Cockpit mostra le tue sessioni.",
+    "sessionShapes": {
+      "cards": "Schede",
+      "rows": "Righe",
+      "terminals": "Terminali",
+      "conversations": "Conversazioni"
+    }
   },
   "sessionNotifications": {
     "title": "Notifiche delle sessioni",
@@ -132,7 +150,6 @@
     "recorded": "{{command}}: {{keys}}.",
     "cancelled": "{{command}}: tasti non modificati.",
     "browserKeeps": "Il browser si riserva {{keys}}: la console non lo riceve mai. Premi altri tasti.",
-    "resetLabel": "Ripristina i tasti di {{command}}",
     "resetAll": "Ripristina tutti i tasti",
     "resetDone": "{{command}}: di nuovo i tasti predefiniti.",
     "allReset": "Ogni riga ha di nuovo i suoi tasti predefiniti."
@@ -217,7 +234,7 @@
         "license": "Note dei pacchetti"
       },
       "fonts": {
-        "name": "Adwaita Sans e Adwaita Mono",
+        "name": "Inter, Space Grotesk e JetBrains Mono",
         "what": "I caratteri della console.",
         "license": "SIL OFL 1.1"
       },
@@ -258,6 +275,7 @@
     "apply_other": "Applica {{count}} modifiche",
     "applied": "Selezione dei moduli salvata.",
     "appliedNow": "Applicato. Nessuna sessione è stata interrotta.",
+    "appliedInPart": "Applicato. Ciò che è contrassegnato «Richiede riavvio» si applica al prossimo avvio del motore; nessuna sessione in corso è stata interrotta.",
     "appliesNow": "Si applica subito",
     "appliesAtNextStart": "Si applica al prossimo avvio",
     "savedForNextStart": "Salvato. Si applica al prossimo avvio del motore; nessuna sessione in corso è stata interrotta.",
@@ -495,7 +513,10 @@
     "hint": "Usa 0 per disattivare, oppure da 6 a 10080 minuti. La finestra di inattività inizia dopo cinque minuti senza output. Le sessioni con approvazioni, figlie o peer in esecuzione, o con un messaggio più recente restano in corso.",
     "saved": "Impostazione della memoria delle sessioni salvata.",
     "group": "Arresto per inattività",
-    "stop": "Ferma le sessioni inattive"
+    "stop": "Ferma le sessioni inattive",
+    "wake": "Riattiva quando qualcuno scrive",
+    "wakeHint": "Un messaggio a una sessione ferma la riavvia nella stessa cartella e la conversazione continua. Se l’avvio richiede un’approvazione, il messaggio la attende.",
+    "wakeAlways": "Sempre"
   },
   "updates": {
     "releaseVersion": "{{version}} è disponibile",
@@ -599,7 +620,6 @@
     "worktreeHint": "Ogni sessione ha un proprio worktree in una cartella registrata, così due sessioni non modificano gli stessi file.",
     "automatic": "Automatico",
     "unavailable": "Non più disponibile",
-    "reset": "Ripristina {{name}}",
     "readFailed": "Impossibile leggere le scelte. Riapri questa pagina per riprovare.",
     "fallback": "Un valore predefinito salvato non è più disponibile. Viene usata la prima scelta disponibile.",
     "scope": "I tuoi valori per Nuova sessione. Salvati per il tuo account su questo server."
@@ -648,5 +668,6 @@
     "delete": "Elimina…",
     "deleteNamed": "Elimina {{name}}",
     "more": "Mostra altre"
-  }
+  },
+  "notSaved": "Non salvato. Riprova."
 }

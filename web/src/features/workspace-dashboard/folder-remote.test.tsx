@@ -21,7 +21,13 @@ vi.mock('@/lib/api/sessions/api', async (orig) => ({
 
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import type { WorkspaceDTO } from '@/lib/api/sessions/types'
-import { renderWithProviders, testUserPrincipal } from '@/test/intel'
+import { ApiError } from '@/lib/api/errors'
+import {
+  createTestQueryClient,
+  renderWithProviders,
+  testUserPrincipal,
+} from '@/test/intel'
+import { readAgain } from '@/test/read-again'
 import { FolderRemoteDialog } from './folder-remote'
 
 const BOOKS: WorkspaceDTO = {
@@ -35,10 +41,11 @@ const BOOKS: WorkspaceDTO = {
 }
 
 // The signed-in person, through the real auth context: what they may do is what granted allows.
-function show() {
+function show(queryClient = createTestQueryClient()) {
   renderWithProviders(
     <FolderRemoteDialog tenant="t1" folder={BOOKS} onClose={() => {}} />,
     {
+      queryClient,
       auth: {
         activeTenant: 't1',
         can: (permission: string) => !granted.denied.has(permission),
@@ -107,6 +114,27 @@ describe("a folder's own remote", () => {
         },
         expect.objectContaining({ tenant: 't1' }),
       ),
+    )
+  })
+
+  it('keeps what is typed when the remote cannot be read again for the moment', async () => {
+    vi.mocked(agentOpsApi.getWorkspaceRemote).mockResolvedValue({
+      workspace_ref: 'ws-books',
+      pull_requests: false,
+      can_set: true,
+    })
+    const client = createTestQueryClient()
+    show(client)
+    await userEvent.type(
+      await screen.findByLabelText('Repository'),
+      'https://git.brezo.test/team/books.git',
+    )
+    vi.mocked(agentOpsApi.getWorkspaceRemote).mockRejectedValue(
+      new ApiError(503, 'unavailable', 'Restarting'),
+    )
+    await readAgain(client)
+    expect(screen.getByLabelText('Repository')).toHaveValue(
+      'https://git.brezo.test/team/books.git',
     )
   })
 

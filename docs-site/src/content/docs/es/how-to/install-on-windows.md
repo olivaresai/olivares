@@ -489,7 +489,7 @@ durante la instalación: el instalador descarga sus paquetes.
 desde [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (la más reciente
 aparece marcada como «latest») en una carpeta, por ejemplo `C:\iso`. La página de la release
 en [Server releases](https://github.com/olivaresai/olivares-server/releases) en GitHub
-contiene el mismo archivo de sumas de comprobación, las notas de la release y un enlace a cada
+contiene las notas de la release y un enlace a cada
 imagen. Ejecuta el bloque de suma de comprobación de
 [verificar una release](/es/how-to/verify-a-release/#verificar-una-imagen-server) en una shell
 de [WSL 2](#wsl-2-paso-a-paso) dentro de esa carpeta (`cd /mnt/c/iso`). Continúa solo si la

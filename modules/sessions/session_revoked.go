@@ -66,6 +66,17 @@ func withRevocation(ctx context.Context, cause SessionRevocationCause) context.C
 	return context.WithValue(ctx, revocationKey{}, cause)
 }
 
+// stopCauseOf is a context of its own that keeps only what revocationOf reads from ctx.
+func stopCauseOf(ctx context.Context) context.Context {
+	cause := context.Background()
+	for _, key := range []any{revocationKey{}, stopperKey{}} {
+		if value := ctx.Value(key); value != nil {
+			cause = context.WithValue(cause, key, value)
+		}
+	}
+	return cause
+}
+
 // revocationOf is what a stop of lr made with ctx takes it from its launcher for, "" when it does
 // not: the launcher's own stop, or one that names nobody because the engine makes it for itself.
 func revocationOf(ctx context.Context, lr *liveRun) SessionRevocationCause {

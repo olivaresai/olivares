@@ -131,11 +131,19 @@ class Render(unittest.TestCase):
     def test_the_root_carries_the_readme_install_commands_byte_for_byte(self):
         text = self.pages["index.html"]
         blocks = re.findall(r"(?m)^[^\n*]*\*\*([^*\n]+)\*\*[^\n]*, from the signed package repository[^\n]*:\s*\n+```sh\n(.*?)\n```", README, re.S)
-        self.assertGreaterEqual(len(blocks), 3)
+        self.assertGreaterEqual(len(blocks), 4)
         self.assertEqual(shape(text).pre, [body for _, body in blocks])
         for systems, _ in blocks:
             self.assertIn(f"<h2>{systems}</h2>", text)
-        for command in ("sudo dnf install -y olivares", "sudo apt update && sudo apt install -y olivares", "apk update && apk add olivares"):
+        self.assertIn("<h2>openSUSE Leap 16.0</h2>", text)
+        for command in (
+            "sudo dnf install -y olivares",
+            "sudo apt update && sudo apt install -y olivares",
+            "sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository",
+            "sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/zypp/repos.d/olivares.repo",
+            "sudo zypper --non-interactive refresh olivares && sudo zypper --non-interactive install olivares",
+            "apk update && apk add olivares",
+        ):
             self.assertIn(command, "\n".join(shape(text).pre))
         self.assertIn(
             '<p class="mu">Published release package outside the qualified host list in '
@@ -152,7 +160,7 @@ class Render(unittest.TestCase):
         self.assertNotIn("<script>", mutated_page)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", mutated_page)
         self.assertIn("AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8", text)
-        self.assertIn("Signed apt, dnf and apk repositories of Olivares AI Community", text)
+        self.assertIn("Signed apt, dnf, zypper and apk repositories of Olivares AI Community", text)
         links = pri.page_links("index.html", text, pri.ORIGIN)
         for want in ("https://packages.olivares.ai/stable/", "https://packages.olivares.ai/security/",
                      "https://packages.olivares.ai/keys/", "https://packages.olivares.ai/olivares.repo",
@@ -183,7 +191,7 @@ class Render(unittest.TestCase):
         stable = pri.page_links("stable/", self.pages["stable/"], pri.ORIGIN)
         self.assertEqual([l for l in stable if l.endswith(("/rpm/", "/apt/", "/apk/"))],
                          [f"{pri.ORIGIN}/stable/rpm/", f"{pri.ORIGIN}/stable/apt/", f"{pri.ORIGIN}/stable/apk/"])
-        self.assertIn("The dnf repository for AlmaLinux", self.pages["stable/rpm/"])
+        self.assertIn("The dnf and zypper repository for AlmaLinux, RHEL, Rocky Linux, Fedora and openSUSE Leap", self.pages["stable/rpm/"])
         self.assertIn("Security releases only.", self.pages["security/"])
 
     def test_correct_html_for_a_phone_light_and_dark_with_no_external_asset(self):
@@ -205,6 +213,8 @@ class Render(unittest.TestCase):
     def test_refusals(self):
         with self.assertRaises(pri.Refused):
             pri.install_blocks(README.replace("sudo dnf install -y olivares", "sudo yum install -y olivares"))
+        with self.assertRaises(pri.Refused):
+            pri.install_blocks(README.replace("sudo zypper --non-interactive install olivares", "sudo yast2 -i olivares"))
         with self.assertRaises(pri.Refused):
             pri.install_blocks(re.sub(r"(?m)^The OpenPGP repository key's fingerprint is .*$", "", README))
         (self.tree / "index.html").write_text("x")
@@ -287,6 +297,11 @@ class StubR2(http.server.BaseHTTPRequestHandler):
             self.reply(200, self.objects[key][0]) if key in self.objects else self.reply(404, b'{"errors":[{"code":10007}]}')
 
     def do_PUT(self):
+        if "/buckets/olivares-packages-sandbox/" in self.path:
+            self.send_response(307)
+            self.send_header("Location", "https://evil.example/steal")
+            self.end_headers()
+            return
         key = self.key()
         if key is not None:
             self.objects[key] = (self.rfile.read(int(self.headers["Content-Length"])), self.headers["Content-Type"],
@@ -351,6 +366,17 @@ class Publish(unittest.TestCase):
         run = self.publish("--bucket", "olivares-packages", "--apply",
                            env={"OLIVARES_R2_ALLOW_LOOPBACK_TEST_ENDPOINT": "", "OLIVARES_CF_API_URL": "https://evil.example"})
         self.assertEqual(run.returncode, 2)
+        self.assertEqual(StubR2.puts, [])
+
+    def test_malformed_token_is_refused_without_printing_it_and_redirects_are_refused(self):
+        for bad in ("FAKETOK123\n", "FAKE\nTOK123", "FAKE TOK123"):
+            run = self.publish("--bucket", "olivares-packages", "--apply", env={"CLOUDFLARE_API_TOKEN": bad})
+            self.assertEqual(run.returncode, 2)
+            self.assertNotIn("FAKE", run.stdout + run.stderr)
+            self.assertNotIn("TOK123", run.stdout + run.stderr)
+        run = self.publish("--bucket", "olivares-packages-sandbox", "--apply")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("redirect", run.stderr)
         self.assertEqual(StubR2.puts, [])
 
 

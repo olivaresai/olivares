@@ -436,9 +436,8 @@ func (m *Module) publish(ctx context.Context, c Caller, s spec) (Receipt, error)
 		return Receipt{}, e
 	}
 	if s.effect != effectMerge && s.effect != effectIssueComment {
-		tree, err := m.opts.Git.CommitTree(actx, rb.LocalPath, s.req.Commit)
-		if err != nil || (s.req.Tree != "" && tree != s.req.Tree) {
-			return Receipt{}, refuse("content_mismatch", http.StatusUnprocessableEntity)
+		if e := m.checkCommit(actx, rb, s.req); e != nil {
+			return Receipt{}, e
 		}
 	}
 	// The record names who the publication's credential is opened for.
@@ -532,6 +531,9 @@ func (m *Module) publish(ctx context.Context, c Caller, s spec) (Receipt, error)
 	}
 	if !sub.UserID.IsZero() {
 		in.SubjectUser = sub.UserID.String()
+	}
+	if s.effect == effectPush {
+		in.Requested.Base = s.pullBase // recorded only: the digest above is the push's own
 	}
 	if pre.adopt {
 		in.State, in.Receipt, in.Observed = StateAdopted, ReceiptExistingEffect, pre.observed
@@ -687,7 +689,7 @@ func (m *Module) feed(ctx context.Context, c Caller, tg Target, rb RepositoryBin
 	case errors.Is(err, gp.ErrSource):
 		return "", refuse("session_source_refused", http.StatusUnprocessableEntity)
 	case errors.Is(err, gp.ErrContent):
-		return "", refuse("content_mismatch", http.StatusUnprocessableEntity)
+		return "", mismatched("Commit %s could not be read from the session's folder. Check that the folder has that commit, or publish from the session that made it, then publish again.", shortSHA(s.req.Commit))
 	case errors.Is(err, gp.ErrRepositoryConfig):
 		return "", refuse("repository_config_refused", http.StatusUnprocessableEntity)
 	default:
@@ -753,10 +755,11 @@ func targetRules(tg Target, s spec) *Error {
 
 // sessionAuthored reports whether the merging subject launched a session
 // whose approved proposal, on this repository, opened a pull request from the
-// change's head branch or pushed its head commit. That launcher is its author,
-// and a second person merges it: the host rule of approval by someone other
-// than the last pusher. head is the change's branch as the host reports it, so
-// a pull request whose number was never observed still matches.
+// change's head branch or pushed its head commit, whoever published it for them.
+// That launcher is its author, and a second person merges it: the host rule of
+// approval by someone other than the last pusher. head is the change's branch as
+// the host reports it, so a pull request whose number was never observed still
+// matches.
 func sessionAuthored(ctx context.Context, sc store.Scope, repoID string, req Requested, head string, sub Subject) (bool, error) {
 	recs, err := listAll(ctx, sc, kindIntent, eq("repo_id", repoID))
 	if err != nil {
@@ -764,7 +767,8 @@ func sessionAuthored(ctx context.Context, sc store.Scope, repoID string, req Req
 	}
 	for _, rec := range recs {
 		in := intentFrom(rec)
-		if in.Proposal.SessionRun == "" || !sameSubject(in, sub) {
+		launched := !sub.UserID.IsZero() && in.SessionLauncher == sub.UserID.String()
+		if in.Proposal.SessionRun == "" || (!launched && !sameSubject(in, sub)) {
 			continue
 		}
 		if in.Requested.Commit == req.ExpectedHead || (in.Effect == effectPullRequest && in.Requested.HeadRef == head) {
@@ -836,7 +840,7 @@ func (m *Module) preflight(ctx context.Context, host gp.Host, tok gp.Token, tg T
 		}
 		o, err := host.Ref(ctx, tok, s.req.HeadRef)
 		if err != nil || o.State != gp.RefPresent || o.SHA != s.req.Commit {
-			return refused("content_mismatch", http.StatusUnprocessableEntity)
+			return preflight{}, mismatched("The Git host does not show branch %s at commit %s. Push that commit to the branch, or name the commit the branch has now, then open the pull request again.", s.req.HeadRef, shortSHA(s.req.Commit))
 		}
 		sha, e := baseHead(s.req.Base)
 		if e != nil {
@@ -944,6 +948,10 @@ func (m *Module) claim(ctx context.Context, c Caller, adm Admission, in Intent, 
 			}
 			cur.TargetVersion, cur.CredentialVersion, cur.RepositoryVersion = in.TargetVersion, in.CredentialVersion, in.RepositoryVersion
 			cur.SessionLauncher = in.SessionLauncher
+			if cur.Proposal == (Proposal{}) {
+				// The approval that let this attempt go, and the base it was for.
+				cur.Proposal, cur.Requested.Base = in.Proposal, in.Requested.Base
+			}
 			cur.ClaimedAt, cur.DispatchDeadline = now, now.Add(m.opts.DispatchTimeout)
 			out, err = update(ctx, sc, cur)
 			if err != nil {

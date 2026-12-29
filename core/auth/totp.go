@@ -721,8 +721,8 @@ func (a *Authenticator) consumeTOTPLoginSelector(token string) (*totpLoginPendin
 // totpCompletionActivate verifies a code against the account's factor and, on
 // success, returns the activate callback mintSession will run inside its
 // transaction: advance the TOTP replay window, or spend the matched recovery
-// code. A recovery-code completion is ledgered before the mint (the ledger
-// write is best-effort by doctrine, the spend is not).
+// code. The ledger names the spent recovery code in the same transaction, so it
+// says that a code was used only when it was.
 func (a *Authenticator) totpCompletionActivate(ctx context.Context, user model.User, cred model.TOTPCredential, code string) (func(store.AuthScope) error, bool, error) {
 	now := a.nowFunc()()
 	step := int64(now.Unix()) / int64(cred.Period)
@@ -766,10 +766,15 @@ func (a *Authenticator) spendTOTPRecoveryCode(ctx context.Context, accountID mod
 		}
 		spent := row
 		usedAt := model.NewTimestamp(a.nowFunc()())
-		a.auditTOTP(ctx, "user:"+accountID.String(), "auth.totp.recovery_used", model.Kind("core.totp_credential"), accountID, nil)
 		return func(as store.AuthScope) error {
 			spent.UsedAt = &usedAt
-			_, err := as.TOTPRecoveryCodes().Update(ctx, spent)
+			if _, err := as.TOTPRecoveryCodes().Update(ctx, spent); err != nil {
+				return err
+			}
+			_, err := as.Audit().Append(ctx, model.AuditDraft{
+				Actor: "user:" + accountID.String(), ActorKind: model.ActorUser, Action: "auth.totp.recovery_used",
+				TargetKind: model.Kind("core.totp_credential"), TargetID: accountID,
+			})
 			return err
 		}, true, nil
 	}
@@ -1298,7 +1303,10 @@ func (a *Authenticator) ResetTOTP(ctx context.Context, actor Principal, accountI
 // tenant alone governs the account. Membership and custody are checked under
 // the native directory writer lock in the same transaction as the deletion.
 // The API supplies authenticator:write authority; this backstop also requires a
-// current AAL3 session and refuses a workspace-confined caller.
+// current AAL3 session and refuses a workspace-confined caller. An owner's factor
+// takes an owner or the deployment administrator (ErrRoleCeiling otherwise), and so
+// does that of a person whom a grant or the policy raises (raised_person.go); who
+// holds the authority from a grant alone, the helpdesk, resets everyone else's.
 func (a *Authenticator) ResetTOTPInTenant(ctx context.Context, actor Principal, tenant model.TenantID, accountID model.ID) error {
 	if actor.Kind != KindUser || actor.CredID.IsZero() {
 		return ErrUnauthenticated
@@ -1313,6 +1321,10 @@ func (a *Authenticator) ResetTOTPInTenant(ctx context.Context, actor Principal, 
 		return ErrWorkspaceConfined
 	}
 	if _, err := a.SCIMGetMember(ctx, tenant, accountID); err != nil {
+		return err
+	}
+	raised, err := a.askRaised(ctx, actor, tenant, RoleAdmin, "", thisPerson(accountID))
+	if err != nil {
 		return err
 	}
 	return a.deleteTOTPFactorChecked(ctx, actor.Actor(), accountID, func(as store.AuthScope) error {
@@ -1338,7 +1350,18 @@ func (a *Authenticator) ResetTOTPInTenant(ctx context.Context, actor Principal, 
 		if !governed {
 			return ErrNotTenantGoverned
 		}
-		return nil
+		grants, subjects, _, err := loadGrants(ctx, as, accountID, user.IsSuperadmin)
+		if err != nil {
+			return err
+		}
+		ceiling := grants[tenant]
+		if user.IsSuperadmin {
+			ceiling = RoleOwner
+		}
+		if err := checkOwnerCeiling(actor, tenant, ceiling, actResetTOTP); err != nil {
+			return err
+		}
+		return raised.refuse(accountID, grants[tenant], subjects[tenant], actResetTOTP)
 	})
 }
 

@@ -37,7 +37,7 @@ Claude Code の hook 経路は `olivares claude-hook`（PreToolUse PEP）のま�
 
 | 権限 | 経路 |
 |---|---|
-| `sessions:run:read` | `GET /runs`、`GET /runs/{ref}`、`POST /runs/{ref}/pin`、`DELETE /runs/{ref}/pin`、`GET /push/key`、`POST /push/subscriptions`、`DELETE /push/subscriptions/{id}` |
+| `sessions:run:read` | `GET /runs`、`GET /runs/{ref}`、`POST /runs/{ref}/pin`、`DELETE /runs/{ref}/pin`、`GET /push/key`、`POST /push/subscriptions`、`DELETE /push/subscriptions/{id}`、`GET /email` |
 | `sessions:output:read` | `GET /runs/{ref}/events`、`GET /runs/{ref}/attach`、`GET /runs/{ref}/changes`、`GET /runs/{ref}/changes/file`、`GET /runs/{ref}/git`、`GET /runs/{ref}/diff`、`GET /runs/{ref}/diff/file`、`GET /runs/{ref}/checkpoints`、`GET /runs/{ref}/handoff`、`GET /runs/{ref}/activity`、`GET /runs/{ref}/activity/agents/{agent}`、`GET /runs/{ref}/messages`、`GET /runs/{ref}/attachments/{id}` |
 | `sessions:run:write` | `POST /runs`、`POST /runs/{ref}/checkpoints/{seq}/rewind`、`POST /runs/{ref}/input`、`POST /runs/{ref}/interrupt`、`POST /runs/{ref}/resume`、`POST /runs/{ref}/move`、`POST /runs/{ref}/handoff`、`PUT /runs/{ref}/name`、`POST /runs/{ref}/title`、`POST /runs/{ref}/archive`、`DELETE /runs/{ref}/archive` |
 | `sessions:stop:write` | `POST /runs/{ref}/stop` |
@@ -68,6 +68,7 @@ viewer は、自分用にセッションを一覧表示してピン留めでき�
 | `GET` | `/push/key` | ブラウザが購読に使うアプリケーションサーバーキー（`PushManager.subscribe`）。200 `{public_key}` で応答する。このエンジンに Web Push がない場合は 503 |
 | `POST` | `/push/subscriptions` | 呼び出し元のブラウザを Web Push に登録する。`{endpoint, keys: {p256dh, auth}}` で、ブラウザの `PushSubscription` の形である。200 `{id}` で応答し、`id` はエンドポイントの 16 進 SHA-256 である。同じブラウザが再び登録すると、そのキーが更新される。エンドポイントはポート 443 の `https` で、アドレスではなく名前でなければならない（それ以外は 400）。これはピンと同じく呼び出し元自身のもので、その人のセッションが承認を求めたとき、または本人の停止以外で終了したときに、ブラウザ宛てに暗号化して（RFC 8291）、エンジンの VAPID キーで署名して（RFC 8292）プッシュされる。1 人が保持できるブラウザは最大 10 台で、11 台目が登録されると最も古いものが外れる。プッシュサービスがブラウザをもう認識しない場合（404 または 410）は、そのブラウザが削除される |
 | `DELETE` | `/push/subscriptions/{id}` | 呼び出し元自身のブラウザの 1 つを、登録時に返された `id` で削除する。冪等である。登録されていた場合も、すでになかった場合も、他人のものだった場合も 204 で応答する |
+| `GET` | `/email` | 呼び出し元のセッションメールの送り先。200 `{address}` で、本人のアカウントのアドレスを返す（アカウントにアドレスがなければ空）。承認を求めた、または終了した本人のセッションは、設定 › 通知のメール列で有効にしたイベントごとにそこへ送られる（既定では無効）。おやすみ時間には送られない。デプロイが招待に使うメール送信先（`OLIVARES_INVITE_MAIL_DESTINATION`。テナントに属さず、`--public-url` と併用）を経由する。このサーバーにメールの設定がなければ 503。送信先については何も返さない |
 | `POST`, `DELETE` | `/runs/{ref}/snooze` | 呼び出し元のために、セッションを指定の時刻までスヌーズする。または、スヌーズを終える。`POST` は `{until}`（将来の RFC 3339 時刻。それ以外は 400）を受け取り、2 回目の `POST` で時刻を移動できる。スヌーズはピンと同様に呼び出し元自身のものであり、コンソールは `until` までそのセッションを本人の一覧から外すが、他の人の一覧は変わらない。どちらも 200 `{run_ref, snoozed_until?, done, unread}` で応答する。`GET /runs` と `GET /runs/{ref}` が呼び出し元の `snoozed_until` を返すのは、スヌーズが続いている間だけである。セッションを解放または削除すると、そのセッションのすべてのスヌーズが外れる。解放されたセッションは 409 で応答する |
 | `POST`, `DELETE` | `/runs/{ref}/done` | 呼び出し元のためにセッションを完了にする、または完了の印を消す。コンソールは、完了したセッションをその本人の一覧の「以前」に分類する。どちらも冪等で、200 `{run_ref, snoozed_until?, done, unread}` で応答する。`GET /runs` と `GET /runs/{ref}` は呼び出し元の `done` を返す。セッションを解放または削除すると、そのセッションのすべての印が外れる。解放されたセッションは 409 で応答する |
 | `POST`, `DELETE` | `/runs/{ref}/unread` | 呼び出し元のためにセッションを未読（`POST`）または既読（`DELETE`）にする。既読状態はピン留めと同じく本人だけのもので、呼び出し元が最後に見た時点より後にセッションが何かをしていれば未読になる。コンソールはセッションを開くときに `DELETE` を送る。`POST` は、セッションが何をしていても未読として表示させる。どちらも冪等で、200 `{run_ref, snoozed_until?, done, unread}` で応答する。`GET /runs` と `GET /runs/{ref}` は呼び出し元の `unread` を返す。誰も開いたり印を付けたりしていないセッションには基準がなく、既読として扱う。セッションを解放または削除すると、そのセッションのすべての印が外れる。解放されたセッションは 409 で応答する |
@@ -243,7 +244,7 @@ git リポジトリのトップフォルダーである登録済みのワーク�
 
 CLI では `olivares agent workspace add`、`ls`、`rename`、`rm-workspace` です。gRPC では
 `olivares.api.v1.ControlPlane` の `ListFolders`、`RegisterFolder`、`RenameFolder`、
-`RemoveFolder` です（[gRPC リファレンス](/reference/grpc/)）。いずれもエンジン内で対応する
+`RemoveFolder` です（[gRPC リファレンス](/ja/reference/grpc/)）。いずれもエンジン内で対応する
 REST によって処理され、拒否、ステータス、記録は同じです。
 
 ### ツールがすでに使っていたフォルダーを取り込む
@@ -454,9 +455,9 @@ podman または Docker のあるホストでは、stdio 形式に対して `iso
 
 ## 関連
 
-- [プロバイダーセッションを運用する](/how-to/operate-provider-sessions/)
-- [モジュール II — ライブ運用](/reference/modules/ii-sessions/)
-- [Claude Code を接続する](/how-to/connect-claude-code/)
+- [プロバイダーセッションを運用する](/ja/how-to/operate-provider-sessions/)
+- [モジュール II — ライブ運用](/ja/reference/modules/ii-sessions/)
+- [Claude Code を接続する](/ja/how-to/connect-claude-code/)
 - [Beta OpenAPI](/reference/api-beta/)
 
 ## Git コミットにおける AI アシスタンス

@@ -436,9 +436,13 @@ type moduleSelectionService struct {
 	live *liveModuleProfile
 	// apply makes the running engine follow the recorded selection (liveActivation.Apply);
 	// nil applies by restarting only.
-	apply   func(context.Context) error
-	restart func(reason string) error
-	log     *slog.Logger
+	apply func(context.Context) error
+	// applyNow makes it follow what it can of a selection it refused as boot-bound, when a
+	// restart would stop a session or is not possible (liveActivation.ApplyNow); nil leaves
+	// the whole selection for the next start.
+	applyNow func(context.Context) error
+	restart  func(reason string) error
+	log      *slog.Logger
 	// used names the modules whose tables hold rows (usedModules); nil reads none.
 	used func(context.Context) ([]string, error)
 	// engineRows names, among used, the modules that hold only rows the engine writes itself
@@ -561,8 +565,9 @@ func (s moduleSelectionService) selectModules(ctx context.Context, actor auth.Pr
 	dto := s.dto(want.Selected(), used)
 	unchanged := want.sameActive(s.current())
 	// Enabling a module never stops a session: the running engine follows the
-	// record. Only a boot-bound change, which it cannot follow live, waits for a
-	// restart, and that restart is requested only when it stops nothing. Any other
+	// record. Only a boot-bound change, which it cannot follow live, needs a
+	// restart, and that restart is requested only when it stops nothing; otherwise
+	// that change alone waits for the next start and the rest applies now. Any other
 	// failure is saved for the next start and restarts nothing: the module that
 	// refused (voice with a live call) keeps running what it refused to stop. An
 	// unchanged selection is applied too: Apply reads what the engine runs, so an
@@ -584,17 +589,23 @@ func (s moduleSelectionService) selectModules(ctx context.Context, actor auth.Pr
 	// Read the count again: a session may have started while Apply ran, and the
 	// restart below would stop it. A change that is saved and waits for the next
 	// start did what it was asked: the reply says when it applies.
-	dto.RunningSessions = s.runningSessions()
-	if dto.RunningSessions > 0 || s.restart == nil {
-		dto.RestartRequired = true
-		return dto, nil
+	if s.runningSessions() == 0 && s.restart != nil {
+		err := s.restart("module selection")
+		if err == nil {
+			dto.RunningSessions = 0
+			dto.Restarting = true
+			return dto, nil
+		}
+		s.log.Warn("modules: recorded; the engine could not restart itself, so what needs a restart applies the next time it starts", "err", err)
 	}
-	if err := s.restart("module selection"); err != nil {
-		s.log.Warn("modules: recorded; the engine could not restart itself, so the change applies the next time it starts", "err", err)
-		dto.RestartRequired = true
-		return dto, nil
+	if s.applyNow != nil {
+		if err := s.applyNow(ctx); err != nil {
+			s.log.Warn("modules: recorded, but the running engine could not follow the part that needs no restart", "err", err)
+			return api.ModuleSelectionDTO{}, fmt.Errorf("%w: the change is saved and takes effect the next time the engine starts; no session was stopped: %v", api.ErrModulesRestartUnavailable, err)
+		}
 	}
-	dto.Restarting = true
+	dto = s.dto(want.Selected(), used)
+	dto.RestartRequired = true
 	return dto, nil
 }
 
@@ -621,10 +632,10 @@ func moduleSelectionDTO(selected []string, running moduleProfile, used []string)
 }
 
 // appliesLive reports whether turning name on or off, from the recorded selection,
-// applies to the running engine: the change Apply would make turns no boot-bound
-// module on or off, the module itself or one it brings with it (siemforward
-// requires eventing). It is Apply's own test (bootBoundChange), so the read and the
-// apply cannot disagree.
+// applies to the running engine: it is not boot-bound itself and does not wait with
+// one it needs (siemforward requires eventing). Another module that waits for the
+// next start holds nothing else back. It is ApplyNow's own answer (followNow), so
+// the read and the apply cannot disagree.
 func appliesLive(selected []string, running moduleProfile, name string) bool {
 	if slices.Contains(bootBoundModules, name) {
 		return false
@@ -634,5 +645,5 @@ func appliesLive(selected []string, running moduleProfile, name string) bool {
 		flipped = append(flipped, name)
 	}
 	want, err := resolveModuleProfileWith(flipped, running.activatedBy)
-	return err == nil && len(bootBoundChange(running, want)) == 0
+	return err == nil && followNow(running, want).Active(name) == want.Active(name)
 }

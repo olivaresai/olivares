@@ -1,16 +1,82 @@
 ---
 title: "Démarrer sur un site air-gapped"
 description: >-
-  Mettez en place Olivares AI sur un réseau déconnecté : transportez un
-  artefact vérifié à travers la coupure (binaire statique, ou le bundle signé pour
-  un cluster), vérifiez-le hors ligne, installez, et atteignez la première valeur
-  avec zéro sortie réseau.
+  Mettez en place Olivares AI sur un réseau déconnecté : transportez un kit air-gap
+  vérifié à travers la coupure, vérifiez-le hors ligne, importez paquets et outils, et
+  obtenez un premier résultat sans aucune connexion sortante.
 sidebar:
   order: 4
 ---
 
-Dans le cadre d’un contrat Olivares AI Enterprise, l’entreprise reçoit les scripts de déploiement et le guide d’installation pour son site isolé. Olivares AI Community et Olivares AI Business peuvent vérifier un paquet de mise à jour sans l’installer :
+L'installation en réseau isolé, les bundles de mise à jour hors ligne, le miroir du registre local et les baux hors ligne à ancrage externe demandent un contrat Olivares AI Enterprise.
+
+Olivares AI Community et Olivares AI Business peuvent vérifier un bundle hors ligne et en lecture seule, afficher l'état de l'isolement et activer avec `OLIVARES_AIRGAP=1` le blocage de toute connexion sortante :
 
 ```bash
+olivares airgap verify --bundle /mnt/courier/olivares-airgap-<version>-ent.tar.gz -o json
+olivares airgap status -o json
 olivares upgrade --bundle ./release-bundle --check
 ```
+
+Les commandes réservées à Enterprise (`olivares airgap bundle`, `import`, `mirror` et `lease`) se terminent avec le code `9` dans les builds Community et Business, avant de lire le bundle ou de modifier l'état.
+
+## Avant de couper la connexion
+
+Si votre licence Olivares AI Enterprise utilise la politique `instance-lease-v1`, lancez une fois `olivares license connect start` pendant que le serveur a encore accès au réseau, pour qu'un lien de déploiement actif existe dans `<data-dir>/connect/state.json`. Aucune commande hors ligne ne crée ce lien ; sans lui, `olivares airgap lease request` échoue avec `no active deployment binding in this data directory`. Seules les licences contractuelles Enterprise émises sans `instance-lease-v1` fonctionnent sans aucune connexion initiale.
+
+## Le parcours complet avec Enterprise
+
+1. **Construisez le kit air-gap sur un hôte de préparation connecté (une fois) :**
+   ```bash
+   olivares airgap bundle \
+     --version <version> \
+     --set ent \
+     --ota-dir ./dist/ota \
+     --rpm-dir ./dist/packages/rpm \
+     --rpm-gpg ./dist/trust/rpm-gpg.asc \
+     --tools-dir ./dist/tools \
+     --sign-key @/secure/ota-priv.b64 \
+     --out ./olivares-airgap-<version>-ent.tar.gz
+   ```
+2. **Transportez l'archive à travers la coupure** sur un support en lecture seule ou un montage de transfert approuvé (par exemple `/mnt/courier/olivares-airgap-<version>-ent.tar.gz` ; `.tar.zst` convient aussi si vous transportez le binaire Enterprise à part ou si `zstd` est installé sur l'hôte cible).
+3. **Copiez le kit dans un répertoire `0700` appartenant à root et vérifiez cette copie hors ligne** (aucun appel réseau, aucun changement d'état ; cela fonctionne avec le binaire installé de Community, Business ou Enterprise ; le serveur doit déjà exécuter une version postérieure à Olivares AI Server 1.0.0{/* release-fixed */}) :
+   ```bash
+   sudo install -d -m 0700 /root/olivares-ent-bootstrap
+   sudo cp /mnt/courier/olivares-airgap-<version>-ent.tar.gz /root/olivares-ent-bootstrap/
+   sudo olivares airgap verify --bundle /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz
+   ```
+4. **Rendez le mode isolé permanent, installez la licence Enterprise et faites passer un Olivares AI Server de Community à Enterprise :** extrayez le binaire `olivares` Enterprise de l'archive `ota/` de cette copie `.tar.gz` vérifiée, écrivez d'abord une simple ligne `OLIVARES_AIRGAP=1` dans `/etc/olivares/olivares.env` (sans préfixe `export`, et avant `license install`, pour que `olivares-entitled-repo.path` ne tente jamais d'actualisation en ligne), installez la licence Enterprise, puis lancez `airgap import --switch-edition --yes` en tant que root :
+   ```bash
+   sudo tar --no-same-owner -xzf /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz \
+     -C /root/olivares-ent-bootstrap --wildcards '*/ota/olivares_*_linux_<arch>.tar.gz'
+   sudo sh -c 'tar --no-same-owner -xzf /root/olivares-ent-bootstrap/*/ota/olivares_*_linux_<arch>.tar.gz -C /root/olivares-ent-bootstrap olivares'
+
+   sudo grep -Eq '^[[:space:]]*OLIVARES_AIRGAP=' /etc/olivares/olivares.env \
+     || echo 'OLIVARES_AIRGAP=1' | sudo tee -a /etc/olivares/olivares.env >/dev/null
+   sudo olivares license install /mnt/courier/license.key --data-dir /var/lib/olivares
+
+   sudo /root/olivares-ent-bootstrap/olivares airgap import \
+     --bundle /root/olivares-ent-bootstrap/olivares-airgap-<version>-ent.tar.gz \
+     --data-dir /var/lib/olivares \
+     --switch-edition \
+     --yes
+   sudo rm -rf /root/olivares-ent-bootstrap
+   ```
+   *(Sur un hôte qui a déjà une installation autonome du binaire Enterprise, lancez plutôt `sudo -E olivares airgap import --bundle <kit> --data-dir /var/lib/olivares --apply --yes` depuis ce binaire installé. Le passage hors ligne d'une installation autonome du binaire Community à Enterprise n'est pas couvert.)*
+5. **Vérifiez que le service en marche a `OLIVARES_AIRGAP=1` et activez votre bail hors ligne (si nécessaire) :**
+   ```bash
+   olivares version
+   sudo sh -c 'tr "\0" "\n" < "/proc/$(systemctl show -p MainPID --value olivares.service)/environ"' | grep '^OLIVARES_AIRGAP='
+   sudo olivares airgap lease request --data-dir /var/lib/olivares --out - > ./lease-request.json
+   # Sign lease-request.json on your connected Enterprise portal, then return offline-lease.json:
+   sudo olivares airgap lease install --data-dir /var/lib/olivares --lease /mnt/courier/offline-lease.json
+   sudo systemctl restart olivares.service
+   sudo olivares airgap lease status --data-dir /var/lib/olivares -o json
+   sudo env OLIVARES_AIRGAP=1 olivares airgap status -o json
+   sudo journalctl --no-pager -u olivares.service _SYSTEMD_INVOCATION_ID="$(systemctl show -p InvocationID --value olivares.service)" | grep -Ei 'offline lease|instance lease changed'
+   ```
+   Redémarrez `olivares.service` après `lease install` pour que démarre tout module payant qui était désactivé au lancement du service. Lancez `airgap status` avec `sudo` sur les installations par paquet (sans lui, les outils préparés et la liste de révocation apparaissent comme absents). `lease status` contrôle le bail avec l'accès du compte qui le lance, pas avec celui du service ; la dernière ligne de la sortie de `journalctl` doit être `instance lease changed` avec `active=true`.
+
+   *(Sur les hôtes Linux installés par paquet et sur Olivares AI Server avec un bail hors ligne TPM 2.0, ajoutez le drop-in systemd et, sur les hôtes où SELinux est en mode enforcing, activez le booléen `olivares_airgap_tpm`, comme l'explique [Installer dans un environnement isolé](/fr/how-to/air-gap-install/#3-external-anchored-offline-lease), pour que `olivares.service` puisse ouvrir `/dev/tpmrm0`.)*
+
+La structure complète du bundle, le miroir par digest OCI/Helm (`olivares airgap mirror`), les variantes FIPS/STIG et la configuration de `OLIVARES_TOOL_MIRROR_DIR` sont dans [Installer dans un environnement isolé](/fr/how-to/air-gap-install/). Pour une installation connectée d'Olivares AI Community, voir [le tutoriel mono-nœud](/fr/tutorials/getting-started/single-node/).

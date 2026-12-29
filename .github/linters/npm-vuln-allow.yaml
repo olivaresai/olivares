@@ -2,13 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # Dated operation-specific exceptions for scripts/npm-vuln-gate.sh.
-# Reviewed 2026-12-04; reassess on lockfile refresh or if any caller reaches the vulnerable path.
+# Empty since 2026-12-27; add an entry only for an advisory with no fixed version and a measured reason.
 # Unlisted or expired blocking advisories fail closed.
-allow:
-  - id: GHSA-37g9-w4hg-h9qr
-    expires: 2027-01-03
-    reason: >-
-      Transitive ws dependency under the wrangler CLI devDependency only; never
-      bundled into shipped static documentation or runtime artifacts and never
-      exposed to untrusted WebSocket clients.
-      https://github.com/advisories/GHSA-37g9-w4hg-h9qr
+allow: []

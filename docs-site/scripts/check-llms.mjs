@@ -175,10 +175,13 @@ function audit({ llms, full, headers, hasFile, expected, factsTools, corePaths }
 
   // The files carry non-ASCII text: the Worker must serve them as UTF-8 plain text (a path with a
   // rule here gets the charset; robots.txt without one is served without it).
-  for (const path of ['/llms.txt', '/llms-full.txt']) {
+  for (const path of ['/llms.txt', '/llms-full.txt', ...SECTIONS.map(([dir]) => `/llms-${dir}.txt`)]) {
     if (!new RegExp(`^${path}\\n\\s+Content-Type: text/plain; charset=utf-8$`, 'm').test(headers)) {
       found.push(`dist/_headers has no "Content-Type: text/plain; charset=utf-8" rule for ${path}`)
     }
+  }
+  if (!/^\/\*\.md\n(?:[ \t]+[^\n]+\n)*[ \t]+Content-Type: text\/markdown; charset=utf-8$/m.test(headers)) {
+    found.push('dist/_headers has no "Content-Type: text/markdown; charset=utf-8" rule for /*.md')
   }
 
   const summary = lines.slice(0, lines.findIndex((l) => l.startsWith('## '))).join('\n')

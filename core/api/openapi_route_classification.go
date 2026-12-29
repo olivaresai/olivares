@@ -128,6 +128,8 @@ var routeClassifications = map[string]routeClassification{
 	// ── MCP transports (mounted only when the gateway runtime is wired) ────
 	"* /session/mcp": {class: classProtocol, optional: true,
 		reason: "MCP streamable-HTTP session transport; the MCP wire protocol is the contract, negotiated by MCP clients."},
+	"* /mcp/sessions": {class: classProtocol, optional: true,
+		reason: "Governed agent-facing sessions orchestration MCP streamable-HTTP transport; the MCP wire protocol is the contract."},
 	"* /mcp/gateway/{tenant}/{id}": {class: classProtocol, optional: true,
 		reason: "MCP streamable-HTTP gateway transport for one tenant-scoped gateway server; the MCP wire protocol is the contract."},
 	"* /.well-known/oauth-protected-resource/mcp/gateway/{tenant}/{id}": {class: classProtocol, optional: true,

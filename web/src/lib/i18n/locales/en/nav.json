@@ -285,13 +285,14 @@
   "shell": {
     "more": "More",
     "searchCommands": "Search and commands",
-    "search": "Search",
     "searchGo": "Search or go to…",
     "stopAll": "Stop all",
     "workspaceCount": "Workspaces: {{count}}",
     "rail": {
       "seeAll_one": "See {{count}} session",
       "seeAll_other": "See all {{count}} sessions",
+      "more_one": "{{count}} more",
+      "more_other": "{{count}} more",
       "groups": {
         "needsYou": "Needs you",
         "working": "Working",

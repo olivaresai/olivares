@@ -106,6 +106,34 @@ var calculate = func(request genai_prices.PriceRequest) (genai_prices.PriceCalcu
 // not-found; upgrade when genai-prices offers matching without a wall-clock timeout.
 const lookupAttempts = 3
 
+// datasetCorrections holds the prices the linked dataset states otherwise than the
+// provider's own page. When the dataset agrees again, the row goes
+// (TestDatasetCorrectionsAreStillNeeded).
+var datasetCorrections = map[string]map[string]modelprovider.ModelPricing{
+	// The dataset has $4/$20 from 2026-08-21; read on 2026-12-28 at
+	// developers.openai.com/api/docs/pricing.
+	modelprovider.ProviderOpenAI: {"gpt-5.6-sol": gpt56Sol, "gpt-5.6": gpt56Sol},
+}
+
+var gpt56Sol = modelprovider.ModelPricing{
+	InputPerMTokUSD: 5, OutputPerMTokUSD: 30,
+	CacheWritePerMTokUSD: 6.25, CacheReadPerMTokUSD: 0.50,
+	Currency: "USD", AsOf: "2026-12-28", Source: modelprovider.PricingList,
+}
+
+// curatedFor finds modelID, or the model it is a dated snapshot of, in rows.
+func curatedFor(rows map[string]modelprovider.ModelPricing, modelID string) (modelprovider.ModelPricing, bool) {
+	if p, ok := rows[modelID]; ok {
+		return p, true
+	}
+	for id, p := range rows {
+		if modelprovider.SnapshotDateSuffix(modelID, id) {
+			return p, true
+		}
+	}
+	return modelprovider.ModelPricing{}, false
+}
+
 // For returns the declared list pricing the embedded dataset carries for one
 // provider's model, as USD per million tokens per tier. ok is false when the
 // dataset has no such provider/model, or a lookup keeps failing (see lookupAttempts):
@@ -120,7 +148,16 @@ const lookupAttempts = 3
 // tier the dataset does not declare prices at the model's base input rate —
 // the amount the provider charges for those tokens — so a derived rate equal
 // to InputPerMTokUSD means "no separate tier", never a fabricated one.
+//
+// A price in datasetCorrections answers before the dataset.
 func For(providerID, modelID string) (modelprovider.ModelPricing, bool) {
+	if p, ok := curatedFor(datasetCorrections[providerID], modelID); ok {
+		return p, true
+	}
+	return fromDataset(providerID, modelID)
+}
+
+func fromDataset(providerID, modelID string) (modelprovider.ModelPricing, bool) {
 	if modelID == "" || providerID == "" || dataset() == nil {
 		return modelprovider.ModelPricing{}, false
 	}

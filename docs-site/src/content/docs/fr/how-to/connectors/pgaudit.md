@@ -53,9 +53,11 @@ données, toutes deux vérifiées par rapport à son implémentation :
   enregistrements plutôt que de deviner un mauvais horodatage.
   `log_timezone = 'UTC'` est la configuration prise en charge.
 - **`csvlog` est par lots ; `jsonlog` peut être suivi.** Les enregistrements
-  csvlog peuvent s'étendre sur plusieurs lignes, donc ce format est lu par lots
-  à chaque passe ; `jsonlog` est délimité par lignes et prend en charge le
-  tailing continu (`follow`, la valeur par défaut).
+  csvlog peuvent s'étendre sur plusieurs lignes, donc la source lit le fichier entier à
+  chaque démarrage du serveur et, avec `poll_seconds`, de nouveau à chaque intervalle.
+  `jsonlog` est délimité par lignes et prend en charge le tailing continu (`follow`, la
+  valeur par défaut). Lui aussi est lu depuis le début du fichier. Chaque lecture compte
+  de nouveau toutes les entrées, y compris celle qui suit un redémarrage.
 
 Pour rendre l'attribution nette, faites en sorte que les applications
 définissent `application_name` par agent — c'est ce qui fait passer une arête
@@ -96,7 +98,7 @@ Redémarrez le moteur et confirmez la ligne de démarrage
 
 ## 3. Ce que vous verrez dans la console
 
-Ouvrez l'**Access map** (Olivares AI Engineer). Chaque accès audité se rend comme une arête du rôle ou
+Ouvrez la **Carte des accès** (Olivares AI Engineer). Chaque accès audité se rend comme une arête du rôle ou
 de l'application vers la table, colorée en lecture ou écriture, avec le badge de
 couverture `CLEAN` sur les ressources Postgres. Le panneau **Permitted vs
 observed** fait remonter tout accès sans grant correspondant — avec pgAudit

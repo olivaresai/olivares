@@ -23,7 +23,7 @@ import { useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { z } from 'zod'
-import { AuthSheet, AuthShell } from '@/components/layout/auth-shell'
+import { AuthSheet, AuthShell, AuthTitle } from '@/components/layout/auth-shell'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
@@ -184,9 +184,7 @@ export function AcceptInvitePage() {
       <AuthShell>
         <AuthSheet>
           <div className="flex flex-col gap-1">
-            <h1 className="text-[1.375rem]/7 font-extrabold text-balance text-text">
-              {t('accountSetup:passkey.title')}
-            </h1>
+            <AuthTitle>{t('accountSetup:passkey.title')}</AuthTitle>
             <p className="text-body text-pretty text-text-2">
               {t('accountSetup:passkey.body')}
             </p>
@@ -225,9 +223,7 @@ export function AcceptInvitePage() {
     <AuthShell>
       <AuthSheet>
         <div className="flex flex-col gap-1">
-          <h1 className="text-[1.375rem]/7 font-extrabold text-balance text-text">
-            {t('invite.title')}
-          </h1>
+          <AuthTitle>{t('invite.title')}</AuthTitle>
           {token !== '' ? (
             <p className="text-body text-pretty text-text-2">
               {invitation ?? t('invite.subtitle')}

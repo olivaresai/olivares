@@ -39,3 +39,15 @@ func TestTOTPOpenAPIContract(t *testing.T) {
 		t.Fatal("login contract must describe completed session and pending MFA separately")
 	}
 }
+
+// A sign-in, a step-up and a new account answer 503 when the server could not read what it must
+// check first (TestUnreadRightsDataIsNotAnsweredAsStale): the published contract says so.
+func TestTheContractNamesTheUnreadAnswerOfASignIn(t *testing.T) {
+	paths := api.OpenAPIDocument()["paths"].(map[string]any)
+	for _, path := range []string{"/v1/auth/login", "/v1/auth/webauthn/authenticate", "/v1/auth/webauthn/sign-in", "/v1/users"} {
+		responses := paths[path].(map[string]any)["post"].(map[string]any)["responses"].(map[string]any)
+		if _, ok := responses["503"]; !ok {
+			t.Errorf("POST %s lists no 503", path)
+		}
+	}
+}

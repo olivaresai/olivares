@@ -17,7 +17,20 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
+// withoutNamespaces stands for a host that gives the engine no user and network namespaces, with a
+// server of the given number of people.
+func withoutNamespaces(t *testing.T, people int) {
+	t.Helper()
+	missing, count := hostBoundaryMissing, serverPeople.Load()
+	hostBoundaryMissing = func() string { return "unprivileged user and network namespaces: test" }
+	UseServerPeople(func(context.Context, int) (int, bool, error) { return min(people, 1), people > 1, nil })
+	t.Cleanup(func() { hostBoundaryMissing = missing; serverPeople.Store(count) })
+}
+
 func TestToolCatalogRefusesUnsignedDriverWithoutConfinement(t *testing.T) {
+	// A host that confines nothing: with namespaces, or with two people, the read of signed bytes
+	// asks for a network of its own, which needs the confinement helper.
+	withoutNamespaces(t, 1)
 	for _, tc := range []struct {
 		name        string
 		driver      ProviderDriver

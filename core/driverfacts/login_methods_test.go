@@ -78,7 +78,34 @@ func TestOpenCodeLoginMethods(t *testing.T) {
 	if len(listed) != 3 || !listed[0].Key || !listed[1].Key || listed[2].Key || !listed[2].Default || listed[0].Default {
 		t.Fatalf("opencode list = %+v, want two key methods first and the ChatGPT default last", listed)
 	}
-	if c, _ := Lookup("claude"); len(c.LoginMethodIDs()) != 0 {
-		t.Fatalf("claude lists methods %v; it has one", c.LoginMethodIDs())
+	if c, _ := Lookup("codex"); len(c.LoginMethodIDs()) != 0 {
+		t.Fatalf("codex lists methods %v; it has one", c.LoginMethodIDs())
+	}
+}
+
+// Claude Code signs in with a Claude subscription or an Anthropic Console account. The
+// subscription is offered first and is what a start without a method runs, as before, and
+// the link either login prints is on a host a client opens (2.1.353).
+func TestClaudeLoginMethods(t *testing.T) {
+	f, _ := Lookup("claude")
+	listed := f.LoginMethodList()
+	if len(listed) != 2 || listed[0].ID != "claudeai" || !listed[0].Default || listed[1].ID != "console" || listed[1].Default {
+		t.Fatalf("claude list = %+v, want the subscription first as the default, then the Console", listed)
+	}
+	for id, flag := range map[string]string{"": "--claudeai", "claudeai": "--claudeai", "console": "--console"} {
+		if args, ok := f.LoginArgsFor(id); !ok || !slices.Equal(args, []string{"auth", "login", flag}) {
+			t.Errorf("method %q runs %v (%v), want auth login %s", id, args, ok, flag)
+		}
+		if prompt, _ := f.KeyPromptFor(id); prompt != "" {
+			t.Errorf("method %q waits for a typed key: %q", id, prompt)
+		}
+	}
+	for _, host := range []string{"claude.com", "claude.ai", "platform.claude.com"} {
+		if !f.LoginHost(host) {
+			t.Errorf("a sign-in link on %s is refused", host)
+		}
+	}
+	if f.LoginHost("claude.com.evil.example") || f.LoginHost("evil.claude.com") {
+		t.Error("a sign-in link on a host Claude Code does not print is accepted")
 	}
 }

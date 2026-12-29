@@ -216,6 +216,9 @@ var communityRouteSurfaces = map[string]string{
 
 	// Session and proactive mission templates are Engineer.
 	"sessions POST /templates/{id}/instantiate-schedule": "edition-refusal",
+	// The label clearances of an identity are set over the API until their console panel lands.
+	"knowledge GET /label-clearances": "api-only",
+	"knowledge PUT /label-clearances": "api-only",
 	// Governed skill and memory proposals are API, CLI and /session/mcp surfaces.
 	"knowledge DELETE /memory/proposals/{id}":       "api-only",
 	"knowledge GET /memory/proposals":               "api-only",

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// STOP ASKS FIRST IN EVERY FORM: the thread header's icon and the session card's
-// labelled button read the same setting. The card's Stop used to stop at once, so "Full
+// STOP ASKS FIRST IN EVERY FORM: the session sheet's icon and the session card's
+// labelled button read the same setting (the thread's menu: thread-header.test.tsx). The card's Stop used to stop at once, so "Full
 // controls" stopped a session the header would have asked about.
 import {
   onlineManager,
@@ -93,7 +93,7 @@ beforeEach(() => {
 })
 
 describe.each([
-  ['the thread header (icon)', true],
+  ['the session sheet (icon)', true],
   ['the session card (labelled button)', false],
 ])('Stop in %s', (_form, compact) => {
   it('asks first, and stops only on the confirmation', async () => {

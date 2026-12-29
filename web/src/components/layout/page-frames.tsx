@@ -5,8 +5,8 @@
 // TWO CONTENT FRAMES, SO A SHORT PAGE IS SHORT AND A WORK PAGE IS FULL.
 //
 // ⛔ THE SHELL USED TO IMPOSE ONE FRAME ON ALL 77 ROUTES, AND THAT IS WHY THE WORK
-//    SURFACE HAD A 60 dvh CONSTANT IN IT. `main` wrapped every route in
-//    `mx-auto max-w-page px-4 py-5` — a DOCUMENT frame — so a route that wanted to
+//    SURFACE HAD A 60 dvh CONSTANT IN IT. `main` wrapped every route in one
+//    centered, padded column — a DOCUMENT frame — so a route that wanted to
 //    divide the viewport into panes had to fight a shape it never asked for. The
 //    surface's `xl:h-[60dvh] xl:min-h-[26rem]` was that fight, written down: a pane
 //    height chosen to look deliberate inside a page that scrolls, rather than a pane
@@ -14,7 +14,7 @@
 //
 // ⇒ So the frame is DECLARED, and a route is one or the other:
 //
-//    · `ConsolePage` — the document. A scroll container, one column, `max-w-page`.
+//    · `ConsolePage` — the document. A scroll container and one column (`PageColumn`).
 //      Content is as tall as it is; the space below it is SPACE, not an emptied
 //      container. That is the honest answer to a screen recorded as "half empty": a
 //      short page is short — what was wrong was the 82 px of title block and
@@ -81,10 +81,11 @@ export function frameFor(pathname: string): 'document' | 'work' {
     : 'document'
 }
 
-/** How wide a document is (CONCEPT §3.1): `page` is 1240 px, for lists and dashboards; `doc`
- * the 920 px column, for settings and a page that reads as rows; `form` the 760 px column,
- * for a page that is one form; `full` is the width there is, for a board of cards that scrolls
- * (the cockpit). The thread is full bleed: it is a workbench, not a document. */
+/** How wide a document is: `page` is the whole sheet, for lists and dashboards; `doc` the
+ * 920 px column, for settings and a page that reads as rows; `form` the 760 px column, for a
+ * page that is one form; `full` the whole sheet too, which no page asks for now. In all of
+ * them a sentence stops near 72 characters (index.css). The thread is full bleed: it is a
+ * workbench, not a document. */
 export type PageColumn = 'page' | 'doc' | 'form' | 'full'
 
 /** The shell's own pages, which are not registry views, and their column. */
@@ -95,7 +96,7 @@ const SHELL_COLUMNS: Readonly<Record<string, PageColumn>> = {
 /**
  * The column a pathname's document is set in. A view declares `column: 'doc'` in its
  * registry entry (AI tools does, with the three doors that open it) and every other path
- * keeps the full page width: a table of many columns needs the width, a list of tools and
+ * takes the whole sheet: a table of many columns needs the width, a list of tools and
  * profiles reads as a column. Exported for the test and for the shell.
  */
 export function columnFor(pathname: string): PageColumn {
@@ -140,13 +141,8 @@ export function ConsolePage({
         className={cn(
           'mx-auto w-full px-4 py-4 sm:px-6 print:max-w-none print:px-0 print:py-0',
           // Whole class names, so the stylesheet scan finds each.
-          column === 'doc'
-            ? 'max-w-doc'
-            : column === 'form'
-              ? 'max-w-form'
-              : column === 'full'
-                ? 'max-w-none'
-                : 'max-w-page',
+          column === 'doc' && 'max-w-doc',
+          column === 'form' && 'max-w-form',
         )}
       >
         {children}

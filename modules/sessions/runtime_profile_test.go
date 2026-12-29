@@ -482,6 +482,7 @@ func TestProfiledCapture_StaleFrameConflictAndStoreFailure(t *testing.T) {
 	}
 
 	// Store failure during capture: memory stays uncaptured; a retry converges.
+	awaitRunFollowUps(m) // the launches' queue sends read the store
 	real := m.Data
 	m.Data = &failingData{ModuleData: real, fail: 1}
 	m.captureProfiledSessionID(ctx, ra, "sess-a", m.now())

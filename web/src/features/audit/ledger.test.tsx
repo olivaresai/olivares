@@ -208,7 +208,7 @@ function sentences(
   return within(container)
     .getAllByRole('button')
     .filter((b) => b.dataset.slot === 'entry')
-    .map((b) => b.textContent)
+    .map((b) => b.getAttribute('aria-label') ?? b.textContent)
 }
 
 describe('the Ledger query', () => {
@@ -648,8 +648,8 @@ describe('the Ledger entries', () => {
     expect(groups[0]).toMatch(/^Needs you/)
     // Session a holds two entries (its newest is newer than b's), then session b.
     expect(groups.slice(1)).toEqual([
-      expect.stringMatching(/run-a.*2 entries/),
-      expect.stringMatching(/run-b.*1 entry/),
+      expect.stringMatching(/^Session a2 entries$/),
+      expect.stringMatching(/^Session b1 entry$/),
     ])
     expect(sentences()[0]).toMatch(/Approval requested by Marc Vidal/)
   })
@@ -701,6 +701,45 @@ describe('the Ledger entries', () => {
       expect(api.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ actor: `session:${SID}` }),
       ),
+    )
+  })
+
+  it('tells apart two sessions that started together and have no name', async () => {
+    // Both references are uuid v7: the first groups are the time, the last one is random.
+    const toolCall = (seq: number, sid: string) =>
+      entry(seq, {
+        actor: `session:${sid}`,
+        actor_kind: 'agent',
+        action: 'hook.tool.allow',
+        target_kind: 'claude.tool.use',
+        target_id: `toolu_${seq}`,
+      })
+    api.list.mockResolvedValue({
+      items: [
+        toolCall(62, 'osn_01a2bd9f-0000-7000-8000-00000000000a'),
+        toolCall(61, 'osn_01a2bd9f-0000-7000-8000-00000000000b'),
+        entry(60, { target_id: '01a2bd9f-0000-7000-8000-00000000000c' }),
+      ],
+      has_more: false,
+    })
+    sessions.live.mockResolvedValue({ items: [], has_more: false })
+    wrap(<AuditView />)
+    const list = await screen.findByRole('list', { name: 'Ledger entries' })
+    await waitFor(() =>
+      expect(
+        within(list)
+          .getAllByRole('heading', { level: 2 })
+          .map((h) => h.textContent)
+          .sort(),
+      ).toEqual([
+        'Session …00000000000a1 entry',
+        'Session …00000000000b1 entry',
+        'Session …00000000000c1 entry',
+      ]),
+    )
+    // The row says who acted with the same code as its heading.
+    expect(sentences()).toContain(
+      'Hook: tool call allowed by Session …00000000000a',
     )
   })
 
@@ -1292,9 +1331,12 @@ describe('the ledger reads as a person reads it', () => {
     ).toBeVisible()
 
     const row = within(list)
-      .getAllByRole('button')
-      .find((b) => /Approval requested by Marc Vidal/.test(b.textContent!))!
+      .getAllByRole('button', { name: /^Approval requested by Marc Vidal/ })[0]!
       .closest('li')!
+    // One line: who, what, on what, when and its hash, each said once.
+    expect(row.textContent).toMatch(
+      /^Marc VidalApproval requestedNeeds you.*[0-9a-f]{6}/,
+    )
     expect(row.querySelector('time')).not.toBeNull()
     expect(
       within(row).getByRole('button', { name: /^Add person:Marc Vidal/ }),

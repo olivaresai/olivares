@@ -38,6 +38,9 @@ const BASE = '/v1/m/governance'
  *  ceiling is explicit. The console walks `cursor` for the rest. */
 const LIST_PAGE = 100
 
+/** The start of every record: a decided read takes the time to list from. */
+export const EVER = '1970-01-01T00:00:00Z'
+
 export interface ListParams {
   cursor?: string
   limit?: number

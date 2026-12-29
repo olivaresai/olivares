@@ -43,6 +43,9 @@ olivares quickstart
 
 Abre **Herramientas de IA**, instala la que quieras e inicia sesión con tu propia cuenta. Para usar una clave de API o un modelo local, elige **Proveedores**: consulta [añadir un proveedor](/es/how-to/add-a-provider/).
 
+<img class="light:sl-hidden" src="/overview/05-connect-account-dark.webp" alt="El diálogo para iniciar sesión en Claude Code: un botón abre la página de inicio de sesión y un campo recibe el código de esa página.">
+<img class="dark:sl-hidden" src="/overview/05-connect-account-light.webp" alt="El diálogo para iniciar sesión en Claude Code: un botón abre la página de inicio de sesión y un campo recibe el código de esa página.">
+
 ## 4. Empieza una sesión
 
 1. Abre **Sesiones** y elige **Nueva sesión**.
@@ -50,6 +53,9 @@ Abre **Herramientas de IA**, instala la que quieras e inicia sesión con tu prop
 3. Pulsa **Iniciar** y escribe lo que quieres hacer.
 
 El agente trabaja en el servidor, así que puedes cerrar el navegador y volver más tarde. En la sesión, **Abrir terminal** te da un terminal en la misma carpeta y **Cambios** muestra el diff.
+
+<img class="light:sl-hidden" src="/overview/03-session-dark.webp" alt="Una sesión: la conversación, cada comando y cada cambio, y los archivos que han cambiado.">
+<img class="dark:sl-hidden" src="/overview/03-session-light.webp" alt="Una sesión: la conversación, cada comando y cada cambio, y los archivos que han cambiado.">
 
 ## Si algo te detiene
 

@@ -531,7 +531,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
         // A 501 from the ROSTER is its own seam — a build with no source roster
         // service — and not the catalog's "onboarding not wired". Two different
         // sentences because they are two different facts.
-        <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
+        <p className="flex items-start gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {t('console:connectors.sourcesUnavailable')}
         </p>
@@ -714,7 +714,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
           description={t('console:connectors.catalogForbiddenHint')}
         />
       ) : unavailable ? (
-        <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
+        <p className="flex items-start gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3 text-body text-warning">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {t('console:connectors.unavailable')}
         </p>
@@ -809,7 +809,7 @@ function ConnectorsTabBody({ scope }: { scope: string }) {
         onConfirm={() => reloadMutation.mutate()}
       >
         <RequireAssurance minAal={AAL.HARDWARE} action="connectors">
-          <span className="flex items-start gap-2 rounded-lg border border-danger/40 bg-danger/5 px-3 py-2 text-danger">
+          <span className="flex items-start gap-2 rounded-tile border border-danger/40 bg-danger/5 px-3 py-2 text-danger">
             <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             {t('console:connectors.reload.confirmDisrupt')}
           </span>
@@ -878,7 +878,7 @@ function ReloadReport({
       <div className="flex flex-col gap-4">
         {/* (d) Rejections qualify the outcome as PARTIAL, listed per name + reason. */}
         {rejected.length > 0 && (
-          <div className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3">
+          <div className="flex flex-col gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3">
             <p className="flex items-center gap-2 text-body font-medium text-warning">
               <ShieldAlert className="size-4 shrink-0" aria-hidden />
               {t('console:connectors.reload.partialTitle')}
@@ -927,7 +927,7 @@ function ReloadReport({
 
         {/* (c) ALWAYS surface requires_restart as a WARNING — even on a clean reload. */}
         {requiresRestart.length > 0 && (
-          <div className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 px-4 py-3">
+          <div className="flex flex-col gap-2 rounded-tile border border-warning/40 bg-warning/5 px-4 py-3">
             <p className="flex items-center gap-2 text-body font-medium text-warning">
               <ShieldAlert className="size-4 shrink-0" aria-hidden />
               {t('console:connectors.reload.restartTitle')}

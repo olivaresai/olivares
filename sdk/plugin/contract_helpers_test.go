@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/olivaresai/olivares/sdk/model"
@@ -98,13 +99,19 @@ func TestInventoryStreamError(t *testing.T) {
 	}
 }
 
+// fakeIngestPushStream is a core that answers once the stream is half-closed.
 type fakeIngestPushStream struct {
 	grpc.ClientStream
 	sent      []*pb.IngestEnvelope
 	sendErr   error
 	closeResp *pb.IngestSummary
 	closeErr  error
-	closed    bool
+	closed    chan struct{}
+}
+
+func newFakeIngestPushStream(f fakeIngestPushStream) *fakeIngestPushStream {
+	f.closed = make(chan struct{})
+	return &f
 }
 
 func (f *fakeIngestPushStream) Send(env *pb.IngestEnvelope) error {
@@ -115,12 +122,26 @@ func (f *fakeIngestPushStream) Send(env *pb.IngestEnvelope) error {
 	return nil
 }
 
-func (f *fakeIngestPushStream) CloseAndRecv() (*pb.IngestSummary, error) {
-	f.closed = true
+func (f *fakeIngestPushStream) CloseSend() error {
+	close(f.closed)
+	return nil
+}
+
+func (f *fakeIngestPushStream) RecvMsg(m any) error {
+	<-f.closed
 	if f.closeErr != nil {
-		return nil, f.closeErr
+		return f.closeErr
 	}
-	return f.closeResp, nil
+	m.(*pb.IngestSummary).Accepted = f.closeResp.GetAccepted()
+	return nil
+}
+
+func (f *fakeIngestPushStream) Trailer() metadata.MD { return nil }
+
+func (f *fakeIngestPushStream) CloseAndRecv() (*pb.IngestSummary, error) {
+	_ = f.CloseSend()
+	m := new(pb.IngestSummary)
+	return m, f.RecvMsg(m)
 }
 
 type fakeIngestClient struct {
@@ -150,7 +171,7 @@ func TestIngestSinkLifecycleAndErrors(t *testing.T) {
 	})
 
 	t.Run("lazy stream reuse and close summary", func(t *testing.T) {
-		st := &fakeIngestPushStream{closeResp: &pb.IngestSummary{Accepted: 2}}
+		st := newFakeIngestPushStream(fakeIngestPushStream{closeResp: &pb.IngestSummary{Accepted: 2}})
 		client := &fakeIngestClient{stream: st}
 		sink := NewIngestSink(client, "tenant-1", "collector-a")
 
@@ -173,8 +194,8 @@ func TestIngestSinkLifecycleAndErrors(t *testing.T) {
 		}
 
 		accepted, err := sink.CloseAndRecv()
-		if err != nil || accepted != 2 || !st.closed {
-			t.Fatalf("CloseAndRecv() = (%d, %v), closed=%v; want (2, nil), true", accepted, err, st.closed)
+		if err != nil || accepted != 2 {
+			t.Fatalf("CloseAndRecv() = (%d, %v), want (2, nil)", accepted, err)
 		}
 		// Second close after reset is a no-op.
 		accepted, err = sink.CloseAndRecv()
@@ -193,7 +214,7 @@ func TestIngestSinkLifecycleAndErrors(t *testing.T) {
 
 	t.Run("send error propagates", func(t *testing.T) {
 		wantErr := errors.New("stream broken")
-		st := &fakeIngestPushStream{sendErr: wantErr}
+		st := newFakeIngestPushStream(fakeIngestPushStream{sendErr: wantErr})
 		sink := NewIngestSink(&fakeIngestClient{stream: st}, "tenant-1", "src-1")
 		if err := sink.Emit(ctx, model.MetricSample{Name: "m", Value: 1}); !errors.Is(err, wantErr) {
 			t.Fatalf("Emit err = %v, want %v", err, wantErr)
@@ -202,7 +223,7 @@ func TestIngestSinkLifecycleAndErrors(t *testing.T) {
 
 	t.Run("close error propagates", func(t *testing.T) {
 		wantErr := errors.New("flush failed")
-		st := &fakeIngestPushStream{closeErr: wantErr}
+		st := newFakeIngestPushStream(fakeIngestPushStream{closeErr: wantErr})
 		sink := NewIngestSink(&fakeIngestClient{stream: st}, "tenant-1", "src-1")
 		if err := sink.Emit(ctx, model.MetricSample{Name: "m", Value: 1}); err != nil {
 			t.Fatalf("Emit: %v", err)

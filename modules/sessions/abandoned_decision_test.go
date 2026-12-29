@@ -336,6 +336,56 @@ func TestModelAssignmentReadRefusesAndIsAFaultOnlyWhenTheServerFailedIt(t *testi
 	}
 }
 
+// standingRead is LauncherStanding as a test double serves it: it finds nobody, and it
+// fails as storeRead does.
+type standingRead struct{ storeRead }
+
+func (s *standingRead) LauncherNow(ctx context.Context, _ model.TenantID, p auth.Principal) (auth.Principal, error) {
+	return p, s.read(ctx)
+}
+
+func (s *standingRead) PrincipalForUser(ctx context.Context, _ string, _ int) (auth.Principal, bool, error) {
+	return auth.Principal{}, false, s.read(ctx)
+}
+
+// A personal key is asked about with its owner's name alone when it is tested: the policy
+// and the right to a custom endpoint each read who that person is. A read that could not be
+// made refuses: it is filed as abandoned when the request's caller went away during it, and
+// it is the server's failure otherwise.
+func TestPersonalKeyOwnerReadRefusesAndIsAFaultOnlyWhenTheServerFailedIt(t *testing.T) {
+	standing := new(standingRead)
+	m := New()
+	m.Data, m.LauncherStanding, m.WorkAuthorizer = &errInjectingModuleData{}, standing, auth.NewAuthorizer(new(storeRead))
+	tenant, owner := model.TenantID(model.NewID().String()), model.NewID().String()
+	for _, left := range []bool{true, false} {
+		standing.failed.Store(!left)
+		request := func() context.Context {
+			own, leave := context.WithCancel(context.Background())
+			t.Cleanup(leave)
+			if left {
+				leave()
+			}
+			return auth.WithRequest(own)
+		}
+
+		ctx := request()
+		if err := m.enforceOwnVendorKeyPolicy(ctx, tenant, auth.Principal{}, owner); statusOf(err) != http.StatusServiceUnavailable {
+			t.Errorf("the key policy whose owner could not be read (caller left: %v) = %v, want the closed 503", left, err)
+		}
+		if abandoned := auth.DecisionAbandoned(ctx); abandoned != left {
+			t.Errorf("the key policy whose owner could not be read (caller left: %v) was filed as abandoned: %v", left, abandoned)
+		}
+
+		ctx = request()
+		if !m.requiresCustomProviderPermission(ctx, tenant, auth.Principal{}, owner) {
+			t.Errorf("the custom endpoint of an owner who could not be read (caller left: %v) was allowed", left)
+		}
+		if abandoned := auth.DecisionAbandoned(ctx); abandoned != left {
+			t.Errorf("the custom endpoint of an owner who could not be read (caller left: %v) was filed as abandoned: %v", left, abandoned)
+		}
+	}
+}
+
 // Abandoned reads of stored-restriction routes must answer 408 request_abandoned,
 // never 503 unavailable, while a server-side failure still answers 503.
 func TestAbandonedRestrictionReadIsNotAnsweredAsUnavailable(t *testing.T) {
