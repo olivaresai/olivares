@@ -541,7 +541,7 @@ después.
 ### `olivares upgrade` en una instalación por paquete
 
 El gestor de paquetes es el dueño de `/usr/bin/olivares` en toda instalación por paquete (deb,
-rpm, apk, AUR). Sustituir ese fichero en el sitio dejaría la base de datos de paquetes
+rpm, apk, Arch). Sustituir ese fichero en el sitio dejaría la base de datos de paquetes
 describiendo un fichero que ya no existe tal cual, así que `olivares upgrade` se niega: termina
 con 2 antes de descargar nada y nombra la vía del paquete. Actualiza con el gestor de paquetes.
 `olivares upgrade --check` sigue funcionando; muestra el plan y no cambia nada:

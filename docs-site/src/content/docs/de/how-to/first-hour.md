@@ -54,7 +54,7 @@ Jedes gespeicherte Konto zeigt vor dem Start einer Sitzung seinen Anteil an der
 Woche und, wenn das Werkzeug einen meldet, seinen Anteil am 5-Stunden-Zeitraum,
 zum Beispiel „29 % der Woche · 17 % von 5 Stunden“. Eine Nutzung ab 80 % wird
 hervorgehoben. Um jeden Zeitraum zu sehen, den das Werkzeug meldet, und wann er
-jeweils zurückgesetzt wird, öffnen Sie das Konto unter **Nutzung**. Diese Liste
+jeweils zurückgesetzt wird, öffnen Sie das Konto unter **KI-Werkzeuge**. Diese Liste
 zeigt außerdem die Wochenobergrenze eines Modells, monatliche Ausgabenobergrenzen,
 wenn Claude Code sie meldet, und Codex-Guthaben. Ein Guthaben ist von einem
 prozentualen Limit getrennt: Ein unbekanntes Guthaben wird nie als null

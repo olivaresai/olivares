@@ -108,13 +108,12 @@ same deny-by-default RBAC and per-read auditing as everything else.
 Olivares AI runs with access to your hosts and credentials, so prove a release is the one the project published
 before you run it. The full chain (signature over the checksums, SLSA provenance, SBOM
 and OpenVEX attestations, online keyless or fully offline) is in
-[verify what you downloaded](/how-to/verify-a-release/). The one rule that has no
-exceptions:
+[verify what you downloaded](/how-to/verify-a-release/).
 
-:::danger[Never `curl | bash`]
-Do not pipe an installer into a shell. Download the artifacts, **verify them**, and only
-then run them. Deploy container images and the Helm chart **by digest**, never by a
-mutable tag.
+:::caution[`curl | sh`, or download first]
+The install script checks what it installs. Nothing checks the script itself before it runs. When
+your policy needs that check, download the artifacts, **verify them**, and only then run them.
+Deploy container images and the Helm chart **by digest**, never by a mutable tag.
 :::
 
 ## 4. Keep your evidence, and your data, at your perimeter

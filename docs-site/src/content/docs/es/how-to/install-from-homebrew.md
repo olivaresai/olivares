@@ -13,7 +13,7 @@ macOS carece de confinamiento de sesiones del kernel de Linux (`cgroup`, memoria
 El cask de Homebrew de la release <!-- release -->`1.0.7`<!-- /release --> es la vía macOS que `INSTALL.md` recomienda para la CLI y la interfaz cliente. Instala el binario `olivares` firmado y limpia la cuarentena de Gatekeeper. Para servidores Linux usa [Instalar desde un paquete](/es/how-to/install-from-packages/) o [Desplegar con Docker](/es/how-to/docker-deployment/).
 
 :::note[Cómo sigue el cask a la release]
-El trabajo de release actualiza `Casks/olivares.rb` del tap desde `.goreleaser.yaml` `homebrew_casks:` para la release <!-- release -->`1.0.7`<!-- /release -->, con cuatro archivos de plataforma cuyos SHA-256 coinciden con el `checksums.txt` firmado. Verifica cada artefacto en [Verificar una versión](/es/how-to/verify-a-release/) y consulta <!-- release -->`docs/releases/1.0.7-install-surfaces.json`<!-- /release -->.
+El trabajo de release actualiza `Casks/olivares.rb` del tap desde `.goreleaser.yaml` `homebrew_casks:` para la release <!-- release -->`1.0.7`<!-- /release -->, con cuatro archivos de plataforma cuyos SHA-256 coinciden con el `checksums.txt` firmado. Verifica cada artefacto en [Verificar una versión](/es/how-to/verify-a-release/).
 :::
 
 ## 1. Instalar el cask

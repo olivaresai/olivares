@@ -26,7 +26,7 @@ Il existe cinq façons de faire avancer le binaire, et elles aboutissent au mêm
 
 | Votre installation | Voie |
 |---|---|
-| Un paquet deb, rpm, apk ou AUR | Le gestionnaire de paquets. Sur les hôtes deb et rpm avec systemd, mises à jour et changements d'édition prennent un instantané local avant migration sous `/var/lib/olivares/backups/pre-upgrade/` (les 3 derniers sont gardés ; un hôte PostgreSQL a besoin de `--admin-dsn` dans `/etc/olivares/olivares.env` et de `pg_dump` ; une réinstallation de la même version n'en a pas besoin). [Installer depuis un paquet](/fr/how-to/install-from-packages/) |
+| Un paquet deb, rpm, apk ou Arch | Le gestionnaire de paquets. Sur les hôtes deb et rpm avec systemd, mises à jour et changements d'édition prennent un instantané local avant migration sous `/var/lib/olivares/backups/pre-upgrade/` (les 3 derniers sont gardés ; un hôte PostgreSQL a besoin de `--admin-dsn` dans `/etc/olivares/olivares.env` et de `pg_dump` ; une réinstallation de la même version n'en a pas besoin). [Installer depuis un paquet](/fr/how-to/install-from-packages/) |
 | Un binaire sur un hôte, systemd (ne venant pas d'un paquet) | `olivares upgrade` — cette page |
 | Une build d'Olivares AI Engineer ou d'Olivares AI Business | Sur une installation deb ou rpm, le gestionnaire de paquets, depuis le canal de paquets sous licence que l'activation maintient renouvelé ([Passer à une version ultérieure](/fr/how-to/install-a-license/#passer-à-une-version-ultérieure)) ; `olivares upgrade` y refuse. Sur une installation par binaire ou par conteneur, `olivares upgrade --edition engineer` ou `--edition business`, avec une licence valide. Engineer et Business sont une seule build sous licence. Une build sous licence lit un simple `olivares upgrade` de la même façon : elle n'installe jamais depuis le canal public, qui ne porte que Community, car l'échange ferait perdre l'édition. [Installer une licence](/fr/how-to/install-a-license/) |
 | Un conteneur Docker ou Podman | Récupérez l'image de la nouvelle version et recréez le conteneur sur le même volume de données. Un conteneur activé pour Olivares AI Engineer ou Olivares AI Business télécharge le build sous licence de la nouvelle version dans son volume de données (`ota/` sous le répertoire de données) avant de servir ; tant que ce build n'est pas disponible, il exécute le build sous licence qu'il a déjà. `olivares upgrade` dans le conteneur installe aussi une version plus récente dans `ota/`, et chaque démarrage du binaire de l'image la lance tant qu'elle est plus récente que l'image ou de même version construite autrement. Supprimer `ota/` ramène le conteneur au binaire de son image. Le contenu de `ota/` ne s'exécute que si `ota/` appartient au compte du moteur. Le moteur retire au groupe de `ota/` et aux autres l'accès en écriture à ce répertoire ; si le volume ne le permet pas, ou si `ota/` appartient à un autre compte, chaque démarrage consigne la raison dans le journal et exécute le binaire de l'image, et `olivares upgrade` refuse le répertoire. Exécutez les commandes dans le conteneur avec le compte du moteur, pas avec un autre. [Docker et Compose](/fr/how-to/install-a-license/#docker-et-compose) |
@@ -90,31 +90,28 @@ Toute valeur absente de ce tableau est rejetée avant le moindre téléchargemen
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` est la ligne de disponibilité générale et la valeur par défaut. `security` ne
-contient que des correctifs hors bande ; un déploiement qui la suit reçoit donc les versions
-de sécurité sans recevoir les versions fonctionnelles.
+`stable` est la ligne de disponibilité générale et la valeur par défaut. Elle contient toutes
+les versions, y compris les versions de sécurité.
 
-:::caution[`lts` est valide, mais rien ne le publie]
+:::caution[`security` et `lts` sont valides, mais rien ne les publie]
 Le tableau ci-dessus est généré depuis les constantes de canal déclarées par le code ; il
-répertorie donc toutes les valeurs acceptées par `--channel`, dont `lts`. **Aucun manifeste
-`lts` n'est produit ou publié** : un déploiement qui le suit demande à l'hôte de mise à jour
-un objet qui n'existe pas. Le support de sécurité est limité à la durée du contrat, sans
-backports généraux, et aucune ligne n'est figée : les droits durent pendant la période payée,
-sans fallback acquis ni droit perpétuel. Choisissez `stable` ou `security`.
+répertorie donc toutes les valeurs acceptées par `--channel`, dont `security` et `lts`.
+**Aucune version ne contient de manifeste `security` ou `lts`** : `olivares upgrade` y échoue
+avec le code 1 et HTTP 404 et ne se rabat pas sur `stable`. Un serveur qui suit l'un de ces
+canaux ne reçoit aucune mise à jour. Le support de sécurité est limité à la durée du contrat,
+sans backports généraux, et aucune ligne n'est figée : les droits durent pendant la période
+payée, sans fallback acquis ni droit perpétuel. Utilisez `stable`.
 :::
 
-Choisissez le canal correspondant à votre mode d'exploitation et conservez-le :
+La valeur par défaut ne demande aucune option. Pour l'écrire, par exemple dans une
+vérification automatique :
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-Une version de sécurité est signalée comme telle dans le manifeste et `--check` affiche les
-avis qu'elle corrige. Si vous utilisez le canal de sécurité, vous recevez ces correctifs hors
-bande par rapport à la ligne de disponibilité générale. `--channel security` ne se rabat pas
-sur `stable` : lorsque la dernière version ne publie pas de manifeste de sécurité distinct, la
-commande échoue avec le code 1 et HTTP 404. Utilisez `--channel stable` (par défaut) pour les
-versions générales.
+Ce que corrige une version, y compris en matière de sécurité, figure dans ses notes, sur la
+[page des versions](https://github.com/olivaresai/olivares/releases).
 
 ## Effectuer la mise à niveau
 
@@ -122,7 +119,7 @@ versions générales.
 olivares upgrade
 ```
 
-Sur une installation par paquet (deb, rpm, apk, AUR), la commande est refusée avec le code de sortie 2
+Sur une installation par paquet (deb, rpm, apk, Arch), la commande est refusée avec le code de sortie 2
 avant tout téléchargement : utilisez le gestionnaire de paquets, comme l'indique le tableau ci-dessus.
 `--check` montre toujours le plan.
 

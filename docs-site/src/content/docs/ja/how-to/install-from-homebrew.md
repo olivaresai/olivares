@@ -13,7 +13,7 @@ macOS には Linux カーネルのセッション隔離（`cgroup`、メモリ�
 リリース <!-- release -->`1.0.7`<!-- /release --> の Homebrew cask は、`INSTALL.md` が CLI とクライアント UI 向けに推奨する macOS 経路です。署名済み `olivares` バイナリをインストールし、Gatekeeper 隔離を解除します。Linux サーバーには [パッケージからインストール](/ja/how-to/install-from-packages/) または [Docker でデプロイ](/ja/how-to/docker-deployment/) を使用してください。
 
 :::note[cask とリリースの対応]
-リリースジョブは `.goreleaser.yaml` の `homebrew_casks:` からタップの `Casks/olivares.rb` をリリース <!-- release -->`1.0.7`<!-- /release --> に更新し、署名済み `checksums.txt` と一致する SHA-256 を持つ 4 つのプラットフォームアーカイブを記載します。[リリースを検証する](/ja/how-to/verify-a-release/) で各成果物を検証し、<!-- release -->`docs/releases/1.0.7-install-surfaces.json`<!-- /release --> で公開サーフェスを確認してください。
+リリースジョブは `.goreleaser.yaml` の `homebrew_casks:` からタップの `Casks/olivares.rb` をリリース <!-- release -->`1.0.7`<!-- /release --> に更新し、署名済み `checksums.txt` と一致する SHA-256 を持つ 4 つのプラットフォームアーカイブを記載します。[リリースを検証する](/ja/how-to/verify-a-release/) で各成果物を検証してください。
 :::
 
 ## 1. cask をインストールする

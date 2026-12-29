@@ -13,7 +13,7 @@ draft: false
 Cask Homebrew для выпуска <!-- release -->`1.0.7`<!-- /release --> — это путь macOS, который `INSTALL.md` рекомендует для CLI и клиентского интерфейса. Он ставит подписанный двоичный файл `olivares` и снимает карантин Gatekeeper. Для серверов Linux используйте [Установка из пакета](/ru/how-to/install-from-packages/) или [Развёртывание с Docker](/ru/how-to/docker-deployment/).
 
 :::note[Как cask соответствует релизу]
-Задание выпуска обновляет `Casks/olivares.rb` в tap из `.goreleaser.yaml` `homebrew_casks:` для выпуска <!-- release -->`1.0.7`<!-- /release -->, указывая четыре архива платформ, чьи SHA-256 совпадают с подписанным `checksums.txt`. Проверяйте артефакты по инструкции [Проверить выпуск](/ru/how-to/verify-a-release/), а манифест поверхностей см. в <!-- release -->`docs/releases/1.0.7-install-surfaces.json`<!-- /release -->.
+Задание выпуска обновляет `Casks/olivares.rb` в tap из `.goreleaser.yaml` `homebrew_casks:` для выпуска <!-- release -->`1.0.7`<!-- /release -->, указывая четыре архива платформ, чьи SHA-256 совпадают с подписанным `checksums.txt`. Проверяйте артефакты по инструкции [Проверить выпуск](/ru/how-to/verify-a-release/).
 :::
 
 ## 1. Установить cask

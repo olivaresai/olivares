@@ -560,7 +560,7 @@ Stunden danach.
 ### `olivares upgrade` auf einer Paketinstallation
 
 Der Paketmanager besitzt `/usr/bin/olivares` bei jeder Paketinstallation (deb, rpm, apk,
-AUR). Würde man diese Datei an Ort und Stelle ersetzen, beschriebe die Paketdatenbank eine
+Arch). Würde man diese Datei an Ort und Stelle ersetzen, beschriebe die Paketdatenbank eine
 Datei, die so nicht mehr existiert; deshalb verweigert `olivares upgrade` das: Es endet mit 2,
 bevor es etwas herunterlädt, und nennt den Paketweg. Aktualisieren Sie mit dem Paketmanager.
 `olivares upgrade --check` funktioniert weiterhin; es zeigt den Plan und ändert nichts:

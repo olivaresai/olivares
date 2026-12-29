@@ -26,7 +26,7 @@ Hay cinco formas de avanzar el binario y todas llegan al mismo punto.
 
 | Tu instalación | Vía |
 |---|---|
-| Un paquete deb, rpm, apk o AUR | El gestor de paquetes. En hosts deb y rpm con systemd, las actualizaciones y los cambios de edición toman una instantánea local previa a la migración en `/var/lib/olivares/backups/pre-upgrade/` (se conservan las 3 últimas; un host PostgreSQL necesita `--admin-dsn` en `/etc/olivares/olivares.env` y `pg_dump`; una reinstalación de la misma versión no la necesita). [Instalar desde un paquete](/es/how-to/install-from-packages/) |
+| Un paquete deb, rpm, apk o Arch | El gestor de paquetes. En hosts deb y rpm con systemd, las actualizaciones y los cambios de edición toman una instantánea local previa a la migración en `/var/lib/olivares/backups/pre-upgrade/` (se conservan las 3 últimas; un host PostgreSQL necesita `--admin-dsn` en `/etc/olivares/olivares.env` y `pg_dump`; una reinstalación de la misma versión no la necesita). [Instalar desde un paquete](/es/how-to/install-from-packages/) |
 | Un binario en un host o systemd (que no viene de un paquete) | `olivares upgrade`: esta página |
 | Una compilación de Olivares AI Engineer u Olivares AI Business | En una instalación deb o rpm, el gestor de paquetes, desde el canal de paquetes con licencia que la activación mantiene renovado ([Actualizar a una versión posterior](/es/how-to/install-a-license/#actualizar-a-una-versión-posterior)); `olivares upgrade` se niega ahí. En una instalación de binario o de contenedor, `olivares upgrade --edition engineer` o `--edition business`, con una licencia vigente. Engineer y Business son una sola compilación con licencia. Una compilación con licencia lee un `olivares upgrade` simple de la misma forma: nunca instala desde el canal público, que solo lleva Community, porque el cambio perdería la edición. [Instalar una licencia](/es/how-to/install-a-license/) |
 | Un contenedor Docker o Podman | Descarga la imagen de la nueva versión y recrea el contenedor sobre el mismo volumen de datos. Un contenedor activado para Olivares AI Engineer u Olivares AI Business descarga el build con licencia de la nueva versión en su volumen de datos (`ota/` bajo el directorio de datos) antes de atender peticiones; mientras ese build no está disponible, ejecuta el build con licencia que ya tiene. `olivares upgrade` en el contenedor también instala una versión más reciente en `ota/`, y cada arranque del binario de la imagen la inicia mientras sea más reciente que la imagen o la misma versión construida de otra forma. Borrar `ota/` devuelve el contenedor al binario de su imagen. Lo que hay en `ota/` solo se ejecuta cuando `ota/` pertenece a la cuenta del motor. El motor retira al grupo de `ota/` y a los demás el acceso de escritura a ese directorio; si el volumen no lo permite, o si `ota/` pertenece a otra cuenta, cada arranque registra el motivo y ejecuta el binario de la imagen, y `olivares upgrade` rechaza el directorio. Ejecuta los comandos en el contenedor con la cuenta del motor, no con otra. [Docker y Compose](/es/how-to/install-a-license/#docker-y-compose) |
@@ -90,30 +90,28 @@ Los valores que no figuren en esta tabla se rechazan antes de descargar nada
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` es la línea de disponibilidad general y la predeterminada. `security` lleva
-correcciones fuera de banda y nada más, por lo que un despliegue que la siga recibe releases
-de seguridad sin recibir releases de funcionalidades.
+`stable` es la línea de disponibilidad general y la predeterminada. Lleva todas las versiones,
+también las de seguridad.
 
-:::caution[`lts` se valida, pero nadie lo publica]
+:::caution[`security` y `lts` se validan, pero nadie los publica]
 La tabla anterior se genera a partir de las constantes de canal que declara el código, por lo
-que enumera todos los valores que acepta `--channel`, incluido `lts`. **No se produce ni se
-publica ningún manifiesto `lts`**, así que un despliegue que lo siga pedirá al host de
-actualizaciones un objeto que no existe. El soporte de seguridad dura solo el periodo
-contratado, sin backports generales, y no hay una línea congelada: los derechos duran el plazo
-pagado, sin fallback adquirido ni derecho perpetuo. Elige `stable` o `security`.
+que enumera todos los valores que acepta `--channel`, incluidos `security` y `lts`. **Ninguna
+versión lleva un manifiesto `security` ni `lts`**, así que ahí `olivares upgrade` termina con
+código 1 y HTTP 404 y no recurre a `stable`: un servidor que siga uno de ellos no recibe
+ninguna actualización. El soporte de seguridad dura solo el periodo contratado, sin backports
+generales, y no hay una línea congelada: los derechos duran el plazo pagado, sin fallback
+adquirido ni derecho perpetuo. Usa `stable`.
 :::
 
-Elige el canal que corresponda a tu forma de operar y mantenlo:
+El valor predeterminado no necesita ninguna opción. Para escribirlo, por ejemplo en una
+comprobación automática:
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-Una release de seguridad se marca como tal en el manifiesto y `--check` imprime los avisos que
-corrige. Si utilizas el canal de seguridad, recibirás esas correcciones fuera de banda respecto
-a la línea de disponibilidad general. `--channel security` no recurre a `stable`: cuando la
-última versión no incluye un manifiesto de seguridad propio, el comando termina con código 1 y
-HTTP 404. Usa `--channel stable` (el valor predeterminado) para las versiones generales.
+Lo que corrige cada versión, también en seguridad, está en sus notas, en la
+[página de versiones](https://github.com/olivaresai/olivares/releases).
 
 ## Realizar la actualización
 
@@ -121,7 +119,7 @@ HTTP 404. Usa `--channel stable` (el valor predeterminado) para las versiones ge
 olivares upgrade
 ```
 
-En una instalación por paquete (deb, rpm, apk, AUR) esto se rechaza con código de salida 2 antes de
+En una instalación por paquete (deb, rpm, apk, Arch) esto se rechaza con código de salida 2 antes de
 descargar nada: usa el gestor de paquetes, como indica la tabla anterior. `--check` sigue mostrando el plan.
 
 Esto es lo que hace el comando, en orden, y el motivo de cada paso:

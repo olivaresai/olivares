@@ -7,7 +7,7 @@ description: >-
   épinglage par digest.
 ---
 
-> Les paquets de déploiement sont fournis par le canal Olivares AI Business ; leur publication n’est pas vérifiée ici. Vérifiez le paquet du chart et son éditeur selon les instructions du canal avant d’utiliser le chart local. L’exemple de manifeste utilise un fichier Olivares AI Business nommé `business-install.yaml`. L’installation isolée nécessite Olivares AI Enterprise.
+> Les paquets de déploiement sont fournis par le canal Olivares AI Business. Vérifiez le paquet du chart et son éditeur selon les instructions du canal avant d’utiliser le chart local. L’exemple de manifeste utilise un fichier Olivares AI Business nommé `business-install.yaml`. L’installation isolée nécessite Olivares AI Enterprise.
 
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.

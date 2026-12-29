@@ -22,7 +22,7 @@ description: >-
 
 | 你的安装方式 | 路径 |
 |---|---|
-| deb、rpm、apk 或 AUR 软件包 | 包管理器。 在使用 systemd 的 deb 和 rpm 主机上，升级和版本切换会在 `/var/lib/olivares/backups/pre-upgrade/` 下创建本地迁移前快照（保留最近 3 个；PostgreSQL 主机需要 `/etc/olivares/olivares.env` 中的 `--admin-dsn` 和 `pg_dump`；相同版本的重新安装不需要）。 [从软件包安装](/zh/how-to/install-from-packages/) |
+| deb、rpm、apk 或 Arch 软件包 | 包管理器。 在使用 systemd 的 deb 和 rpm 主机上，升级和版本切换会在 `/var/lib/olivares/backups/pre-upgrade/` 下创建本地迁移前快照（保留最近 3 个；PostgreSQL 主机需要 `/etc/olivares/olivares.env` 中的 `--admin-dsn` 和 `pg_dump`；相同版本的重新安装不需要）。 [从软件包安装](/zh/how-to/install-from-packages/) |
 | 主机上的二进制文件、systemd（非软件包安装） | `olivares upgrade`——本页 |
 | Olivares AI Engineer 或 Olivares AI Business 构建 | 在 deb 或 rpm 安装上，使用软件包管理器，从激活保持续期的已授权软件包渠道更新（[更新到更高版本](/zh/how-to/install-a-license/#更新到更高版本)）；`olivares upgrade` 在那里会被拒绝。在二进制文件或容器安装上，使用 `olivares upgrade --edition engineer` 或 `--edition business`，需要有效许可证。Engineer 与 Business 是同一个带许可证的构建。带许可证的构建对单独的 `olivares upgrade` 也同样处理：它从不从只提供 Community 的公共渠道安装，否则替换会丢失该版本。[安装许可证](/zh/how-to/install-a-license/) |
 | Docker 或 Podman 容器 | 拉取新版本的镜像，并在同一数据卷上重新创建容器。已激活 Olivares AI Engineer 或 Olivares AI Business 的容器会在开始提供服务前，把新版本的已授权构建下载到数据卷（数据目录下的 `ota/`）；在该构建不可用期间，它运行已有的已授权构建。在容器中运行 `olivares upgrade` 也会把更新的版本安装到 `ota/`，镜像中的二进制文件每次启动时，只要该版本比镜像新或是同一版本的另一种构建，就会启动它。删除 `ota/` 即可让容器回到其镜像中的二进制文件。只有当 `ota/` 属于引擎所用的账户时，其中的内容才会运行。引擎会收回 `ota/` 的所属组和其他用户的写权限；如果数据卷不允许这样做，或 `ota/` 属于其他账户，每次启动都会在日志中记录原因并运行镜像中的二进制文件，`olivares upgrade` 也会拒绝该目录。请以引擎所用的账户在容器中运行命令，不要使用其他账户。[Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose) |
@@ -81,26 +81,23 @@ olivares upgrade --check --current-version <installed-version>
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` 是正式发布渠道，也是默认值。`security` 只携带带外安全修复，不含其他内容；
-跟随它的部署会采用安全版本，而不会采用功能版本。
+`stable` 是正式发布渠道，也是默认值。它包含所有版本，安全版本也在其中。
 
-:::caution[`lts` 能通过验证，但没有发布方]
-上表由代码声明的渠道常量生成，因此列出了 `--channel` 接受的每个值——其中包括
-`lts`。**没有生成或发布任何 `lts` 清单**，所以跟随它的部署会向更新主机请求不存在的
-对象。安全支持仅在合同期限内提供，不含常规回移修复，也没有冻结版本线：权利在已付费
-期限内有效，没有累积的降级权益，也没有永久权利。请选择 `stable` 或 `security`。
+:::caution[`security` 和 `lts` 能通过验证，但没有发布方]
+上表由代码声明的渠道常量生成，因此列出了 `--channel` 接受的每个值，其中包括 `security` 和
+`lts`。**没有任何版本带有 `security` 或 `lts` 清单**：在这些渠道上，`olivares upgrade` 会以
+退出码 1 和 HTTP 404 失败，并且不会回退到 `stable`，因此跟随它们的服务器收不到任何更新。
+安全支持仅在合同期限内提供，不含常规回移修复，也没有冻结版本线：权利在已付费期限内有效，
+没有累积的降级权益，也没有永久权利。请使用 `stable`。
 :::
 
-选择符合运维方式的渠道，并持续使用它：
+默认值不需要任何参数。如需明确写出，例如用于自动检查：
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-安全版本会在清单中标记，`--check` 会输出它修复的安全公告。如果使用 security 渠道，
-你会在正式发布线之外接收这些版本。`--channel security` 不会回退到 `stable`：当最新版本
-没有单独发布安全清单时，该命令会以退出码 1 和 HTTP 404 失败。正式发布版本请使用
-`--channel stable`（默认值）。
+每个版本修复的内容（包括安全修复）见其发布说明，位于[发布页面](https://github.com/olivaresai/olivares/releases)。
 
 ## 执行升级
 
@@ -108,7 +105,7 @@ olivares upgrade --channel security
 olivares upgrade
 ```
 
-在软件包安装（deb、rpm、apk、AUR）上，该命令会在下载任何内容之前以退出码 2 被拒绝：请按上表使用包管理器。
+在软件包安装（deb、rpm、apk、Arch）上，该命令会在下载任何内容之前以退出码 2 被拒绝：请按上表使用包管理器。
 `--check` 仍会显示计划。
 
 命令依次执行以下操作，每一步都有明确目的：

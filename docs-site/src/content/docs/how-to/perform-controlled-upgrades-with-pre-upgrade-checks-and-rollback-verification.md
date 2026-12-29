@@ -19,7 +19,7 @@ Olivares AI supports five upgrade paths, each preserving the data directory (`/v
 
 | Deployment type | Supported upgrade route | Pre-upgrade snapshot behavior |
 |---|---|---|
-| Native `deb`, `rpm`, `apk`, or AUR package | Host package manager (`olivares upgrade` exits `2` on package installs) | On systemd `deb` and `rpm` hosts, upgrades capture a local pre-migration snapshot under `/var/lib/olivares/backups/pre-upgrade/` (retaining the last 3; PostgreSQL hosts require `--admin-dsn` in `/etc/olivares/olivares.env` and `pg_dump`) |
+| Native `deb`, `rpm`, `apk`, or Arch package | Host package manager (`olivares upgrade` exits `2` on package installs) | On systemd `deb` and `rpm` hosts, upgrades capture a local pre-migration snapshot under `/var/lib/olivares/backups/pre-upgrade/` (retaining the last 3; PostgreSQL hosts require `--admin-dsn` in `/etc/olivares/olivares.env` and `pg_dump`) |
 | Standalone host binary under systemd | `olivares upgrade` followed by `systemctl restart olivares` | Keeps a timestamped executable backup beside the binary; does **not** take a database backup - run `olivares dr backup` first |
 | Licensed Olivares AI Engineer or Business | Licensed package channel on `deb`/`rpm`; `olivares upgrade --edition engineer` or `--edition business` on standalone binaries | Plain `olivares upgrade` refuses on licensed builds so the public Community channel cannot drop the edition |
 | Docker or Docker Compose | Pull the verified digest-pinned image and recreate the container on the same `olivares-data` volume | Licensed containers download the matching licensed build into `ota/` inside the data volume before serving |
@@ -61,7 +61,7 @@ olivares upgrade --check
 Check the status line printed by `olivares upgrade --check`:
 
 - `up to date` or `upgrade available`: proceed when ready.
-- `DOWNGRADE (blocked unless --force-rollback)`: stop and verify the target channel (`--channel stable` or `--channel security`).
+- `DOWNGRADE (blocked unless --force-rollback)`: stop and verify the target channel (`--channel stable`).
 - `UNKNOWN`: the installed version could not be measured (for example on a `noexec` mount or custom build). Supply `--current-version <installed-version>` so the anti-rollback and minimum-version guards stay active.
 
 For air-gapped deployments (Olivares AI Enterprise for offline installation; Community can run `--check` read-only):
@@ -138,9 +138,9 @@ sudo olivares upgrade --yes
 sudo systemctl restart olivares
 ```
 
-Use `--channel security` if you track out-of-band security releases, or `--if-eligible --yes` for staged-rollout cohorts.
+Use `--if-eligible --yes` for staged-rollout cohorts.
 
-### Path B: Native package (`deb`, `rpm`, `apk`, AUR)
+### Path B: Native package (`deb`, `rpm`, `apk`, Arch)
 
 Use your host's package manager to install the new release package (for example `apt-get install --only-upgrade olivares`, `dnf upgrade`, or `apk upgrade`). On systemd `deb` and `rpm` hosts, the package script captures a pre-upgrade snapshot under `/var/lib/olivares/backups/pre-upgrade/` and restarts the service cleanly within `TimeoutStopSec=90s`.
 
@@ -230,7 +230,7 @@ If the upgraded release fails post-upgrade validation:
 
 | Symptom | Root cause | Resolution |
 |---|---|---|
-| `olivares upgrade` exits `2` on a Linux server | Binary is managed by `deb`, `rpm`, `apk`, or AUR (`/usr/bin/olivares`) | Use the host package manager; `olivares upgrade --check` still previews the plan |
+| `olivares upgrade` exits `2` on a Linux server | Binary is managed by `deb`, `rpm`, `apk`, or Arch (`/usr/bin/olivares`) | Use the host package manager; `olivares upgrade --check` still previews the plan |
 | `olivares upgrade` exits `5` ("another olivares upgrade is already installing") | Exclusive upgrade lock is held by another upgrade process | Wait for the active upgrade to finish and retry; if crashed, the kernel releases the lock automatically |
 | `olivares upgrade --check` prints `UNKNOWN` | Installed binary version could not be measured (`noexec` mount or source build) | Re-run with `--current-version <installed-version>` so anti-rollback and `min_ver` guards remain active |
 | Previous binary refuses to start after rollback with `core schema version newer than this binary supports` | Candidate release advanced the core schema; downgrading only the binary cannot reverse schema migrations | Restore the pre-upgrade DR bundle using the previous release's binary; never edit migration history |

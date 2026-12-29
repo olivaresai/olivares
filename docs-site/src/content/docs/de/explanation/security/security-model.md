@@ -163,8 +163,7 @@ Das verifizierbare Ledger erreicht ein SIEM auf zwei Wegen. Der **Pull**-Export
 archiviert. Ein **Push** erfordert ebenfalls Olivares AI Business und ist real, sobald er konfiguriert ist: ein
 `audit.recorded`-Eventing-Abonnement startet eine Ledger-Pumpe pro Tenant, die jeden
 versiegelten Datensatz **mindestens einmal** über den dauerhaften, SSRF-geschützten
-Transport mit Retry/Dead-Letter zustellt (`modules/siemforward/forwarder.go`,
-verdrahtet in `cmd/olivares/boot.go`). `NopForwarder` gilt, wenn kein Forwarding
+Transport mit Retry/Dead-Letter zustellt. `NopForwarder` gilt, wenn kein Forwarding
 konfiguriert ist — er ist nicht die einzige existierende Implementierung. Das
 Splunk-How-to (Olivares AI Business) dokumentiert beide Pfade; die
 Signaturverifikation erfolgt off-box, gegen den öffentlichen Schlüssel.

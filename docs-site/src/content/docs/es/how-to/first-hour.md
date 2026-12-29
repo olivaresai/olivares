@@ -53,7 +53,7 @@ Cada cuenta guardada muestra su porcentaje de la semana antes de que inicies una
 sesión, y su porcentaje de la ventana de 5 horas cuando la herramienta informa de
 una, por ejemplo «29 % de la semana · 17 % de 5 horas». El uso del 80 % o más
 aparece resaltado. Para ver todas las ventanas que informa la herramienta y cuándo
-se reinicia cada una, abre la cuenta en **Uso**. Esa lista también muestra el
+se reinicia cada una, abre la cuenta en **Herramientas de IA**. Esa lista también muestra el
 límite semanal de un modelo, los límites de gasto mensual cuando Claude Code los
 informa y los saldos de crédito de Codex. Un saldo de crédito es independiente de
 un límite en porcentaje: un saldo desconocido nunca se muestra como cero. La

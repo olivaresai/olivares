@@ -2,10 +2,9 @@
 title: ダウンロードしたものを検証する
 description: >-
   実行する前に、リリースの署名、SLSA プロベナンス、SBOM、OpenVEX の表明を検証する。
-  インストーラーをそのままシェルにパイプしないこと。
 ---
 
-> デプロイ用パッケージは Olivares AI Business チャネルで提供されます。ここでは公開状況は未検証です。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Olivares AI Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Olivares AI Enterprise が必要です。
+> デプロイ用パッケージは Olivares AI Business チャネルで提供されます。ローカルチャートを使う前に、チャネルの手順でパッケージと発行者を検証してください。マニフェストの例では Olivares AI Business が提供する `business-install.yaml` を使います。エアギャップ環境へのインストールには Olivares AI Enterprise が必要です。
 
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
@@ -18,8 +17,11 @@ Olivares AI は自分のホスト上で動くので、リリースに対して�
 プロベナンスの表明、そしてコンテナイメージに対して表明された SBOM (SPDX) と OpenVEX
 ドキュメントが 1 つずつ — すべて **タグではなくダイジェストで** 参照されます。
 
-:::danger[`curl | bash` は決して行わない]
-インストーラーをシェルにパイプしないでください。成果物をダウンロードし、**検証し**、
+:::caution[`curl | sh` か、先にダウンロードするか]
+インストールコマンド `curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh` が実行する
+スクリプトは、インストールするものを検証します: パッケージリポジトリの署名鍵、またはリリースの
+署名とアーカイブの SHA-256 です。スクリプト自体は、実行前に検証されません。ポリシーでその検証が
+必要な場合は、成果物をダウンロードし、**検証し**、
 その後でのみ実行してください。以下の手順がその方法です。
 :::
 
@@ -109,6 +111,8 @@ SLSA ステップはオフラインオプションなしで `slsa-verifier` を�
    ```
 
 ## コンテナイメージを検証する
+
+先に [`crane`](https://github.com/google/go-containerregistry/blob/main/cmd/crane/README.md#installation)、[`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/)、[`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier#installation) をインストールしてください。
 
 公開されたイメージについては、ダイジェストを解決し、GitHub Actions アイデンティティに
 対して検証します (この経路は keyless でネットワークを必要とします)。`spdxjson` と `openvex` の

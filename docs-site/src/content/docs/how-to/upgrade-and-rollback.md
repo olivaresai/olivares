@@ -26,7 +26,7 @@ There are five ways to move the binary forward, and they land in the same place.
 
 | Your install | Path |
 |---|---|
-| A deb, rpm, apk or AUR package | The package manager. On systemd deb and rpm hosts, upgrades and edition switches capture a local pre-migration snapshot under `/var/lib/olivares/backups/pre-upgrade/` (keeping the last 3; PostgreSQL hosts need `--admin-dsn` in `/etc/olivares/olivares.env` and `pg_dump`; same-version reinstalls need no snapshot). [Install from a package](/how-to/install-from-packages/) |
+| A deb, rpm, apk or Arch package | The package manager. On systemd deb and rpm hosts, upgrades and edition switches capture a local pre-migration snapshot under `/var/lib/olivares/backups/pre-upgrade/` (keeping the last 3; PostgreSQL hosts need `--admin-dsn` in `/etc/olivares/olivares.env` and `pg_dump`; same-version reinstalls need no snapshot). [Install from a package](/how-to/install-from-packages/) |
 | A binary on a host, systemd (not from a package) | `olivares upgrade`: this page |
 | An Olivares AI Engineer or Olivares AI Business build | On a deb or rpm install, the package manager, from the licensed package channel the activation keeps renewed ([Update to a later version](/how-to/install-a-license/#update-to-a-later-version)); `olivares upgrade` refuses there. On a binary or container install, `olivares upgrade --edition engineer` or `--edition business`, with a live license. Engineer and Business are one licensed build. A licensed build reads plain `olivares upgrade` the same way: it never installs from the public channel, which carries Community only, so the swap would drop the edition. [Install a license](/how-to/install-a-license/) |
 | A Docker or Podman container | Pull the image of the new version and recreate the container on the same data volume. A container activated for Olivares AI Engineer or Olivares AI Business downloads the licensed build of the new version into its data volume (`ota/` under the data directory) before it serves; while that build is not available, it runs the licensed build it already has. `olivares upgrade` in the container also installs a newer release into `ota/`, and every start of the image binary starts it while it is newer than the image or the same version built differently. Removing `ota/` returns the container to its image's binary. What `ota/` holds runs only when `ota/` belongs to the engine's account. The engine takes write access to `ota/` away from its group and from others; where the volume does not let it, or `ota/` belongs to another account, each start logs the reason and runs the image's binary, and `olivares upgrade` refuses the directory. Run commands in the container as the engine's account, not as another one. [Docker and Compose](/how-to/install-a-license/#docker-and-compose) |
@@ -88,30 +88,26 @@ A value outside this table is rejected before anything is downloaded (`release.V
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` is the general-availability line and the default. `security` carries out-of-band
-fixes and nothing else, so a deployment that follows it takes security releases without
-taking feature releases.
+`stable` is the general-availability line and the default. It carries every release, security
+releases included.
 
-:::caution[`lts` validates, but nothing publishes it]
+:::caution[`security` and `lts` validate, but nothing publishes them]
 The table above is generated from the channel constants the code declares, so it lists every
-value `--channel` accepts, and `lts` is one. **No `lts` manifest is produced or published**,
-so a deployment that follows it asks an update host for an object that is not there. Security
-support is term-only without general backports, and there is no frozen line: entitlements run
-for the term you paid for, with no earned fallback and no perpetual right. Pick `stable` or
-`security`.
+value `--channel` accepts, `security` and `lts` among them. **No release carries a `security`
+or an `lts` manifest**, so `olivares upgrade` exits 1 with HTTP 404 there and does not fall
+back to `stable`: a server that follows one of them gets no update. Security support is
+term-only without general backports, and there is no frozen line: entitlements run for the
+term you paid for, with no earned fallback and no perpetual right. Use `stable`.
 :::
 
-Pick the channel that matches how you operate, and keep it:
+The default needs no flag. To write it out, for example in an automatic check:
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-A security release is marked as such in the manifest and `--check` prints the advisories it
-fixes. If you run the security channel you receive those out of band from the GA line.
-`--channel security` does not fall back to `stable`: when the latest release has no
-separate security manifest, the command exits 1 with HTTP 404. Use `--channel stable`
-(the default) for general-availability releases.
+What a release fixes, its security fixes included, is in its release notes, on the
+[releases page](https://github.com/olivaresai/olivares/releases).
 
 ## Take the upgrade
 
@@ -119,7 +115,7 @@ separate security manifest, the command exits 1 with HTTP 404. Use `--channel st
 olivares upgrade
 ```
 
-On a package install (deb, rpm, apk, AUR) this is refused with exit 2 before anything downloads: use
+On a package install (deb, rpm, apk, Arch) this is refused with exit 2 before anything downloads: use
 the package manager, as the table above says. `--check` still shows the plan.
 
 What the command does, in order, and why each step is there:

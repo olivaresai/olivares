@@ -295,7 +295,7 @@ below) with `cosign verify-blob` and `sha256sum` alone.
 
 The release workflow signs keyless: a release carries `checksums.txt.sig` and
 `checksums.txt.pem`, and no cosign public key. By default the script requires the fully anchored
-identity of `release.yml` on a `MAJOR.MINOR` tag and the GitHub OIDC issuer. That identity accepts
+identity of `release.yml` on a `MAJOR.MINOR.PATCH` tag and the GitHub OIDC issuer. That identity accepts
 any such tag; `--source-tag` pins the source tag that the SLSA provenance must name.
 
 It verifies, in order (steps 3 and 4 say "skipped" when their bundles are absent; step 5 fails
@@ -454,8 +454,6 @@ stale endpoint or an out-of-date bundle: fetch a fresh one.
 
 Version contract with the commerce deployment: the release tag is <!-- release -->`1.0.7`<!-- /release -->; GoReleaser archive names,
 `manifest.version`, a pinned `ENTERPRISE_VERSION` (the default is `latest`), and channel-object paths use release <!-- release -->`1.0.7`<!-- /release --> without `v`.
-The commerce deployment mirrors the verified pair and listed archives under
-`https://olivares.ai/updates/stable/{manifest.json,manifest.json.sig,<archive>}`; it never signs.
 
 ## Reproducible build & the two embedded public anchors
 
@@ -485,31 +483,8 @@ below is a coverage floor, not a claim about which version ships:
 | ≥ 1.0.0<!-- release-fixed --> | license | `45NQjsMHDkEzf12QI9BmOnjX03j3bC/iOwOkvyuHwXk=` | `5144ae08df0ebfd419a8c57a81dc003755fad043c96fa5542dc83779c32b192b` | `5144ae08` |
 | ≥ 1.0.0<!-- release-fixed --> | OTA | `2KnIDwyx6cwji/A0zCf61ITEin0I3U66Rdlb7dnrpqA=` | `1eee9d7615cfbb31a8a945c0b7a4a3e4de5e5f0e4a0e09e5b31d13c7ffdfa53a` | `1eee9d76` |
 
-> Rotated in an offline ceremony on 2026-08-23 on the same trusted host (the 2026-07-27 pairs were retired
-> the moment a command trace exposed their private halves; no tag or install had ever used them).
-> Generated with `olivares license keygen`, never in a code session/repo/CI.
-> Fingerprints were verified independently on both sides of the transfer with `base64 -d | sha256sum`
-> before the repository Variables (`OLIVARES_LICENSE_PUBKEY` / `OLIVARES_OTA_PUBKEY`) were set.
->
-> ⛔ **The clause that used to follow, "and re-verified from the Variables API round-trip", was
-> not true, and it is corrected here rather than quietly deleted.** Measured 2026-08-28T23:2xZ: the
-> two Variables still held the RETIRED 2026-07-27 pair (`061f8a36…` / `a1240d22…`), with
-> `updated_at` **2026-07-27**, four weeks before the rotation. GitHub stamps `updated_at` on every
-> write, so the round-trip that sentence attests to never happened: the rotation reached the tree
-> and this table, and never the deployment. The Variables were actually set on
-> **2026-08-28T23:46Z**, and the values above were then verified against them independently, in
-> both fingerprint forms, by someone other than whoever wrote them.
->
-> This is why `scripts/check-release-anchor-identity.sh` exists and why `release-preflight` §C.4.8
-> now COMPARES the anchor instead of printing its fingerprint: for five days a sentence in this
-> file was the only thing asserting a fact that no machine was checking, and it was wrong. Development builds report the public license dev key
-> and no OTA key. The sandbox license key (the one the deployed sandbox worker actually signs with) is a
-> third, independent pair (key id `0e73e1a0…`, `~/.config/license_signing_key_sandbox` on the
-> operator box) and never appears in release artifacts. The O03 record kept with the internal key
-> inventory (fingerprint `11a7693c…`) is NOT that signer; its path is not repeated here, because
-> this tree does not publish that inventory and a public page must not cite what it cannot show;
-> citing it as the
-> sandbox anchor was the error this file carried until 2026-08-31.
+Both values are public: they are what you compare a download with. A development build reports the
+public license development key and no OTA key, so it does not match this table.
 
 Confirm a downloaded binary embeds both expected keys without trusting the build narrative:
 

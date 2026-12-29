@@ -137,7 +137,7 @@ So rollen Sie nach einem Schema-Fortschritt zurück:
 
 Gemäß dem Editionsmodell:
 
-- **Community** (kostenlos, AGPL-3.0) bietet die Grundlagen für Einzelpersonen und kleine Server: Sessions, Chat, eigene Provider, Terminal, Dateien, Git, lokale Benutzer, Backup, Update, OS-Confinement und das signierte Audit-Protokoll.
+- **Community** (kostenlos, AGPL-3.0) enthält Sessions, Chat, eigene Provider, Terminal, Dateien, Git, lokale Benutzer, Backup, Update, OS-Confinement und das signierte Audit-Protokoll.
 - **Engineer** (19 US$/Monat oder 190 US$/Jahr, 1 aktiver Server) enthält alles aus Community plus Multi-Session-Cockpit, Access Map, Regeln, Skills, Knowledge, MCP-Server, Nutzung und Limits, Ordnerfreigaben für Personen, geteilte Provider und Agenten-Geheimnisse.
 - **Business** (99 US$/Monat oder 990 US$/Jahr, 1 aktiver Server) enthält alles aus Engineer plus Organisationsidentität (SSO/LDAP), Gruppen und Abteilungen, administrativ zugewiesene Provider und Limits, Mitgliederportal, personenübergreifende Aufsicht, Verbindungen, Protokollexport/-aufbewahrung, Compliance und Flottenverwaltung. Alle vier Business-Familien sind ohne Benutzerlimit enthalten.
 

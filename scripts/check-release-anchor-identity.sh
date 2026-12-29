@@ -48,13 +48,11 @@ REPO="${OLIVARES_RELEASE_REPO:-olivaresai/olivares}"
 ROOT="${OLIVARES_ANCHOR_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}"
 DIR="${OLIVARES_ANCHOR_DIR:-$ROOT/.github/ci/trust-anchors}"
 
-# PROFILE AWARENESS (measured 2026-08-30). Previously this check ALWAYS compared
-# against `prod-*.pub` and the table's only row, which carries the PROD anchors. A release
-# with the `preprod` profile deliberately ships SANDBOX anchors — its sibling check reports
-# «both are the sandbox keys» — so under `preprod` this gate ALWAYS reported MISMATCH. Measured
-# in step 10 of the mirror release: in effect 0e73e1a0/ae8ae956 (sandbox) against reviewed
-# 5144ae08/1eee9d76 (prod), rc=1. This is a FALSE security failure in the
-# one gate whose value depends on nobody ignoring it.
+# PROFILE AWARENESS. This check once ALWAYS compared against `prod-*.pub` and the table's only
+# row, which carries the PROD anchors. A release with the `preprod` profile deliberately ships
+# SANDBOX anchors (its sibling check reports «both are the sandbox keys»), so under `preprod`
+# this gate ALWAYS reported MISMATCH: a FALSE security failure in the one gate whose value
+# depends on nobody ignoring it.
 # DENY-CLOSED: `${VAR-default}`, NOT `${VAR:-default}`. The colon form
 # also substitutes for an EMPTY value, so a CI expression that resolves to "" — an
 # undefined repository variable or a typo in `vars.` — would silently check PROD anchors
@@ -107,8 +105,8 @@ case "${1:-}" in
 	https://* | http://127.0.0.1 | http://127.0.0.1[:/]* | http://localhost | http://localhost[:/]*) ;;
 	*) fail2 "--worker URL '$WORKER_URL' is not https:// (http:// only for 127.0.0.1 or localhost)." ;;
 	esac
-	# The Worker is the PRODUCTION signer. Under another profile the reviewed half is the O03
-	# record, which is not the sandbox Worker's key (see the refusal at the end of this file), so
+	# The Worker is the PRODUCTION signer. Under another profile the reviewed half is a record
+	# that is not the sandbox Worker's key (see the refusal at the end of this file), so
 	# a comparison there would assert a false pair either way: refuse, never guess.
 	[ "$ANCHOR_PREFIX" = prod ] || fail2 "--worker compares the PRODUCTION Worker with the production anchor; profile '$PROFILE' has no reviewed Worker key."
 	for _t in curl python3; do
@@ -292,13 +290,11 @@ elif isinstance(v, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", v):
 	fi
 done
 
-# A preprod success cannot prove anchor identity. Its an internal design note (not shipped)
-# is the O03 ceremony record (fingerprint 11a7693c), not the deployed sandbox Worker's
-# independent signing key (id 0e73e1a0), whose public half is absent from the tree.
-# measured license verify returning rc 1 “signature invalid” with the record,
-# but rc 0 with the actual key; see .github/ci/trust-anchors/LEEME-SANDBOX-LICENSE.md.
-# Matching the record would certify a false anchor. Choosing a different ceremonial
-# record is outside this measurement, so report could-not-check rather than false success.
+# A preprod success cannot prove anchor identity. The reviewed half of that profile is a record,
+# and the sandbox Worker signs with an independent key, whose public half is absent from the tree:
+# a license of that Worker verifies with its own key and not with the record. Matching the record
+# would certify a false anchor. Choosing a different record is outside this check, so report
+# could-not-check rather than false success.
 # Defer this refusal until here: rejecting in the profile case above would skip the
 # --live coherence guard and production-anchor detection under preprod, two real findings.
 # A real finding takes precedence over an unperformed check.

@@ -167,8 +167,7 @@ El ledger verificable llega a un SIEM por dos vías. La exportación **pull**
 archiva. Un **push** también requiere Olivares AI Business y es real cuando se configura: una suscripción de eventing
 `audit.recorded` arranca una bomba de ledger por tenant que entrega cada registro
 sellado **al menos una vez** por el transporte duradero, con guardia SSRF, reintentos y
-dead-letter (`modules/siemforward/forwarder.go`, cableado en `cmd/olivares/boot.go`).
-`NopForwarder` es lo que aplica cuando no hay forwarding configurado — no es la única
+dead-letter. `NopForwarder` es lo que aplica cuando no hay forwarding configurado — no es la única
 implementación que existe. El how-to de Splunk (Olivares AI Business)
 documenta ambas rutas; la verificación de firmas ocurre fuera de la caja, contra la
 clave pública.

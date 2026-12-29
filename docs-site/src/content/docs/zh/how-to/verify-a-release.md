@@ -1,11 +1,10 @@
 ---
 title: 验证你下载的内容
 description: >-
-  在运行之前，先验证一个发布的签名、SLSA 来源证明、SBOM 和 OpenVEX 证明。绝不要把安装脚本直接管道送入
-  shell。
+  在运行之前，先验证一个发布的签名、SLSA 来源证明、SBOM 和 OpenVEX 证明。
 ---
 
-> 部署包通过 Olivares AI Business 渠道提供；此处未验证其发布状态。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Olivares AI Business 提供的 `business-install.yaml`。隔离环境安装需要 Olivares AI Enterprise。
+> 部署包通过 Olivares AI Business 渠道提供。使用本地 chart 前，请按渠道说明验证包及其发布者。清单示例使用 Olivares AI Business 提供的 `business-install.yaml`。隔离环境安装需要 Olivares AI Enterprise。
 
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
@@ -14,8 +13,8 @@ description: >-
 
 Olivares AI 运行在你自己的主机上，因此你拿到一个发布后首先应做的，就是 **证明它确实是项目所发布的那一个**。Olivares AI 的发布会随附你做加密验证所需的一切：对校验和的签名、一份 SLSA 来源证明，以及各一份对容器镜像做了证明的 SBOM（SPDX）和 OpenVEX 文档 — 全部 **按 digest 引用，绝不按标签**。
 
-:::danger[绝不要 `curl | bash`]
-不要把安装脚本管道送入 shell。先下载产物，**验证它们**，然后才运行。下面的步骤就是做法。
+:::caution[`curl | sh`，还是先下载]
+安装命令 `curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh` 运行的脚本会检查它所安装的内容：软件包仓库的签名密钥，或者发布的签名和归档的 SHA-256。脚本本身在运行之前没有经过检查。如果你的策略要求这项检查，请先下载产物，**验证它们**，然后才运行。下面的步骤就是做法。
 :::
 
 ## 一个发布随附哪些内容
@@ -96,6 +95,8 @@ tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai
    ```
 
 ## 验证容器镜像
+
+请先安装 [`crane`](https://github.com/google/go-containerregistry/blob/main/cmd/crane/README.md#installation)、[`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) 和 [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier#installation)。
 
 对于已发布的镜像，解析其 digest 并对照 GitHub Actions 身份进行验证（此路径无密钥且需要网络）。`spdxjson` 和 `openvex` 证明即发布的 SBOM（`olivares.spdx.sbom.json`）和 OpenVEX（`olivares.vex.openvex.json`），按 digest 对镜像做了证明：
 

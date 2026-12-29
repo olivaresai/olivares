@@ -567,7 +567,7 @@ after it.
 
 ### `olivares upgrade` on a package install
 
-The package manager owns `/usr/bin/olivares` on every package install (deb, rpm, apk, AUR).
+The package manager owns `/usr/bin/olivares` on every package install (deb, rpm, apk, Arch).
 Replacing that file in place would leave the package database describing a file it no longer
 has, so `olivares upgrade` refuses: it exits 2 before it downloads anything and names the
 package route. Upgrade with the package manager, as above. `olivares upgrade --check` still

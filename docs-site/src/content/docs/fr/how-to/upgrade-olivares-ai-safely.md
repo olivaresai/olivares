@@ -137,7 +137,7 @@ Pour revenir en arrière après une avancée de schéma :
 
 Selon le modèle d'éditions :
 
-- **Community** (gratuit, AGPL-3.0) fournit l'essentiel pour une personne ou un petit serveur : sessions, chat, fournisseurs personnels, terminal, fichiers, Git, utilisateurs locaux, sauvegarde, mise à jour, confinement OS et journal d'audit signé.
+- **Community** (gratuit, AGPL-3.0) inclut les sessions, le chat, les fournisseurs personnels, le terminal, les fichiers, Git, les utilisateurs locaux, la sauvegarde, la mise à jour, le confinement OS et le journal d'audit signé.
 - **Engineer** (19 US$/mois ou 190 US$/an, 1 serveur actif) inclut tout Community plus le cockpit multi-sessions, la carte d'accès, les règles, skills, connaissances, serveurs MCP, usage et limites, partages de dossiers par personne, fournisseurs partagés et secrets utilisés par les agents.
 - **Business** (99 US$/mois ou 990 US$/an, 1 serveur actif) inclut tout Engineer plus l'identité d'organisation (SSO/LDAP), groupes et départements, fournisseurs et limites attribués par l'administration, portail membre, supervision entre personnes, connexions, export/rétention du registre, conformité et gestion de flotte. Les quatre familles Business sont incluses sans limite d'utilisateurs.
 

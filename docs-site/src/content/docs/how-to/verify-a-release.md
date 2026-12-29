@@ -2,10 +2,10 @@
 title: Verify what you downloaded
 description: >-
   Verify a release's signature, SLSA provenance, SBOM and OpenVEX attestations
-  before you run it. Never pipe an installer straight into a shell.
+  before you run it.
 ---
 
-> Olivares AI Business deployment packages are supplied through the Olivares AI Business channel; their publication is unverified here. Verify the chart package and its publisher using the channel instructions before using the local chart below. The flat manifest example uses an Olivares AI Business-supplied file named `business-install.yaml`. Air-gapped installation requires Olivares AI Enterprise.
+> Olivares AI Business deployment packages are supplied through the Olivares AI Business channel. Verify the chart package and its publisher using the channel instructions before using the local chart below. The flat manifest example uses an Olivares AI Business-supplied file named `business-install.yaml`. Air-gapped installation requires Olivares AI Enterprise.
 
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
@@ -18,9 +18,12 @@ everything you need to verify cryptographically: a signature over the checksums,
 SLSA provenance attestation, and one SBOM (SPDX) and one OpenVEX document, both
 attested to the container image: all referenced **by digest, never by tag**.
 
-:::danger[Never `curl | bash`]
-Do not pipe an installer into a shell. Download the artifacts, **verify them**, and
-only then run them. The steps below are how.
+:::caution[`curl | sh`, or download first]
+The install command `curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh` runs a script that
+checks what it installs: the signing key of the package repository, or the signature of the
+release and the SHA-256 of the archive. Nothing checks the script itself before it runs. When
+your policy needs that check, download the artifacts, **verify them**, and only then run them. The
+steps below are how.
 :::
 
 ## What ships with a release
@@ -119,6 +122,8 @@ If you prefer to run the checks yourself, this is what the script does:
    ```
 
 ## Verifying the container image
+
+Install [`crane`](https://github.com/google/go-containerregistry/blob/main/cmd/crane/README.md#installation), [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) and [`slsa-verifier`](https://github.com/slsa-framework/slsa-verifier#installation) first.
 
 For the published image, resolve the digest and verify against the GitHub Actions
 identity (this path is keyless and needs network). The `spdxjson` and `openvex` attestations

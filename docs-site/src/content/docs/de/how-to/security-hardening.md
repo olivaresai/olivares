@@ -119,10 +119,10 @@ Olivares AI läuft mit Zugriff auf Ihre Hosts und Zugangsdaten, also beweisen Si
 Projekt veröffentlichte ist, bevor Sie es betreiben. Die vollständige Kette (Signatur über
 die Checksummen, SLSA-Provenance, SBOM- und OpenVEX-Attestierungen, online keyless oder
 vollständig offline) steht in [verifizieren, was Sie heruntergeladen haben](/de/how-to/verify-a-release/).
-Die eine Regel, die keine Ausnahmen kennt:
 
-:::danger[Niemals `curl | bash`]
-Leiten Sie keinen Installer in eine Shell. Laden Sie die Artefakte herunter,
+:::caution[`curl | sh` oder zuerst herunterladen]
+Das Installationsskript prüft, was es installiert. Das Skript selbst wird vor der Ausführung
+nicht geprüft. Wenn Ihre Richtlinien diese Prüfung verlangen, laden Sie die Artefakte herunter,
 **verifizieren Sie sie**, und führen Sie sie erst dann aus. Deployen Sie Container-Images
 und das Helm-Chart **per Digest**, niemals per mutable Tag.
 :::

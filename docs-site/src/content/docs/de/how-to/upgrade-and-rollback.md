@@ -27,7 +27,7 @@ Es gibt fünf Wege, das Binary vorwärtszubringen; alle führen zum selben Ziel.
 
 | Ihre Installation | Pfad |
 |---|---|
-| Ein deb-, rpm-, apk- oder AUR-Paket | Der Paketmanager. Auf deb- und rpm-Hosts mit systemd erstellen Updates und Editionswechsel einen lokalen Snapshot vor der Migration unter `/var/lib/olivares/backups/pre-upgrade/` (die letzten 3 bleiben; ein PostgreSQL-Host braucht `--admin-dsn` in `/etc/olivares/olivares.env` und `pg_dump`; eine Neuinstallation derselben Version braucht keinen). [Aus einem Paket installieren](/de/how-to/install-from-packages/) |
+| Ein deb-, rpm-, apk- oder Arch-Paket | Der Paketmanager. Auf deb- und rpm-Hosts mit systemd erstellen Updates und Editionswechsel einen lokalen Snapshot vor der Migration unter `/var/lib/olivares/backups/pre-upgrade/` (die letzten 3 bleiben; ein PostgreSQL-Host braucht `--admin-dsn` in `/etc/olivares/olivares.env` und `pg_dump`; eine Neuinstallation derselben Version braucht keinen). [Aus einem Paket installieren](/de/how-to/install-from-packages/) |
 | Binary auf einem Host, systemd (nicht aus einem Paket) | `olivares upgrade`: diese Seite |
 | Ein Olivares-AI-Engineer- oder Olivares-AI-Business-Build | Bei einer deb- oder rpm-Installation der Paketmanager, aus dem lizenzierten Paket-Channel, den die Aktivierung verlängert hält ([Auf eine spätere Version aktualisieren](/de/how-to/install-a-license/#auf-eine-spätere-version-aktualisieren)); `olivares upgrade` lehnt dort ab. Bei einer Binary- oder Container-Installation `olivares upgrade --edition engineer` oder `--edition business`, mit einer gültigen Lizenz. Engineer und Business sind ein lizenzierter Build. Ein lizenzierter Build liest ein einfaches `olivares upgrade` genauso: er installiert nie aus dem öffentlichen Kanal, der nur Community enthält, denn der Austausch würde die Edition verlieren. [Eine Lizenz installieren](/de/how-to/install-a-license/) |
 | Ein Docker- oder Podman-Container | Ziehen Sie das Image der neuen Version und erstellen Sie den Container auf demselben Datenvolume neu. Ein für Olivares AI Engineer oder Olivares AI Business aktivierter Container lädt den lizenzierten Build der neuen Version in sein Datenvolume (`ota/` im Datenverzeichnis), bevor er Anfragen bedient; solange dieser Build nicht verfügbar ist, führt er den lizenzierten Build aus, den er bereits hat. `olivares upgrade` im Container installiert ebenfalls ein neueres Release in `ota/`, und jeder Start des Image-Binary startet es, solange es neuer ist als das Image oder dieselbe Version anders gebaut ist. Wenn Sie `ota/` entfernen, läuft der Container wieder mit dem Binary seines Images. Was in `ota/` liegt, läuft nur, wenn `ota/` dem Konto der Engine gehört. Die Engine entzieht der Gruppe von `ota/` und anderen den Schreibzugriff darauf; wo das Volume das nicht zulässt oder `ota/` einem anderen Konto gehört, protokolliert jeder Start den Grund und führt das Binary des Images aus, und `olivares upgrade` lehnt das Verzeichnis ab. Führen Sie Befehle im Container mit dem Konto der Engine aus, nicht mit einem anderen. [Docker und Compose](/de/how-to/install-a-license/#docker-und-compose) |
@@ -93,31 +93,27 @@ Ein Wert außerhalb dieser Tabelle wird abgelehnt, bevor etwas heruntergeladen w
 
 <!-- END GENERATED olivares-upgrade-channels -->
 
-`stable` ist die allgemein verfügbare Linie und der Standard. `security` enthält
-ausschließlich außerplanmäßige Sicherheitskorrekturen. Eine Bereitstellung auf diesem
-Channel erhält daher Sicherheits-, aber keine Feature-Releases.
+`stable` ist die allgemein verfügbare Linie und der Standard. Dieser Channel enthält jedes
+Release, auch die Sicherheitsreleases.
 
-:::caution[`lts` wird validiert, aber nicht veröffentlicht]
+:::caution[`security` und `lts` werden validiert, aber nicht veröffentlicht]
 Die Tabelle oben wird aus den im Code deklarierten Channel-Konstanten erzeugt und listet
-daher jeden von `--channel` akzeptierten Wert, einschließlich `lts`. **Es wird kein
-`lts`-Manifest erzeugt oder veröffentlicht**. Eine Bereitstellung auf diesem Channel
-fragt den Update-Host daher nach einem nicht vorhandenen Objekt. Security-Support gilt
-nur für die Vertragslaufzeit und umfasst keine allgemeinen Backports; es gibt keine
-eingefrorene Linie. Ansprüche gelten für die bezahlte Laufzeit, ohne erworbenen Fallback
-und ohne unbefristetes Recht. Wählen Sie `stable` oder `security`.
+daher jeden von `--channel` akzeptierten Wert, auch `security` und `lts`. **Kein Release
+enthält ein `security`- oder `lts`-Manifest.** `olivares upgrade` endet dort mit Exit-Code 1
+und HTTP 404 und fällt nicht auf `stable` zurück: Ein Server auf einem dieser Channels
+erhält kein Update. Security-Support gilt nur für die Vertragslaufzeit und umfasst keine
+allgemeinen Backports; es gibt keine eingefrorene Linie. Ansprüche gelten für die bezahlte
+Laufzeit, ohne erworbenen Fallback und ohne unbefristetes Recht. Verwenden Sie `stable`.
 :::
 
-Wählen Sie den Channel, der zu Ihrem Betrieb passt, und bleiben Sie dabei:
+Der Standard braucht kein Flag. Ausgeschrieben, zum Beispiel für eine automatische Prüfung:
 
 ```sh
-olivares upgrade --channel security
+olivares upgrade --channel stable
 ```
 
-Ein Security-Release ist im Manifest entsprechend markiert, und `--check` gibt die
-behobenen Advisories aus. Auf dem Security-Channel erhalten Sie diese außerhalb der
-GA-Linie. `--channel security` fällt nicht auf `stable` zurück: Wenn die neueste
-Version kein eigenes Security-Manifest hat, endet der Befehl mit Exit-Code 1 und
-HTTP 404. Verwenden Sie `--channel stable` (den Standard) für allgemeine Releases.
+Was ein Release behebt, auch bei der Sicherheit, steht in seinen Versionshinweisen auf der
+[Release-Seite](https://github.com/olivaresai/olivares/releases).
 
 ## Upgrade durchführen
 
@@ -125,7 +121,7 @@ HTTP 404. Verwenden Sie `--channel stable` (den Standard) für allgemeine Releas
 olivares upgrade
 ```
 
-Auf einer Paketinstallation (deb, rpm, apk, AUR) wird das mit Exit-Code 2 abgelehnt, bevor etwas
+Auf einer Paketinstallation (deb, rpm, apk, Arch) wird das mit Exit-Code 2 abgelehnt, bevor etwas
 heruntergeladen wird: Nutzen Sie den Paketmanager, wie die Tabelle oben zeigt. `--check` zeigt weiterhin den Plan.
 
 Der Befehl führt der Reihe nach folgende Schritte aus:

@@ -19,7 +19,7 @@ Olivares AI は 5 つのアップグレード経路を提供しており、い�
 
 | デプロイ形態 | サポートされるアップグレード経路 | アップグレード前スナップショットの挙動 |
 |---|---|---|
-| ネイティブ `deb`、`rpm`、`apk`、AUR パッケージ | ホストのパッケージマネージャー（パッケージ導入環境では `olivares upgrade` は終了コード `2` で終了） | systemd `deb`/`rpm` ホストでは `/var/lib/olivares/backups/pre-upgrade/` にローカルのマイグレーション前スナップショットを取得（最新 3 件保持。PostgreSQL ホストは `/etc/olivares/olivares.env` の `--admin-dsn` と `pg_dump` が必要） |
+| ネイティブ `deb`、`rpm`、`apk`、Arch パッケージ | ホストのパッケージマネージャー（パッケージ導入環境では `olivares upgrade` は終了コード `2` で終了） | systemd `deb`/`rpm` ホストでは `/var/lib/olivares/backups/pre-upgrade/` にローカルのマイグレーション前スナップショットを取得（最新 3 件保持。PostgreSQL ホストは `/etc/olivares/olivares.env` の `--admin-dsn` と `pg_dump` が必要） |
 | systemd 上の単体ホストバイナリ | `olivares upgrade` の後に `systemctl restart olivares` | バイナリ横にタイムスタンプ付き実行ファイルバックアップを保持。データベースのバックアップは取得**しない**ため事前に `olivares dr backup` を実行 |
 | ライセンス済み Olivares AI Engineer / Business | `deb`/`rpm` はライセンス済みパッケージチャネル、単体バイナリは `olivares upgrade --edition engineer` または `--edition business` | 素の `olivares upgrade` は公開 Community チャネルでエディションが落ちないよう拒否 |
 | Docker または Docker Compose | 検証済みダイジェスト固定イメージを取得し、同一の `olivares-data` ボリューム上でコンテナを再作成 | ライセンス済みコンテナはサービス開始前にデータボリューム内の `ota/` へ対応するライセンスビルドを取得 |
@@ -61,7 +61,7 @@ olivares upgrade --check
 `olivares upgrade --check` が出力するステータス行を確認します。
 
 - `up to date` または `upgrade available`：手順を進められます。
-- `DOWNGRADE (blocked unless --force-rollback)`：作業を停止し、対象チャネル（`--channel stable` または `--channel security`）を確認してください。
+- `DOWNGRADE (blocked unless --force-rollback)`：作業を停止し、対象チャネル（`--channel stable`）を確認してください。
 - `UNKNOWN`：インストール済みバージョンを計測できませんでした（`noexec` マウントやソースビルドなど）。アンチロールバックと最小バージョン保護を有効に保つため `--current-version <installed-version>` を指定してください。
 
 エアギャップ環境の場合（オフライン導入は Olivares AI Enterprise が必要。Community は読み取り専用の `--check` のみ実行可能）：
@@ -138,9 +138,9 @@ sudo olivares upgrade --yes
 sudo systemctl restart olivares
 ```
 
-帯域外セキュリティリリースを追う場合は `--channel security`、段階的ロールアウトコホートでは `--if-eligible --yes` を指定します。
+段階的ロールアウトコホートでは `--if-eligible --yes` を指定します。
 
-### 経路 B：ネイティブパッケージ（`deb`、`rpm`、`apk`、AUR）
+### 経路 B：ネイティブパッケージ（`deb`、`rpm`、`apk`、Arch）
 
 ホストのパッケージマネージャー（`apt-get install --only-upgrade olivares`、`dnf upgrade`、`apk upgrade` など）で新しいリリースパッケージを導入します。systemd `deb`/`rpm` ホストでは、パッケージスクリプトが `/var/lib/olivares/backups/pre-upgrade/` へ事前スナップショットを保存し、`TimeoutStopSec=90s` の範囲内でサービスを再起動します。
 
@@ -230,7 +230,7 @@ Docker Compose 環境では `docker compose -f deploy/compose/docker-compose.yml
 
 | 症状 | 根本原因 | 対処方法 |
 |---|---|---|
-| Linux サーバーで `olivares upgrade` が終了コード `2` で終了する | バイナリが `deb`、`rpm`、`apk`、または AUR 管理下（`/usr/bin/olivares`）にある | ホストのパッケージマネージャーを使用する（`olivares upgrade --check` は計画表示に利用可能） |
+| Linux サーバーで `olivares upgrade` が終了コード `2` で終了する | バイナリが `deb`、`rpm`、`apk`、または Arch 管理下（`/usr/bin/olivares`）にある | ホストのパッケージマネージャーを使用する（`olivares upgrade --check` は計画表示に利用可能） |
 | `olivares upgrade` が終了コード `5`（「another olivares upgrade is already installing」）で終了する | 別のアップグレードプロセスが排他ロックを保持している | 完了を待って再実行する（異常終了した場合はカーネルがロックを自動解放します） |
 | `olivares upgrade --check` が `UNKNOWN` を出力する | インストール済みバージョンを計測できない（`noexec` マウントやソースビルド） | アンチロールバックと `min_ver` 保護を有効に保つため `--current-version <installed-version>` を付けて再実行する |
 | ロールバック後に旧バイナリが `core schema version newer than this binary supports` で起動を拒否する | 候補リリースがコアスキーマを進めたため、バイナリの差し替えだけではマイグレーションを戻せない | 旧バイナリでアップグレード前 DR バンドルを復元する（マイグレーション履歴を手動編集しないこと） |

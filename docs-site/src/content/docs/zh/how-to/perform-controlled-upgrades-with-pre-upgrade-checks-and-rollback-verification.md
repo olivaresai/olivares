@@ -18,7 +18,7 @@ Olivares AI 支持五种升级路径，均会保留数据目录（`/var/lib/oliv
 
 | 部署形态 | 支持的升级路径 | 升级前快照行为 |
 |---|---|---|
-| 原生 `deb`、`rpm`、`apk` 或 AUR 包 | 宿主机包管理器（包安装环境下 `olivares upgrade` 以退出码 `2` 拒绝执行） | 在 systemd `deb` 和 `rpm` 宿主机上，升级会在 `/var/lib/olivares/backups/pre-upgrade/` 下保存本地迁移前快照（保留最近 3 份；PostgreSQL 宿主机需在 `/etc/olivares/olivares.env` 中配置 `--admin-dsn` 并具备 `pg_dump`） |
+| 原生 `deb`、`rpm`、`apk` 或 Arch 包 | 宿主机包管理器（包安装环境下 `olivares upgrade` 以退出码 `2` 拒绝执行） | 在 systemd `deb` 和 `rpm` 宿主机上，升级会在 `/var/lib/olivares/backups/pre-upgrade/` 下保存本地迁移前快照（保留最近 3 份；PostgreSQL 宿主机需在 `/etc/olivares/olivares.env` 中配置 `--admin-dsn` 并具备 `pg_dump`） |
 | systemd 下的独立宿主机二进制 | `olivares upgrade` 后执行 `systemctl restart olivares` | 仅在二进制文件旁保留带时间戳的可执行文件备份；**不会**备份数据库 - 请先运行 `olivares dr backup` |
 | 许可版 Olivares AI Engineer 或 Business | `deb`/`rpm` 使用许可包通道；独立二进制使用 `olivares upgrade --edition engineer` 或 `--edition business` | 许可构建会拒绝不带选项的 `olivares upgrade`，防止公共 Community 通道降级版本 |
 | Docker 或 Docker Compose | 拉取已校验的 digest 固定镜像，在同一 `olivares-data` 卷上重建容器 | 许可容器在提供服务前会将对应版本的许可构建下载至数据卷内的 `ota/` 目录 |
@@ -60,7 +60,7 @@ olivares upgrade --check
 检查 `olivares upgrade --check` 输出的状态行：
 
 - `up to date` 或 `upgrade available`：可按计划继续。
-- `DOWNGRADE (blocked unless --force-rollback)`：暂停并核对目标通道（`--channel stable` 或 `--channel security`）。
+- `DOWNGRADE (blocked unless --force-rollback)`：暂停并核对目标通道（`--channel stable`）。
 - `UNKNOWN`：无法检测当前安装版本（例如 `noexec` 挂载或源码构建）。请传入 `--current-version <installed-version>`，以保持防回滚和最低版本校验生效。
 
 隔离环境（离线安装需要 Olivares AI Enterprise；Community 支持只读 `--check`）：
@@ -137,9 +137,9 @@ sudo olivares upgrade --yes
 sudo systemctl restart olivares
 ```
 
-若跟踪带外安全发布，请使用 `--channel security`；若按灰度批次推进，请使用 `--if-eligible --yes`。
+若按灰度批次推进，请使用 `--if-eligible --yes`。
 
-### 路径 B：原生系统包（`deb`、`rpm`、`apk`、AUR）
+### 路径 B：原生系统包（`deb`、`rpm`、`apk`、Arch）
 
 通过宿主机包管理器安装新版本包（如 `apt-get install --only-upgrade olivares`、`dnf upgrade` 或 `apk upgrade`）。在 systemd `deb` 和 `rpm` 宿主机上，包脚本会在 `/var/lib/olivares/backups/pre-upgrade/` 生成升级前快照，并在 `TimeoutStopSec=90s` 内平滑重启服务。
 
@@ -229,7 +229,7 @@ Docker Compose 部署请通过 `docker compose -f deploy/compose/docker-compose.
 
 | 现象 | 根本原因 | 解决方法 |
 |---|---|---|
-| 在 Linux 服务器上运行 `olivares upgrade` 返回退出码 `2` | 二进制由 `deb`、`rpm`、`apk` 或 AUR 管理（`/usr/bin/olivares`） | 使用宿主机包管理器升级；`olivares upgrade --check` 仍可用于预览计划 |
+| 在 Linux 服务器上运行 `olivares upgrade` 返回退出码 `2` | 二进制由 `deb`、`rpm`、`apk` 或 Arch 管理（`/usr/bin/olivares`） | 使用宿主机包管理器升级；`olivares upgrade --check` 仍可用于预览计划 |
 | `olivares upgrade` 返回退出码 `5`（“another olivares upgrade is already installing”） | 另一个升级进程正持有独占升级锁 | 等待其完成后重试；若原进程异常崩溃，内核已自动释放锁 |
 | `olivares upgrade --check` 输出 `UNKNOWN` | 无法检测已安装版本（`noexec` 挂载或源码构建） | 附加 `--current-version <installed-version>` 重试，保持防回滚与 `min_ver` 校验生效 |
 | 回滚后旧二进制报 `core schema version newer than this binary supports` 拒绝启动 | 候选版本推进了核心模式；仅降级二进制无法撤销数据库迁移 | 使用旧二进制恢复升级前 DR 备份包；切勿手工修改迁移记录 |

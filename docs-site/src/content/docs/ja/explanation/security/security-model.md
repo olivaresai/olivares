@@ -150,8 +150,7 @@ Olivares AI ホストを侵害した攻撃者も、SIEM がすでに保持して
 **プッシュ**には Olivares AI Business も必要で、設定すれば実在します。`audit.recorded` のイベンティング
 サブスクリプションがテナントごとの台帳ポンプを起動し、封緘済みの各レコードを
 **少なくとも1回**、SSRF 防護・再試行・デッドレター付きの永続トランスポートで
-配送します（`modules/siemforward/forwarder.go`、`cmd/olivares/boot.go` で配線）。
-`NopForwarder` は転送が設定されていないときに適用されるものであり、存在する
+配送します。`NopForwarder` は転送が設定されていないときに適用されるものであり、存在する
 唯一の実装ではありません。Splunk のハウツー (Olivares AI Business)が
 両方の経路を文書化しています。署名検証はボックス外で、公開鍵に対して行われます。
 :::
